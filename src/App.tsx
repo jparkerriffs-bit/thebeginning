@@ -92,6 +92,27 @@ const INITIAL_PLACEMENT: PlacementSnapshot = {
   facing: 'south',
 };
 
+// Main in-game soundtrack — shuffled playlist that plays on every level
+const SOUNDTRACK_TRACKS = [
+  '/assets/audio/pressured_point_theme.mp3',
+  '/assets/audio/pressured_point_theme_2.mp3',
+  '/assets/audio/Awaken_the_Stone.mp3',
+  '/assets/audio/Timber_and_Stone.mp3',
+  '/assets/audio/Rise_to_Divinity.mp3',
+  '/assets/audio/Beyond_the_Ancient_Scars.mp3',
+  '/assets/audio/The_Sleeping_Giants_Weep.mp3',
+  '/assets/audio/Beneath_the_Shadow_of_the_Sun.mp3',
+  '/assets/audio/Upon_the_Mountain_Crest.mp3',
+] as const;
+
+function shuffleStringArray<T>(items: T[]): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
 export default function App() {
   const gameCanvasMountRef = useRef<HTMLDivElement | null>(null);
   const editorCanvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -612,55 +633,52 @@ export default function App() {
     engine.setSoundEnabled(soundEnabledRef.current);
     showNotice(`Loaded ${levelToLoad.filename}`);
 
-    // Start Pressured Point map music playlist at -26 dB (10^(-26/20) ≈ 0.0501) so SFX stay crisp & dominant
-    const isPressuredPoint =
-      /pressured\s*point/i.test(levelToLoad.filename || '') ||
-      /pressured\s*point/i.test(activeMatchSessionRef.current?.mapName || '');
-    const pressuredPointTracks = [
-      '/assets/audio/pressured_point_theme.mp3',
-      '/assets/audio/pressured_point_theme_2.mp3',
-    ];
-    let trackIndex = 0;
+    // Main soundtrack playlist at -26 dB (10^(-26/20) ≈ 0.0501) so SFX stay crisp & dominant.
+    // Shuffled once per match and reshuffled every time the queue wraps.
+    const playQueue = shuffleStringArray([...SOUNDTRACK_TRACKS]);
+    let queuePos = 0;
     let disposed = false;
     let mapMusic: HTMLAudioElement | null = null;
     let resumeOnGesture: (() => void) | null = null;
     let handleTrackEnded: (() => void) | null = null;
-    if (isPressuredPoint) {
-      mapMusic = new Audio(pressuredPointTracks[0]);
-      mapMusic.loop = false;
-      mapMusic.volume = Math.pow(10, -26 / 20);
-      mapMusicRef.current = mapMusic;
+    const MUSIC_VOLUME = Math.pow(10, -26 / 20);
+    mapMusic = new Audio(playQueue[0]);
+    mapMusic.loop = false;
+    mapMusic.volume = MUSIC_VOLUME;
+    mapMusicRef.current = mapMusic;
 
-      handleTrackEnded = () => {
-        if (disposed || !mapMusic) return;
-        trackIndex = (trackIndex + 1) % pressuredPointTracks.length;
-        mapMusic.src = pressuredPointTracks[trackIndex];
-        mapMusic.volume = Math.pow(10, -26 / 20);
-        if (musicEnabledRef.current) {
-          void mapMusic.play().catch(() => {});
-        }
-      };
-      mapMusic.addEventListener('ended', handleTrackEnded);
-
+    handleTrackEnded = () => {
+      if (disposed || !mapMusic) return;
+      queuePos = (queuePos + 1) % playQueue.length;
+      if (queuePos === 0) {
+        shuffleStringArray(playQueue);
+      }
+      mapMusic.src = playQueue[queuePos];
+      mapMusic.volume = MUSIC_VOLUME;
       if (musicEnabledRef.current) {
-        const playPromise = mapMusic.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            if (disposed) return;
-            resumeOnGesture = () => {
-              if (!disposed && mapMusic && musicEnabledRef.current) {
-                void mapMusic.play().catch(() => {});
-              }
-              if (resumeOnGesture) {
-                window.removeEventListener('pointerdown', resumeOnGesture);
-                window.removeEventListener('keydown', resumeOnGesture);
-                resumeOnGesture = null;
-              }
-            };
-            window.addEventListener('pointerdown', resumeOnGesture);
-            window.addEventListener('keydown', resumeOnGesture);
-          });
-        }
+        void mapMusic.play().catch(() => {});
+      }
+    };
+    mapMusic.addEventListener('ended', handleTrackEnded);
+
+    if (musicEnabledRef.current) {
+      const playPromise = mapMusic.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          if (disposed) return;
+          resumeOnGesture = () => {
+            if (!disposed && mapMusic && musicEnabledRef.current) {
+              void mapMusic.play().catch(() => {});
+            }
+            if (resumeOnGesture) {
+              window.removeEventListener('pointerdown', resumeOnGesture);
+              window.removeEventListener('keydown', resumeOnGesture);
+              resumeOnGesture = null;
+            }
+          };
+          window.addEventListener('pointerdown', resumeOnGesture);
+          window.addEventListener('keydown', resumeOnGesture);
+        });
       }
     }
 
