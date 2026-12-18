@@ -1,0 +1,528 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN">
+<HTML><HEAD><TITLE>Populous: The Beginning Online</TITLE>
+<META http-equiv=Content-Type content="text/html; charset=windows-1252">
+<META content="MSHTML 5.50.4611.1300" name=GENERATOR></HEAD>
+<BODY text=#000000 vLink=#000000 aLink=#000000 link=#000000 bgColor=#af5f16
+	background=images\main_bg.jpg>
+<SCRIPT language=JavaScript>
+
+var thisUrl=document.URL.toString(), start=1+thisUrl.indexOf('?'), qs=thisUrl.substring(start,thisUrl.length);
+if (start > 0)
+ { var sets=qs.split('&'), nsets=sets.length;
+   for(i=0;i<nsets;i++)
+    { pair=sets[i].toString().split('=');
+      eval("var "+pair[0]+"='"+pair[1]+"';");
+    }
+ }
+
+function submitMe(WhichLobby)
+{
+var browser = navigator.appName.substr(0,8);
+var version = navigator.appVersion.substr(0,1);
+if ((browser == "Netscape" && version == "4") || (browser == "Microsof" && (version == "4" || version == "3" || version == "5")))
+{
+
+var playername="wildy";
+var playergrade = 1;
+var _Points = 0;
+
+var radioGrp = document.frm.usergrade;
+for (var i=0; i < radioGrp.length; i++)
+{
+	if (radioGrp[i].checked)
+		playergrade = i+1;
+}
+
+//if (document.frm.username.value != "")
+//{
+	playername = document.frm.username.value;
+//}
+
+
+var localname = playername;
+var localgrade = playergrade;
+
+		document.open;
+		document.writeln("<base href=\"C:/poplaunch/\">");
+		document.writeln("<html>");
+		document.writeln("<body bgcolor=\"#AF5F16\" background='images/main_bg.jpg'>");
+		document.writeln("<CENTER>");
+		if (browser == "Netscape")
+	   	{
+			document.writeln("<APPLET CODE=\"MatchMakerClient.class\"  archive=\"http://daphne.eagames.co.uk/populous/ns.jar\" codebase=\"http://daphne.eagames.co.uk/populous\"  WIDTH=538 HEIGHT=406>");
+			document.writeln("<param name=\"Browser\"  value=\"Netscape\">");
+	   	}
+	   	else if (browser == "Microsof")
+	   	{
+			document.writeln("<APPLET CODE=\"MatchMakerClient.class\"  WIDTH=538 HEIGHT=408>");
+		        document.writeln("<codebase=\"C:/poplaunch/\">");
+			document.writeln("<param name=\"Browser\"  value=\"Microsoft\">");
+		}
+
+
+		document.writeln("<param name=\"RoomName\" value=\"OPEN\">");
+		document.writeln("<param name=\"ChatBGColor\" value=\"3F3B38\">");
+		document.writeln("<param name=\"PlayerFontColor\" value=\"CE9C31\">");
+		document.writeln("<param name=\"TitleFontColor\" value=\"ffff00\">");
+		document.writeln("<param name=\"StatusBGColor\" value=\"CE9C31\">");
+		document.writeln("<param name=\"PopupBGColor\" value=\"CE9C31\">");
+		document.writeln("<param name=\"ChatFontColor\" value=\"CE9C31\">");
+		document.writeln("<param name=\"ListBGColor\" value=\"3F3B38\">");
+		document.writeln("<param name=\"PopupTextColor\" value=\"000000\">");
+		document.writeln("<param name=\"Grade1Character\" value=\"images/Wildman.gif\">");
+		document.writeln("<param name=\"Grade2Character\" value=\"images/Brave.gif\">");
+		document.writeln("<param name=\"Grade3Character\" value=\"images/Spy.gif\">");
+		document.writeln("<param name=\"Grade4Character\" value=\"images/Warrior.gif\">");
+		document.writeln("<param name=\"Grade5Character\" value=\"images/Priest.gif\">");
+		document.writeln("<param name=\"Grade6Character\" value=\"images/firewarrior.gif\">");
+		document.writeln("<param name=\"Grade7Character\" value=\"images/Shaman.gif\">");
+		document.writeln("<param name=\"Grade1CharacterSmall\" value=\"images/S_wild.gif\">");
+		document.writeln("<param name=\"Grade2CharacterSmall\" value=\"images/S_brave.gif\">");
+		document.writeln("<param name=\"Grade3CharacterSmall\" value=\"images/S_spy.gif\">");
+		document.writeln("<param name=\"Grade4CharacterSmall\" value=\"images/S_warr.gif\">");
+		document.writeln("<param name=\"Grade5CharacterSmall\" value=\"images/S_preach.gif\">");
+		document.writeln("<param name=\"Grade6CharacterSmall\" value=\"images/S_firew.gif\">");
+		document.writeln("<param name=\"Grade7CharacterSmall\" value=\"images/S_shaman.gif\">");
+		document.writeln("<param name=\"Grade1CharacterStatus\" value=\"images/wildman_in_hut.gif\">");
+		document.writeln("<param name=\"Grade2CharacterStatus\" value=\"images/brave_in_hut.gif\">");
+		document.writeln("<param name=\"Grade3CharacterStatus\" value=\"images/spy_in_hut.gif\">");
+		document.writeln("<param name=\"Grade4CharacterStatus\" value=\"images/warrior_in_hut.gif\">");
+		document.writeln("<param name=\"Grade5CharacterStatus\" value=\"images/priest_in_hut.gif\">");
+		document.writeln("<param name=\"Grade6CharacterStatus\" value=\"images/firewarrior_in_hut.gif\">");
+		document.writeln("<param name=\"Grade7CharacterStatus\" value=\"images/shaman_in_hut.gif\">");
+		document.writeln("<param name=NumCharacterAnimationImages value=12>");
+		document.writeln("<param name=Grade1AnimationBase value=\"anim/Wild\">");
+		document.writeln("<param name=Grade2AnimationBase value=\"anim/Brave\">");
+		document.writeln("<param name=Grade3AnimationBase value=\"anim/Spy\">");
+		document.writeln("<param name=Grade4AnimationBase value=\"anim/Warr\">");
+		document.writeln("<param name=Grade5AnimationBase value=\"anim/Pr\">");
+		document.writeln("<param name=Grade6AnimationBase value=\"anim/Fire\">");
+		document.writeln("<param name=Grade7AnimationBase value=\"anim/Shamen\">");
+		document.writeln("<param name=\"OpeningMessage\" value=\"Welcome to the Populous The Beginning Internet Matchup\">");
+		document.writeln("<param name=\"StartLaunchMessage\" value=\"Launching Game...\">");
+		document.writeln("<param name=\"InPlayListTitle\" value=\"IN GAME\">");
+		document.writeln("<param name=\"PlayerListTitle\" value=\"WAITING\">");
+		document.writeln("<param name=chat_help value=\"Enter text here to send to all players\">");
+		document.writeln("<param name=status_help value=\"Shows the occupants of this room.\">");
+		document.writeln("<param name=character_help value=\"This character represents a person waiting to play.\">");
+		document.writeln("<param name=list_button_help value=\"Press this button to list all players in this room.\">");
+		document.writeln("<param name=applet_help value=\"Populous: The Beginning - Internet Matchup Service.\">");
+		document.writeln("<param name=lobby_help value=\"List of all people waiting to play.\">");
+		document.writeln("<param name=lobby_list_help value=\"Shows all people currently waiting to play.\">");
+		document.writeln("<param name=game_list_help value=\"Shows all people currently playing.\">");
+		document.writeln("<param name=launch_button_help value=\"Press this button to launch the game.\">");
+		document.writeln("<param name=\"WorstLatency\" value=\"1111\">");
+		document.writeln("<param name=\"FairLatency\" value=\"402\">");
+		document.writeln("<param name=\"BestLatency\" value=\"76\">");
+		document.writeln("<param name=\"GoodLatency\" value=\"151\">");
+		document.writeln("<param name=\"PoorLatency\" value=\"804\">");
+		document.writeln("<param name=\"StartGameSound\" value=\"confirm.au\">");
+		document.writeln("<param name=\"EnterRoomSound\" value=\"confirm.au\">");
+		document.writeln("<param name=\"ChatSound\" value=\"confirm.au\">");
+		document.writeln("<param name=\"ExitRoomSound\" value=\"confirm.au\">");
+		document.writeln("<param name=\"NoEntrySound\" value=\"confirm.au\">");
+		// The Call sign and player grade.
+		document.writeln( "<PARAM name=\"call_sign\" value=\"" + localname + "\">" );
+		document.writeln( "<PARAM name=\"PlayerGrade\" value=\"" + localgrade + "\">" );
+		//document.writeln( "<PARAM name=\"call_sign\" value=\"" + username + "\">" );
+		//document.writeln( "<PARAM name=\"PlayerGrade\" value=\"" + grade + "\">" );
+		document.writeln("<param name=\"NumPlayerGrades\" value=\"7\">");
+		document.writeln("<param name=\"LatencyBase\" value=\"images/Smoke\">");
+		document.writeln("<param name=\"LatencyFrames\" value=\"16\">");
+		document.writeln("<param name=\"RoomFillerImage\" value=\"images/Roomhd.gif\">");
+		document.writeln("<param name=\"LaunchButtonImage\" value=\"images/launch.gif\">");
+		document.writeln("<param name=\"CurrentPlayerIndicator\" value=\"images/yellow_arrow.gif\">");
+		document.writeln("<param name=\"VacantSlotImage\" value=\"images/empty_hut.gif\">");
+		document.writeln("<param name=\"ListButtonImage\" value=\"images/list.gif\">");
+		document.writeln("<param name=\"RoomTextImage\" value=\"images/ClipBoar.gif\">");
+		document.writeln("<param name=\"ChatButtonImage\" value=\"images/Send.gif\">");
+		document.writeln("<param name=\"PlayerListImage\" value=\"images/PlayList.gif\">");
+		document.writeln("<param name=\"game_server\" value = \"212.36.147.193\">");
+
+		if ( WhichLobby == "1")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"56,172\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"68,112\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"150,82\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"216,100\">");
+			document.writeln("<param name=Room5LatencyAnimation value=\"327,107\">");
+			// Room Animations
+			document.writeln("<param name=\"Room1Animation\" value=\"167,212,75,226,West\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"182,181,175,145,North,98,145,West\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"180,183,159,125,North\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"236,169,245,139,North\">");
+			document.writeln("<param name=\"Room5Animation\" value=\"292,181,302,156,North\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"1,231\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"2,44\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"25,9\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"165,32\">");
+			document.writeln("<param name=\"RoomStatus5\" value=\"280,39\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"36,172,50,51\">");
+			document.writeln("<param name=\"Room2\" value=\"55,111,50,50\">");
+			document.writeln("<param name=\"Room3\" value=\"125,78,40,50\">");
+			document.writeln("<param name=\"Room4\" value=\"203,96,40,44\">");
+			document.writeln("<param name=\"Room5\" value=\"307,103,50,50\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"65686775\">");//9200
+			//document.writeln("<param name=\"game_server_port\" value=\"65696775\">");//9300
+
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"251,168,312,183,336,214,316,249,238,252,168,235,160,199,190,172\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig1.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen1.jpg\">");
+		}
+		else if ( WhichLobby == "2")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"129,94\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"176,81\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"247,76\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"348,100\">");
+			document.writeln("<param name=Room5LatencyAnimation value=\"340,170\">");
+			// Room Animations.
+			document.writeln("<param name=\"Room1Animation\" value=\"133,170,134,148,North\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"198,187,187,118,North\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"189,178,271,163,East,273,137,North\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"191,181,318,165,East\">");
+			document.writeln("<param name=\"Room5Animation\" value=\"215,219,276,206,East\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"9,64\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"44,10\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"175,3\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"262,33\">");
+			document.writeln("<param name=\"RoomStatus5\" value=\"271,226\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"116,102,30,35\">");
+			document.writeln("<param name=\"Room2\" value=\"166,77,30,35\">");
+			document.writeln("<param name=\"Room3\" value=\"242,92,30,35\">");
+			document.writeln("<param name=\"Room4\" value=\"350,121,30,35\">");
+			document.writeln("<param name=\"Room5\" value=\"318,174,30,35\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"65686777\">");
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"114,170,177,179,216,207,190,246,118,272,44,263,13,228,54,192\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig2.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen2.jpg\">");
+		}
+		else if ( WhichLobby == "3")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"95,182\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"34,129\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"142,79\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"239,80\">");
+			document.writeln("<param name=Room5LatencyAnimation value=\"374,111\">");
+			// Room Animations
+			document.writeln("<param name=\"Room1Animation\" value=\"214,238,133,242,West\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"203,182,83,176,West\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"201,184,119,135,West\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"224,171,215,123,North\">");
+			document.writeln("<param name=\"Room5Animation\" value=\"322,169,322,149,North\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"6,230\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"1,60\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"37,7\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"182,7\">");
+			document.writeln("<param name=\"RoomStatus5\" value=\"271,42\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"86,195,30,35\">");
+			document.writeln("<param name=\"Room2\" value=\"23,132,30,35\">");
+			document.writeln("<param name=\"Room3\" value=\"131,90,30,35\">");
+			document.writeln("<param name=\"Room4\" value=\"229,94,30,35\">");
+			document.writeln("<param name=\"Room5\" value=\"356,116,30,35\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"65686771\">");
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"274,165,336,184,376,218,376,263,313,273,231,262,199,216,214,177\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig3.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen3.jpg\">");
+		}
+		else if ( WhichLobby == "4")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"81,91\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"173,66\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"211,113\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"299,94\">");
+			document.writeln("<param name=Room5LatencyAnimation value=\"347,166\">");
+			// Room Animations
+			document.writeln("<param name=\"Room1Animation\" value=\"111,169,101,130,North\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"126,188,160,135,North\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"190,174,223,163,East\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"210,199,302,135,East\">");
+			document.writeln("<param name=\"Room5Animation\" value=\"203,210,289,205,East\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"1,23\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"120,2\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"185,45\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"263,13\">");
+			document.writeln("<param name=\"RoomStatus5\" value=\"266,221\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"67,90,30,35\">");
+			document.writeln("<param name=\"Room2\" value=\"150,68,30,35\">");
+			document.writeln("<param name=\"Room3\" value=\"198,115,30,35\">");
+			document.writeln("<param name=\"Room4\" value=\"275,93,30,35\">");
+			document.writeln("<param name=\"Room5\" value=\"318,176,30,35\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"65686773\">");
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"95,174,156,174,201,193,191,212,142,251,71,245,29,221,48,200\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig4.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen4.jpg\">");
+		}
+		else if ( WhichLobby == "5")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"86,76\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"147,111\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"278,77\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"363,86\">");
+			document.writeln("<param name=Room5LatencyAnimation value=\"37,170\">");
+			// Room Animations
+			document.writeln("<param name=\"Room1Animation\" value=\"208,195,88,130,West\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"241,165,202,153,West\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"264,160,260,117,North\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"256,178,360,123,North\">");
+			document.writeln("<param name=\"Room5Animation\" value=\"222,235,102,220,West\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"11,11\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"104,45\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"143,12\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"284,12\">");
+			document.writeln("<param name=\"RoomStatus5\" value=\"1,231\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"63,84,30,35\">");
+			document.writeln("<param name=\"Room2\" value=\"140,102,50,55\">");
+			document.writeln("<param name=\"Room3\" value=\"252,80,30,35\">");
+			document.writeln("<param name=\"Room4\" value=\"347,85,30,35\">");
+			document.writeln("<param name=\"Room5\" value=\"24,166,50,55\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"6568677d\">");
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"252,165,313,165,368,191,390,207,348,228,270,229,218,196,206,182\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig5.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen5.jpg\">");
+		}
+		else if ( WhichLobby == "6")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"43,111\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"169,85\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"279,81\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"344,97\">");
+			document.writeln("<param name=Room5LatencyAnimation value=\"373,159\">");
+			// Room Animations
+			document.writeln("<param name=\"Room1Animation\" value=\"129,154,50,141,West\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"152,144,152,116,North\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"248,152,250,112,North\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"247,151,320,136,East\">");
+			document.writeln("<param name=\"Room5Animation\" value=\"219,214,336,214,East\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"1,46\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"46,12\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"185,16\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"304,30\">");
+			document.writeln("<param name=\"RoomStatus5\" value=\"264,228\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"30,111,30,35\">");
+			document.writeln("<param name=\"Room2\" value=\"155,84,30,35\">");
+			document.writeln("<param name=\"Room3\" value=\"256,80,30,35\">");
+			document.writeln("<param name=\"Room4\" value=\"334,103,30,35\">");
+			document.writeln("<param name=\"Room5\" value=\"342,162,30,35\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"65686675\">");
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"185,141,234,148,254,175,239,186,184,195,129,188,115,177,137,152\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig6.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen6.jpg\">");
+		}
+		else if ( WhichLobby == "7")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"40,116\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"180,83\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"261,94\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"313,147\">");
+			// Room Animations
+			document.writeln("<param name=\"Room1Animation\" value=\"142,160,76,153,West\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"156,158,160,116,North\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"219,176,226,134,North\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"229,201,302,200,East\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"4,52\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"107,17\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"250,29\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"262,225\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"41,114,30,35\">");
+			document.writeln("<param name=\"Room2\" value=\"159,82,30,35\">");
+			document.writeln("<param name=\"Room3\" value=\"252,99,30,35\">");
+			document.writeln("<param name=\"Room4\" value=\"292,151,30,35\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"65686677\">");
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"98,175,147,161,198,166,231,191,224,206,170,225,105,216,81,207\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig7.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen7.jpg\">");
+		}
+		else if ( WhichLobby == "8")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"56,179\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"85,102\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"157,80\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"188,105\">");
+			document.writeln("<param name=Room5LatencyAnimation value=\"272,120\">");
+			document.writeln("<param name=Room6LatencyAnimation value=\"351,143\">");
+			// Room Animations
+			document.writeln("<param name=\"Room1Animation\" value=\"156,227,88,227,West\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"160,190,115,120,West\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"162,191,146,187,West,146,111,North\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"184,178,183,134,North\">");
+			document.writeln("<param name=\"Room5Animation\" value=\"249,175,249,152,North\">");
+			document.writeln("<param name=\"Room6Animation\" value=\"303,208,345,206,East\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"2,229\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"4,38\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"90,7\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"168,39\">");
+			document.writeln("<param name=\"RoomStatus5\" value=\"269,46\">");
+			document.writeln("<param name=\"RoomStatus6\" value=\"290,77\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"36,184,30,35\">");
+			document.writeln("<param name=\"Room2\" value=\"76,101,30,35\">");
+			document.writeln("<param name=\"Room3\" value=\"133,72,30,35\">");
+			document.writeln("<param name=\"Room4\" value=\"174,105,30,35\">");
+			document.writeln("<param name=\"Room5\" value=\"256,120,30,35\">");
+			document.writeln("<param name=\"Room6\" value=\"343,149,30,35\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"65686671\">");
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"167,187,211,173,262,177,297,203,300,224,251,243,188,238,161,205\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig8.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen8.jpg\">");
+ 		}
+		else if ( WhichLobby == "9")
+		{
+			document.writeln("<param name=Room1LatencyAnimation value=\"7,165\">");
+			document.writeln("<param name=Room2LatencyAnimation value=\"73,117\">");
+			document.writeln("<param name=Room3LatencyAnimation value=\"153,132\">");
+			document.writeln("<param name=Room4LatencyAnimation value=\"209,95\">");
+			document.writeln("<param name=Room5LatencyAnimation value=\"240,138\">");
+			document.writeln("<param name=Room6LatencyAnimation value=\"255,217\">");
+			// Room Animations
+			document.writeln("<param name=\"Room1Animation\" value=\"59,212,18,204,West\">");
+			document.writeln("<param name=\"Room2Animation\" value=\"79,202,75,157,North\">");
+			document.writeln("<param name=\"Room3Animation\" value=\"137,196,135,172,North\">");
+			document.writeln("<param name=\"Room4Animation\" value=\"167,206,190,126,East\">");
+			document.writeln("<param name=\"Room5Animation\" value=\"173,206,218,178,East\">");
+			document.writeln("<param name=\"Room6Animation\" value=\"182,235,238,236,East\">");
+			// Room Status.
+			document.writeln("<param name=\"RoomStatus1\" value=\"1,15\">");
+			document.writeln("<param name=\"RoomStatus2\" value=\"6,52\">");
+			document.writeln("<param name=\"RoomStatus3\" value=\"112,63\">");
+			document.writeln("<param name=\"RoomStatus4\" value=\"199,30\">");
+			document.writeln("<param name=\"RoomStatus5\" value=\"251,113\">");
+			document.writeln("<param name=\"RoomStatus6\" value=\"271,180\">");
+			// Rooms.
+			document.writeln("<param name=\"Room1\" value=\"0,164,30,35\">");
+			document.writeln("<param name=\"Room2\" value=\"57,119,30,35\">");
+			document.writeln("<param name=\"Room3\" value=\"141,136,30,35\">");
+			document.writeln("<param name=\"Room4\" value=\"193,92,30,35\">");
+			document.writeln("<param name=\"Room5\" value=\"232,145,30,35\">");
+			document.writeln("<param name=\"Room6\" value=\"247,218,30,35\">");
+			// Game Port stuff.
+			document.writeln("<param name=\"game_server_port\" value=\"65686673\">");
+			// Reicarnation site coords and Help Coords.
+			document.writeln("<param name=LobbyCoords value=\"71,208,118,195,163,198,182,230,165,247,108,259,53,256,47,226\">");
+			document.writeln("<param name=HelpCoords value=\"390,92,45,83\">");
+			// Config File.
+			document.writeln("<param name=\"ConfigFile\" value=\"RoomConfig9.dat\">");
+			// Background Image.
+			document.writeln("<param name=\"AppletBackgroundImage\" value=\"background/screen9.jpg\">");
+ 		}
+		document.writeln("</APPLET><BR>");
+		document.writeln("</center>");
+		document.writeln("</body>");
+		document.writeln("</html>");
+		document.close;
+}// Browser check.
+}
+</SCRIPT>
+
+
+<TABLE>
+	<TBODY>
+  	<TR>
+    <TD>
+    <IMG height=323 alt="p_grades.jpg" src="p_grades.jpg" width=316
+    	useMap=#lobby border=2></TD>
+
+    <TD>
+
+    <FORM name=frm>
+
+    <font color="#FFFF8F" face="Arial" size=2>
+    Name
+    <BR>
+    <INPUT name=username value="wildy" size="20"><BR>
+    <BR>
+	<IMG SRC="./images/S_wild.gif"><input type="radio" name="usergrade" checked>wildman<br>
+	<IMG SRC="./images/S_brave.gif"><input type="radio" name="usergrade">brave<br>
+	<IMG SRC="./images/S_spy.gif"><input type="radio" name="usergrade">spy<br>
+	<IMG SRC="./images/S_warr.gif"><input type="radio" name="usergrade">warrior<br>
+	<IMG SRC="./images/S_preach.gif"><input type="radio" name="usergrade">preacher<br>
+	<IMG SRC="./images/S_firew.gif"><input type="radio" name="usergrade">fire warrior<br>
+	<IMG SRC="./images/S_shaman.gif"><input type="radio" name="usergrade">shaman<br>
+	</font>
+	<TD>
+
+	<font color="#DFDFAF" face="Arial" size=2>
+    <BR>
+
+    </FORM></TD></TR></TBODY></TABLE></FORM>
+
+
+    <MAP name=lobby>
+
+  	<AREA shape=CIRCLE coords=157,158,65
+  		href="javascript:submitMe('9')">
+  	<area shape=POLY coords=70,69,71,69,113,92,141,83,154,34,102,38,69,69
+  		href="JavaScript:submitMe('8')">
+  	<AREA shape=POLY coords=67,74,93,117,84,140,33,155,34,105,67,71,67,72
+  		href="javascript:submitMe('7')">
+  	<AREA shape=POLY coords=35,160,38,161,83,173,94,195,67,240,34,206
+		href="javascript:submitMe('6')">
+  	<AREA shape=POLY coords=118,219,139,227,151,278,101,274,73,246,120,219
+  		href="javascript:submitMe('5')">
+  	<AREA shape=POLY coords=194,219,239,247,205,274,160,276,174,226,195,217,195,218,195,219
+  		href="javascript:submitMe('4')">
+  	<AREA shape=POLY coords=227,173,277,160,274,207,245,238,218,196,228,172
+  		href="javascript:submitMe('3')">
+  	<AREA shape=POLY coords=246,74,272,105,277,152,225,139,218,118,245,73,246,73
+  		href="javascript:submitMe('2')">
+  	<AREA shape=POLY coords=159,34,171,83,197,93,240,69,200,34,159,32
+  		href="javascript:submitMe('1')">
+
+  	</MAP>
+  	</BODY>
+  	</HTML>

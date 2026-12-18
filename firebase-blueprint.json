@@ -1,0 +1,844 @@
+{
+  "entities": {
+    "LobbyPlayer": {
+      "title": "LobbyPlayer",
+      "description": "Public multiplayer lobby presence, rank profile, and equipped clan tag for a signed-in player (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name shown in the lobby roster, chat, and huts.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "rank": {
+          "type": "string",
+          "description": "Tribal rank title displayed alongside the player name.",
+          "enum": [
+            "Initiate",
+            "Brave",
+            "Warrior",
+            "Preacher",
+            "Firewarrior",
+            "High Shaman",
+            "Yellow Shaman",
+            "Creator"
+          ]
+        },
+        "iconId": {
+          "type": "string",
+          "description": "Icon identifier corresponding to the player's rank.",
+          "enum": [
+            "initiate",
+            "brave",
+            "warrior",
+            "preacher",
+            "firewarrior",
+            "high_shaman",
+            "yellow_shaman",
+            "creator"
+          ]
+        },
+        "online": {
+          "type": "boolean",
+          "description": "Whether the player is currently active in MatchMaker."
+        },
+        "muted": {
+          "type": "boolean",
+          "description": "Whether the player is muted from posting in MatchMaker chat by the Creator."
+        },
+        "banned": {
+          "type": "boolean",
+          "description": "Whether the player is banned from MatchMaker by the Creator."
+        },
+        "currentHutId": {
+          "type": "string",
+          "description": "ID of the Hut the player is currently seated in, or null if browsing.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clanId": {
+          "type": "string",
+          "description": "Optional ID of the Clan the player belongs to (nullable).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clanTag": {
+          "type": "string",
+          "description": "Optional uppercase Clan Tag currently worn by the player in MatchMaker (0..5 chars).",
+          "minLength": 0,
+          "maxLength": 5
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last presence or profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "rank",
+        "iconId",
+        "online",
+        "muted",
+        "banned",
+        "currentHutId",
+        "updatedAt"
+      ]
+    },
+    "HutSlot": {
+      "title": "HutSlot",
+      "description": "A single occupied tribe seat inside a MatchMaker Hut.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the seated player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the seated player.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "rank": {
+          "type": "string",
+          "description": "Rank title of the seated player.",
+          "enum": [
+            "Initiate",
+            "Brave",
+            "Warrior",
+            "Preacher",
+            "Firewarrior",
+            "High Shaman",
+            "Yellow Shaman",
+            "Creator"
+          ]
+        },
+        "iconId": {
+          "type": "string",
+          "description": "Rank icon identifier of the seated player.",
+          "enum": [
+            "initiate",
+            "brave",
+            "warrior",
+            "preacher",
+            "firewarrior",
+            "high_shaman",
+            "yellow_shaman",
+            "creator"
+          ]
+        },
+        "clanTag": {
+          "type": "string",
+          "description": "Optional equipped clan tag of the seated player (0..5 chars).",
+          "minLength": 0,
+          "maxLength": 5
+        }
+      },
+      "required": ["uid", "displayName", "rank", "iconId"]
+    },
+    "Hut": {
+      "title": "Hut",
+      "description": "An up-to-8-player multiplayer game room (Host + up to 7 joiners, one General per player) in the lobby.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the Hut shown in the left-hand lobby list.",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "mapName": {
+          "type": "string",
+          "description": "Selected battleground map.",
+          "enum": ["Pressured Point", "Bastion Ridge", "Four Tribes Archipelago"]
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Immutable Firebase Auth UID of the Hut host.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the Hut.",
+          "enum": ["open", "launched", "closed"]
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Active tribe capacity of the Hut (1 to 8 depending on enabled tribe seats)."
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Current number of occupied seats (1 to maxPlayers)."
+        },
+        "slot1": {
+          "type": "object",
+          "$ref": "#/entities/HutSlot",
+          "description": "Seat 1 host slot (always enabled)."
+        },
+        "slot2": {
+          "type": "object",
+          "$ref": "#/entities/HutSlot",
+          "description": "Seat 2 joiner slot (nullable)."
+        },
+        "slot3": {
+          "type": "object",
+          "$ref": "#/entities/HutSlot",
+          "description": "Seat 3 joiner slot (nullable)."
+        },
+        "slot4": {
+          "type": "object",
+          "$ref": "#/entities/HutSlot",
+          "description": "Seat 4 joiner slot (nullable)."
+        },
+        "slot5": {
+          "type": "object",
+          "$ref": "#/entities/HutSlot",
+          "description": "Seat 5 joiner slot — Solar Warlord (nullable)."
+        },
+        "slot6": {
+          "type": "object",
+          "$ref": "#/entities/HutSlot",
+          "description": "Seat 6 joiner slot — Jade Oracle (nullable)."
+        },
+        "slot7": {
+          "type": "object",
+          "$ref": "#/entities/HutSlot",
+          "description": "Seat 7 joiner slot — Iron Dreadlord (nullable)."
+        },
+        "slot8": {
+          "type": "object",
+          "$ref": "#/entities/HutSlot",
+          "description": "Seat 8 joiner slot — Glacier Sovereign (nullable)."
+        },
+        "slot2Enabled": {
+          "type": "boolean",
+          "description": "Whether Seat 2 is enabled in this Hut."
+        },
+        "slot3Enabled": {
+          "type": "boolean",
+          "description": "Whether Seat 3 is enabled in this Hut."
+        },
+        "slot4Enabled": {
+          "type": "boolean",
+          "description": "Whether Seat 4 is enabled in this Hut."
+        },
+        "slot5Enabled": {
+          "type": "boolean",
+          "description": "Whether Seat 5 (Solar Warlord) is enabled in this Hut."
+        },
+        "slot6Enabled": {
+          "type": "boolean",
+          "description": "Whether Seat 6 (Jade Oracle) is enabled in this Hut."
+        },
+        "slot7Enabled": {
+          "type": "boolean",
+          "description": "Whether Seat 7 (Iron Dreadlord) is enabled in this Hut."
+        },
+        "slot8Enabled": {
+          "type": "boolean",
+          "description": "Whether Seat 8 (Glacier Sovereign) is enabled in this Hut."
+        },
+        "mapPack": {
+          "type": "string",
+          "description": "Selected map pack category for the Hut.",
+          "enum": ["Bastion Ridge Official", "Four Tribes Worlds", "Classic Skirmish"]
+        },
+        "passwordRequired": {
+          "type": "boolean",
+          "description": "Whether joining the Hut requires entering a room access code."
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "Optional room access code for private Huts (non-PII, max 24 chars).",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "minGrade": {
+          "type": "integer",
+          "description": "Minimum allowed Populous rank grade index (0..6)."
+        },
+        "maxGrade": {
+          "type": "integer",
+          "description": "Maximum allowed Populous rank grade index (0..6)."
+        },
+        "hidePlayerNames": {
+          "type": "boolean",
+          "description": "Whether player display names are masked inside the Hut staging roster."
+        },
+        "nonRanked": {
+          "type": "boolean",
+          "description": "Whether the match is unranked."
+        },
+        "rankedClanGame": {
+          "type": "boolean",
+          "description": "Whether the match counts as a Ranked Clan Game when two or more players wear the same clan tag."
+        },
+        "gameVersion": {
+          "type": "string",
+          "description": "Selected game ruleset version.",
+          "enum": ["1.5", "1.4", "1.0"]
+        },
+        "mods": {
+          "type": "array",
+          "description": "Bounded list of enabled gameplay mod identifiers (max 4)."
+        },
+        "slotColors": {
+          "type": "array",
+          "description": "8-element permutation of tribe seat colors (blue, red, yellow, green, solar, jade, dread, glacier)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the Hut was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest Hut change."
+        },
+        "launchedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the Host launched the match (nullable until launched)."
+        }
+      },
+      "required": [
+        "name",
+        "mapName",
+        "hostUid",
+        "status",
+        "maxPlayers",
+        "playerCount",
+        "slot1",
+        "slot2",
+        "slot3",
+        "slot4",
+        "slot2Enabled",
+        "slot3Enabled",
+        "slot4Enabled",
+        "createdAt",
+        "updatedAt",
+        "launchedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Immutable real-time chat message in the MatchMaker lobby chat.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the message sender.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the sender at send time.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "rank": {
+          "type": "string",
+          "description": "Rank title of the sender.",
+          "enum": [
+            "Initiate",
+            "Brave",
+            "Warrior",
+            "Preacher",
+            "Firewarrior",
+            "High Shaman",
+            "Yellow Shaman",
+            "Creator"
+          ]
+        },
+        "iconId": {
+          "type": "string",
+          "description": "Rank icon ID of the sender.",
+          "enum": [
+            "initiate",
+            "brave",
+            "warrior",
+            "preacher",
+            "firewarrior",
+            "high_shaman",
+            "yellow_shaman",
+            "creator"
+          ]
+        },
+        "clanTag": {
+          "type": "string",
+          "description": "Optional clan tag of the sender at send time.",
+          "minLength": 0,
+          "maxLength": 5
+        },
+        "text": {
+          "type": "string",
+          "description": "Plain-text chat message content.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was posted."
+        }
+      },
+      "required": ["uid", "displayName", "rank", "iconId", "text", "createdAt"]
+    },
+    "CampaignProgress": {
+      "title": "CampaignProgress",
+      "description": "Per-player Single Player campaign progression and AI training counter (zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "completedWorldNumbers": {
+          "type": "array",
+          "description": "Bounded list of completed campaign world numbers (1..25, max 25 items)."
+        },
+        "aiTrainingRuns": {
+          "type": "integer",
+          "description": "Count of Pressured Point AI training sessions launched."
+        },
+        "lastPlayedTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "completedWorldNumbers",
+        "aiTrainingRuns",
+        "lastPlayedTitle",
+        "updatedAt"
+      ]
+    },
+    "CampaignLevel": {
+      "title": "CampaignLevel",
+      "description": "Metadata for a Single Player campaign world stored in the player's campaign vault.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "worldNumber": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "difficulty": { "type": "string", "enum": ["Standard", "Hard", "Master"] },
+        "tribeCount": { "type": "integer" },
+        "treeCount": { "type": "integer" },
+        "wildmenCount": { "type": "integer" },
+        "hasCustomTerrain": { "type": "boolean" },
+        "storageKey": { "type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "worldNumber",
+        "title",
+        "notes",
+        "difficulty",
+        "tribeCount",
+        "treeCount",
+        "wildmenCount",
+        "hasCustomTerrain",
+        "storageKey",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerPreferences": {
+      "title": "PlayerPreferences",
+      "description": "Private per-player MatchMaker mute and block lists.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mutedUids": {
+          "type": "array",
+          "description": "Bounded list of player UIDs personally muted in chat (max 50)."
+        },
+        "blockedUids": {
+          "type": "array",
+          "description": "Bounded list of player UIDs blocked from chat and private messages (max 50)."
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "mutedUids", "blockedUids", "updatedAt"]
+    },
+    "PlayerRanking": {
+      "title": "PlayerRanking",
+      "description": "Public old-school Win/Loss ratio leaderboard record for Reincarnated The Ending (zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "rank": {
+          "type": "string",
+          "enum": [
+            "Initiate",
+            "Brave",
+            "Warrior",
+            "Preacher",
+            "Firewarrior",
+            "High Shaman",
+            "Yellow Shaman",
+            "Creator"
+          ]
+        },
+        "iconId": {
+          "type": "string",
+          "enum": [
+            "initiate",
+            "brave",
+            "warrior",
+            "preacher",
+            "firewarrior",
+            "high_shaman",
+            "yellow_shaman",
+            "creator"
+          ]
+        },
+        "clanTag": { "type": "string", "minLength": 0, "maxLength": 5 },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "clanWins": { "type": "integer" },
+        "clanLosses": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "rank",
+        "iconId",
+        "clanTag",
+        "wins",
+        "losses",
+        "clanWins",
+        "clanLosses",
+        "updatedAt"
+      ]
+    },
+    "MatchHistoryEntry": {
+      "title": "MatchHistoryEntry",
+      "description": "Immutable match result entry used for player Game History and ranking audit.",
+      "type": "object",
+      "properties": {
+        "playerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "playerClanTag": { "type": "string", "minLength": 0, "maxLength": 5 },
+        "mapName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "mode": {
+          "type": "string",
+          "enum": ["ranked", "non_ranked", "ranked_clan", "ai_training"]
+        },
+        "outcome": { "type": "string", "enum": ["win", "loss"] },
+        "opponentSummary": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "clanTagMatched": { "type": "string", "minLength": 0, "maxLength": 5 },
+        "durationSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "playerUid",
+        "playerName",
+        "playerClanTag",
+        "mapName",
+        "mode",
+        "outcome",
+        "opponentSummary",
+        "clanTagMatched",
+        "durationSeconds",
+        "createdAt"
+      ]
+    },
+    "Clan": {
+      "title": "Clan",
+      "description": "Player-created Clan with an uppercase tag usable in MatchMaker and Ranked Clan Games.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "tag": { "type": "string", "minLength": 2, "maxLength": 5, "pattern": "^[A-Z0-9]+$" },
+        "description": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "leaderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leaderName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "memberCount": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "tag",
+        "description",
+        "leaderUid",
+        "leaderName",
+        "memberCount",
+        "wins",
+        "losses",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClanMember": {
+      "title": "ClanMember",
+      "description": "Membership record inside a Clan subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "role": { "type": "string", "enum": ["leader", "member"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "joinedAt"]
+    },
+    "PrivateMessage": {
+      "title": "PrivateMessage",
+      "description": "Direct private message between two signed-in MatchMaker players.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "participants": {
+          "type": "array",
+          "description": "Exact 2-element list [fromUid, toUid] used for participant-scoped queries."
+        },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "fromUid",
+        "fromName",
+        "toUid",
+        "toName",
+        "participants",
+        "text",
+        "createdAt"
+      ]
+    },
+    "ForumPost": {
+      "title": "ForumPost",
+      "description": "Community forum thread on the Reincarnated The Ending site.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "authorRank": { "type": "string" },
+        "authorIconId": { "type": "string" },
+        "authorClanTag": { "type": "string", "minLength": 0, "maxLength": 5 },
+        "category": {
+          "type": "string",
+          "enum": ["General", "Strategy", "Clans", "Maps & Mods", "Support"]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "replyCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorUid",
+        "authorName",
+        "authorRank",
+        "authorIconId",
+        "authorClanTag",
+        "category",
+        "title",
+        "body",
+        "replyCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ForumReply": {
+      "title": "ForumReply",
+      "description": "Reply to a community forum thread.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "authorRank": { "type": "string" },
+        "authorIconId": { "type": "string" },
+        "authorClanTag": { "type": "string", "minLength": 0, "maxLength": 5 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorUid",
+        "authorName",
+        "authorRank",
+        "authorIconId",
+        "authorClanTag",
+        "body",
+        "createdAt"
+      ]
+    },
+    "SiteNews": {
+      "title": "SiteNews",
+      "description": "Official news and patch announcements on Reincarnated The Ending.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "tag": {
+          "type": "string",
+          "enum": ["Patch", "Tournament", "Community", "Announcement"]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorUid",
+        "authorName",
+        "tag",
+        "title",
+        "summary",
+        "body",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/lobbyPlayers/{playerId}": {
+      "schema": { "$ref": "#/entities/LobbyPlayer" },
+      "description": "Online MatchMaker roster with rank icons, display names, and equipped clan tags."
+    },
+    "/huts/{hutId}": {
+      "schema": { "$ref": "#/entities/Hut" },
+      "description": "Open and launched MatchMaker Huts with configurable tribe seats and Ranked Clan Game option."
+    },
+    "/lobbyMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Single unified real-time MatchMaker lobby chat feed."
+    },
+    "/campaignProgress/{playerId}": {
+      "schema": { "$ref": "#/entities/CampaignProgress" },
+      "description": "Private per-player Single Player campaign progress and AI training session counter."
+    },
+    "/campaignLevels/{levelId}": {
+      "schema": { "$ref": "#/entities/CampaignLevel" },
+      "description": "Private per-player Single Player campaign world catalog and vault storage index."
+    },
+    "/playerPreferences/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerPreferences" },
+      "description": "Private per-player muted and blocked player lists."
+    },
+    "/rankings/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerRanking" },
+      "description": "Public old-school Win/Loss ratio rankings table for Reincarnated The Ending."
+    },
+    "/matchHistory/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchHistoryEntry" },
+      "description": "Immutable match result records for player Game History inspection."
+    },
+    "/clans/{clanId}": {
+      "schema": { "$ref": "#/entities/Clan" },
+      "description": "Community Clans directory and clan win/loss standings."
+    },
+    "/clans/{clanId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/ClanMember" },
+      "description": "Members belonging to a Clan."
+    },
+    "/privateMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/PrivateMessage" },
+      "description": "Participant-scoped direct private messages between two players."
+    },
+    "/forumPosts/{postId}": {
+      "schema": { "$ref": "#/entities/ForumPost" },
+      "description": "Community forum topics on Reincarnated The Ending."
+    },
+    "/forumPosts/{postId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/ForumReply" },
+      "description": "Replies under a community forum topic."
+    },
+    "/siteNews/{newsId}": {
+      "schema": { "$ref": "#/entities/SiteNews" },
+      "description": "Official site news announcements (Creator-authored)."
+    }
+  }
+}

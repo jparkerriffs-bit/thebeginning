@@ -1,0 +1,662 @@
+import * as THREE from 'three';
+import { CameraMode, WeatherConfig } from './types';
+
+export interface WeatherUpdateContext {
+  dt: number;
+  elapsed: number;
+  planetRadius: number;
+  cameraMode: CameraMode;
+  cameraPos: THREE.Vector3;
+  fpPosDir: THREE.Vector3;
+  fpForward: THREE.Vector3;
+  fpRight: THREE.Vector3;
+  fpGroundR: number;
+  isSoftwareGl: boolean;
+}
+
+/**
+ * Lightweight, GPU-driven spherical weather engine:
+ * - Rain streaks (single LineSegments draw call, dual Orbit + First-Person shader)
+ * - Snowflakes (single Points draw call, dual Orbit + First-Person shader)
+ * - Thunder (3D forked lightning bolts, flash PointLight, and procedural Web Audio rumble)
+ */
+export class SphericalWeatherSystem {
+  public readonly group = new THREE.Group();
+
+  private config: WeatherConfig = { rain: false, thunder: false, snow: false };
+  private planetRadius: number;
+
+  // Rain
+  private rainLines: THREE.LineSegments;
+  private rainMat: THREE.ShaderMaterial;
+  private rainOpacity = 0;
+
+  // Snow
+  private snowPoints: THREE.Points;
+  private snowMat: THREE.ShaderMaterial;
+  private snowOpacity = 0;
+
+  // Thunder & Lightning
+  private boltLines: THREE.LineSegments;
+  private boltMat: THREE.LineBasicMaterial;
+  private boltPositions: Float32Array;
+  private boltLight: THREE.PointLight;
+  private lightningFlash = 0;
+  private strikeActiveTime = 0;
+  private strikeDuration = 0.42;
+  private nextStrikeTimer = 0.4;
+  private audioCtx: AudioContext | null = null;
+
+  // Reusable scratch vectors (zero per-frame GC)
+  private _v1 = new THREE.Vector3();
+  private _v2 = new THREE.Vector3();
+  private _v3 = new THREE.Vector3();
+  private _tanA = new THREE.Vector3();
+  private _tanB = new THREE.Vector3();
+  private _up = new THREE.Vector3(0, 1, 0);
+  private _fallbackAxis = new THREE.Vector3(1, 0, 0);
+
+  constructor(planetRadius: number, isSoftwareGl: boolean) {
+    this.planetRadius = planetRadius;
+    this.group.name = 'SphericalWeatherSystem';
+
+    // 1. Rain Streak Geometry & Shader
+    const rainCount = isSoftwareGl ? 650 : 1700;
+    const rainGeo = this.createRainGeometry(rainCount);
+    this.rainMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uRadius: { value: planetRadius },
+        uOpacity: { value: 0 },
+        uLocalMode: { value: 0 },
+        uPlayerPos: { value: new THREE.Vector3(0, planetRadius, 0) },
+        uPlayerUp: { value: new THREE.Vector3(0, 1, 0) },
+        uPlayerRight: { value: new THREE.Vector3(1, 0, 0) },
+        uPlayerFwd: { value: new THREE.Vector3(0, 0, -1) },
+        uColor: { value: new THREE.Color('#c8e4ff') },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        attribute vec3 aDir;
+        attribute vec3 aLocalOff;
+        attribute float aPhase;
+        attribute float aSpeed;
+        attribute float aEnd;
+
+        uniform float uTime;
+        uniform float uRadius;
+        uniform float uLocalMode;
+        uniform vec3 uPlayerPos;
+        uniform vec3 uPlayerUp;
+        uniform vec3 uPlayerRight;
+        uniform vec3 uPlayerFwd;
+
+        varying float vAlpha;
+
+        void main() {
+          float fall = fract(aPhase + uTime * aSpeed);
+          float edgeFade = smoothstep(0.0, 0.14, fall) * smoothstep(1.0, 0.84, fall);
+          vAlpha = edgeFade * mix(0.88, 0.25, aEnd);
+
+          vec3 wp;
+          if (uLocalMode < 0.5) {
+            // Global orbital shell falling radially onto the sphere
+            float bandH = max(24.0, uRadius * 0.21);
+            float streakLen = max(2.2, uRadius * 0.017);
+            float alt = (1.0 - fall) * bandH + 1.2 + aEnd * streakLen;
+            vec3 tanWind = normalize(cross(abs(aDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), aDir));
+            wp = aDir * (uRadius + alt) + tanWind * (aEnd * streakLen * 0.22);
+          } else {
+            // Dense local first-person rain curtain aligned with planet-normal gravity
+            float localH = 30.0;
+            float streakLen = 1.65;
+            float h = (1.0 - fall) * localH - 3.0 + aEnd * streakLen;
+            vec3 off = uPlayerRight * (aLocalOff.x * 46.0)
+                     + uPlayerFwd * (aLocalOff.z * 46.0)
+                     + uPlayerUp * h
+                     + uPlayerRight * (aEnd * 0.24);
+            wp = uPlayerPos + off;
+          }
+
+          gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying float vAlpha;
+
+        void main() {
+          float a = vAlpha * uOpacity;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(uColor, a);
+        }
+      `,
+    });
+    this.rainLines = new THREE.LineSegments(rainGeo, this.rainMat);
+    this.rainLines.frustumCulled = false;
+    this.rainLines.visible = false;
+    this.rainLines.renderOrder = 10;
+    this.group.add(this.rainLines);
+
+    // 2. Snowfall Points Geometry & Shader
+    const snowCount = isSoftwareGl ? 750 : 2200;
+    const snowGeo = this.createSnowGeometry(snowCount);
+    this.snowMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uRadius: { value: planetRadius },
+        uOpacity: { value: 0 },
+        uLocalMode: { value: 0 },
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uPlayerPos: { value: new THREE.Vector3(0, planetRadius, 0) },
+        uPlayerUp: { value: new THREE.Vector3(0, 1, 0) },
+        uPlayerRight: { value: new THREE.Vector3(1, 0, 0) },
+        uPlayerFwd: { value: new THREE.Vector3(0, 0, -1) },
+        uColor: { value: new THREE.Color('#b8c8d8') },
+      },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        attribute vec3 aDir;
+        attribute vec3 aLocalOff;
+        attribute float aPhase;
+        attribute float aSpeed;
+        attribute float aSize;
+
+        uniform float uTime;
+        uniform float uRadius;
+        uniform float uLocalMode;
+        uniform float uPixelRatio;
+        uniform vec3 uPlayerPos;
+        uniform vec3 uPlayerUp;
+        uniform vec3 uPlayerRight;
+        uniform vec3 uPlayerFwd;
+
+        varying float vAlpha;
+
+        void main() {
+          float fall = fract(aPhase + uTime * aSpeed);
+          vAlpha = smoothstep(0.0, 0.16, fall) * smoothstep(1.0, 0.80, fall);
+
+          float flutterA = sin(uTime * 1.65 + aPhase * 38.0);
+          float flutterB = cos(uTime * 1.25 + aPhase * 27.0);
+
+          vec3 wp;
+          float basePtSize;
+          if (uLocalMode < 0.5) {
+            float bandH = max(24.0, uRadius * 0.22);
+            float alt = (1.0 - fall) * bandH + 1.5;
+            vec3 t1 = normalize(cross(abs(aDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), aDir));
+            vec3 t2 = cross(aDir, t1);
+            wp = aDir * (uRadius + alt) + (t1 * flutterA + t2 * flutterB) * (uRadius * 0.015);
+            basePtSize = aSize * 3.6;
+          } else {
+            float localH = 28.0;
+            float h = (1.0 - fall) * localH - 2.5;
+            vec3 off = uPlayerRight * (aLocalOff.x * 42.0 + flutterA * 1.45)
+                     + uPlayerFwd * (aLocalOff.z * 42.0 + flutterB * 1.45)
+                     + uPlayerUp * h;
+            wp = uPlayerPos + off;
+            basePtSize = aSize * 4.4;
+          }
+
+          vec4 mv = viewMatrix * vec4(wp, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float dist = max(6.0, -mv.z);
+          gl_PointSize = clamp((basePtSize * uPixelRatio * 140.0) / dist, 1.8, 9.5);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying float vAlpha;
+
+        void main() {
+          vec2 c = gl_PointCoord - vec2(0.5);
+          float r = length(c);
+          if (r > 0.5) discard;
+          float soft = smoothstep(0.5, 0.10, r);
+          float a = soft * vAlpha * uOpacity;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(uColor, a);
+        }
+      `,
+    });
+    this.snowPoints = new THREE.Points(snowGeo, this.snowMat);
+    this.snowPoints.frustumCulled = false;
+    this.snowPoints.visible = false;
+    this.snowPoints.renderOrder = 11;
+    this.group.add(this.snowPoints);
+
+    // 3. Forked 3D Lightning Bolt LineSegments (up to 48 segments = 96 vertices)
+    const maxBoltSegs = 48;
+    this.boltPositions = new Float32Array(maxBoltSegs * 2 * 3);
+    const boltGeo = new THREE.BufferGeometry();
+    boltGeo.setAttribute('position', new THREE.BufferAttribute(this.boltPositions, 3));
+    boltGeo.setDrawRange(0, 0);
+    this.boltMat = new THREE.LineBasicMaterial({
+      color: '#e0f2ff',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.boltLines = new THREE.LineSegments(boltGeo, this.boltMat);
+    this.boltLines.frustumCulled = false;
+    this.boltLines.visible = false;
+    this.boltLines.renderOrder = 15;
+    this.group.add(this.boltLines);
+
+    // Localized lightning flash PointLight
+    this.boltLight = new THREE.PointLight('#c7e2ff', 0, planetRadius * 2.2, 1.5);
+    this.group.add(this.boltLight);
+  }
+
+  private createRainGeometry(count: number): THREE.BufferGeometry {
+    const verts = count * 2;
+    const positions = new Float32Array(verts * 3);
+    const dirs = new Float32Array(verts * 3);
+    const localOffs = new Float32Array(verts * 3);
+    const phases = new Float32Array(verts);
+    const speeds = new Float32Array(verts);
+    const ends = new Float32Array(verts);
+
+    let s = 1337;
+    const rand = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+
+    for (let i = 0; i < count; i++) {
+      // Uniform random direction on unit sphere
+      const u = rand() * 2 - 1;
+      const theta = rand() * Math.PI * 2;
+      const rHoriz = Math.sqrt(Math.max(0, 1 - u * u));
+      const dx = rHoriz * Math.cos(theta);
+      const dy = u;
+      const dz = rHoriz * Math.sin(theta);
+
+      // Random disc point for local first-person rain curtain
+      const lRad = Math.sqrt(rand());
+      const lAng = rand() * Math.PI * 2;
+      const lx = Math.cos(lAng) * lRad;
+      const lz = Math.sin(lAng) * lRad;
+
+      const phase = rand();
+      const speed = 0.95 + rand() * 0.65;
+
+      for (let e = 0; e < 2; e++) {
+        const vi = i * 2 + e;
+        dirs[vi * 3] = dx;
+        dirs[vi * 3 + 1] = dy;
+        dirs[vi * 3 + 2] = dz;
+
+        localOffs[vi * 3] = lx;
+        localOffs[vi * 3 + 1] = 0;
+        localOffs[vi * 3 + 2] = lz;
+
+        phases[vi] = phase;
+        speeds[vi] = speed;
+        ends[vi] = e;
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aDir', new THREE.BufferAttribute(dirs, 3));
+    geo.setAttribute('aLocalOff', new THREE.BufferAttribute(localOffs, 3));
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
+    geo.setAttribute('aEnd', new THREE.BufferAttribute(ends, 1));
+    return geo;
+  }
+
+  private createSnowGeometry(count: number): THREE.BufferGeometry {
+    const positions = new Float32Array(count * 3);
+    const dirs = new Float32Array(count * 3);
+    const localOffs = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    const speeds = new Float32Array(count);
+    const sizes = new Float32Array(count);
+
+    let s = 90210;
+    const rand = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+
+    for (let i = 0; i < count; i++) {
+      const u = rand() * 2 - 1;
+      const theta = rand() * Math.PI * 2;
+      const rHoriz = Math.sqrt(Math.max(0, 1 - u * u));
+      dirs[i * 3] = rHoriz * Math.cos(theta);
+      dirs[i * 3 + 1] = u;
+      dirs[i * 3 + 2] = rHoriz * Math.sin(theta);
+
+      const lRad = Math.sqrt(rand());
+      const lAng = rand() * Math.PI * 2;
+      localOffs[i * 3] = Math.cos(lAng) * lRad;
+      localOffs[i * 3 + 1] = 0;
+      localOffs[i * 3 + 2] = Math.sin(lAng) * lRad;
+
+      phases[i] = rand();
+      speeds[i] = 0.14 + rand() * 0.16;
+      sizes[i] = 0.75 + rand() * 0.95;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aDir', new THREE.BufferAttribute(dirs, 3));
+    geo.setAttribute('aLocalOff', new THREE.BufferAttribute(localOffs, 3));
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    return geo;
+  }
+
+  public setConfig(next: WeatherConfig): void {
+    const thunderJustEnabled = next.thunder && !this.config.thunder;
+    this.config = { ...next };
+    if (thunderJustEnabled) {
+      // Trigger a dramatic opening bolt shortly after enabling Thunder
+      this.nextStrikeTimer = 0.25;
+    }
+    if (!next.thunder) {
+      this.strikeActiveTime = 0;
+      this.boltLines.visible = false;
+      this.boltLight.intensity = 0;
+    }
+  }
+
+  public getConfig(): WeatherConfig {
+    return { ...this.config };
+  }
+
+  public setPlanetRadius(radius: number): void {
+    this.planetRadius = radius;
+    this.rainMat.uniforms.uRadius.value = radius;
+    this.snowMat.uniforms.uRadius.value = radius;
+    this.boltLight.distance = radius * 2.2;
+  }
+
+  public setTint(color: THREE.Color): void {
+    (this.rainMat.uniforms.uColor.value as THREE.Color).copy(color).lerp(new THREE.Color('#c8e6ff'), 0.55);
+    (this.snowMat.uniforms.uColor.value as THREE.Color).copy(color).lerp(new THREE.Color('#ffffff'), 0.65);
+  }
+
+  private playThunderSound(): void {
+    try {
+      const AudioCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtor) return;
+      if (!this.audioCtx) {
+        this.audioCtx = new AudioCtor();
+      }
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume();
+      }
+
+      const ctx = this.audioCtx;
+      const now = ctx.currentTime;
+      const duration = 2.6;
+      const sampleRate = ctx.sampleRate;
+      const len = Math.floor(sampleRate * duration);
+      const buffer = ctx.createBuffer(1, len, sampleRate);
+      const data = buffer.getChannelData(0);
+
+      // Brown-noise thunder wave with an initial sharp crack followed by rolling rumble
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / sampleRate;
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.045 * white) / 1.045;
+        const crack = t < 0.14 ? white * Math.exp(-t * 28) * 0.45 : 0;
+        const rumbleEnv =
+          Math.exp(-t * 1.15) * (0.68 + 0.32 * Math.sin(t * 11.5) * Math.sin(t * 4.2));
+        data[i] = Math.max(-1, Math.min(1, last * 4.8 * rumbleEnv + crack));
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(520, now);
+      filter.frequency.exponentialRampToValueAtTime(85, now + duration);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.28, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + duration + 0.05);
+    } catch {
+      // Audio playback is optional if browser blocks autoplay
+    }
+  }
+
+  private spawnLightningBolt(ctx: WeatherUpdateContext): void {
+    const R = this.planetRadius;
+
+    // Choose a camera-visible strike direction on the planet
+    if (ctx.cameraMode === 'first-person') {
+      // Strike ahead of the first-person walker so it flashes across the horizon
+      const sideJitter = (Math.random() - 0.5) * 0.24;
+      const fwdDist = (26 + Math.random() * 34) / R;
+      this._v1
+        .copy(ctx.fpPosDir)
+        .addScaledVector(ctx.fpForward, fwdDist)
+        .addScaledVector(ctx.fpRight, sideJitter)
+        .normalize();
+    } else {
+      // Pick a point on the camera-facing hemisphere of the planet
+      this._v1.copy(ctx.cameraPos).normalize();
+      const refAxis = Math.abs(this._v1.y) < 0.9 ? this._up : this._fallbackAxis;
+      this._tanA.crossVectors(refAxis, this._v1).normalize();
+      this._tanB.crossVectors(this._v1, this._tanA).normalize();
+      const spreadA = (Math.random() - 0.5) * 0.95;
+      const spreadB = (Math.random() - 0.5) * 0.95;
+      this._v1
+        .addScaledVector(this._tanA, spreadA)
+        .addScaledVector(this._tanB, spreadB)
+        .normalize();
+    }
+
+    const refAxis = Math.abs(this._v1.y) < 0.9 ? this._up : this._fallbackAxis;
+    this._tanA.crossVectors(refAxis, this._v1).normalize();
+    this._tanB.crossVectors(this._v1, this._tanA).normalize();
+
+    const cloudAlt = R + Math.max(26, R * 0.20);
+    const groundAlt = R + 2.2;
+    const mainSteps = 12;
+    const jitterScale = Math.max(1.8, R * 0.017);
+
+    let segIdx = 0;
+    const pushSeg = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+      if (segIdx >= 48) return;
+      const o = segIdx * 6;
+      this.boltPositions[o] = ax;
+      this.boltPositions[o + 1] = ay;
+      this.boltPositions[o + 2] = az;
+      this.boltPositions[o + 3] = bx;
+      this.boltPositions[o + 4] = by;
+      this.boltPositions[o + 5] = bz;
+      segIdx++;
+    };
+
+    // Main jagged trunk from clouds to ground
+    let prevX = this._v1.x * cloudAlt;
+    let prevY = this._v1.y * cloudAlt;
+    let prevZ = this._v1.z * cloudAlt;
+    let offA = 0;
+    let offB = 0;
+
+    for (let i = 1; i <= mainSteps; i++) {
+      const t = i / mainSteps;
+      const alt = cloudAlt + (groundAlt - cloudAlt) * t;
+      const taper = Math.sin(t * Math.PI);
+      offA += (Math.random() - 0.5) * jitterScale * 1.45;
+      offB += (Math.random() - 0.5) * jitterScale * 1.45;
+
+      const nx =
+        this._v1.x * alt + (this._tanA.x * offA + this._tanB.x * offB) * taper;
+      const ny =
+        this._v1.y * alt + (this._tanA.y * offA + this._tanB.y * offB) * taper;
+      const nz =
+        this._v1.z * alt + (this._tanA.z * offA + this._tanB.z * offB) * taper;
+
+      pushSeg(prevX, prevY, prevZ, nx, ny, nz);
+
+      // Fork 2–3 dramatic side branches mid-bolt
+      if (i >= 3 && i <= 8 && Math.random() < 0.48) {
+        let bx = nx;
+        let by = ny;
+        let bz = nz;
+        const dirA = (Math.random() - 0.5) * 2.2;
+        const dirB = (Math.random() - 0.5) * 2.2;
+        for (let b = 1; b <= 3; b++) {
+          const bAlt = alt - (cloudAlt - groundAlt) * (b * 0.085);
+          const nextBx =
+            bx +
+            (this._tanA.x * dirA + this._tanB.x * dirB) * jitterScale * 0.65 -
+            this._v1.x * ((alt - bAlt) * 0.55);
+          const nextBy =
+            by +
+            (this._tanA.y * dirA + this._tanB.y * dirB) * jitterScale * 0.65 -
+            this._v1.y * ((alt - bAlt) * 0.55);
+          const nextBz =
+            bz +
+            (this._tanA.z * dirA + this._tanB.z * dirB) * jitterScale * 0.65 -
+            this._v1.z * ((alt - bAlt) * 0.55);
+          pushSeg(bx, by, bz, nextBx, nextBy, nextBz);
+          bx = nextBx;
+          by = nextBy;
+          bz = nextBz;
+        }
+      }
+
+      prevX = nx;
+      prevY = ny;
+      prevZ = nz;
+    }
+
+    const posAttr = this.boltLines.geometry.attributes.position as THREE.BufferAttribute;
+    posAttr.needsUpdate = true;
+    this.boltLines.geometry.setDrawRange(0, segIdx * 2);
+    this.boltLines.visible = true;
+
+    // Place flash light mid-altitude above the strike impact point
+    this.boltLight.position.copy(this._v1).multiplyScalar(R + Math.max(16, R * 0.13));
+
+    this.strikeDuration = 0.34 + Math.random() * 0.24;
+    this.strikeActiveTime = this.strikeDuration;
+    this.playThunderSound();
+  }
+
+  /**
+   * Advances rain, snow, and thunder animation.
+   * Returns current lightning flash intensity (0..1) so sky/atmosphere/ocean can react in sync.
+   */
+  public update(ctx: WeatherUpdateContext): number {
+    const { dt, elapsed, cameraMode } = ctx;
+    const isLocal = cameraMode === 'first-person' ? 1 : 0;
+
+    if (isLocal > 0.5) {
+      this._v2.copy(ctx.fpPosDir).multiplyScalar(ctx.fpGroundR + 2.5);
+    }
+
+    // Rain fade & uniform updates
+    const targetRain = this.config.rain ? (isLocal > 0.5 ? 0.62 : 0.44) : 0;
+    this.rainOpacity = THREE.MathUtils.damp(this.rainOpacity, targetRain, 4.5, dt);
+    this.rainLines.visible = this.rainOpacity > 0.01;
+    if (this.rainLines.visible) {
+      this.rainMat.uniforms.uTime.value = elapsed;
+      this.rainMat.uniforms.uOpacity.value = this.rainOpacity;
+      this.rainMat.uniforms.uLocalMode.value = isLocal;
+      if (isLocal > 0.5) {
+        (this.rainMat.uniforms.uPlayerPos.value as THREE.Vector3).copy(this._v2);
+        (this.rainMat.uniforms.uPlayerUp.value as THREE.Vector3).copy(ctx.fpPosDir);
+        (this.rainMat.uniforms.uPlayerRight.value as THREE.Vector3).copy(ctx.fpRight);
+        (this.rainMat.uniforms.uPlayerFwd.value as THREE.Vector3).copy(ctx.fpForward);
+      }
+    }
+
+    // Snow fade & uniform updates
+    const targetSnow = this.config.snow ? (isLocal > 0.5 ? 0.88 : 0.78) : 0;
+    this.snowOpacity = THREE.MathUtils.damp(this.snowOpacity, targetSnow, 3.5, dt);
+    this.snowPoints.visible = this.snowOpacity > 0.01;
+    if (this.snowPoints.visible) {
+      this.snowMat.uniforms.uTime.value = elapsed;
+      this.snowMat.uniforms.uOpacity.value = this.snowOpacity;
+      this.snowMat.uniforms.uLocalMode.value = isLocal;
+      if (isLocal > 0.5) {
+        (this.snowMat.uniforms.uPlayerPos.value as THREE.Vector3).copy(this._v2);
+        (this.snowMat.uniforms.uPlayerUp.value as THREE.Vector3).copy(ctx.fpPosDir);
+        (this.snowMat.uniforms.uPlayerRight.value as THREE.Vector3).copy(ctx.fpRight);
+        (this.snowMat.uniforms.uPlayerFwd.value as THREE.Vector3).copy(ctx.fpForward);
+      }
+    }
+
+    // Thunder & multi-flicker lightning + distant rain-cloud sheet lightning
+    if (this.config.thunder) {
+      this.nextStrikeTimer -= dt;
+      if (this.nextStrikeTimer <= 0) {
+        this.spawnLightningBolt(ctx);
+        this.nextStrikeTimer = 3.2 + Math.random() * 4.4;
+      }
+    } else if (this.config.rain) {
+      this.nextStrikeTimer -= dt;
+      if (this.nextStrikeTimer <= 0) {
+        // Distant storm cloud illumination without close foreground bolt
+        this.strikeDuration = 0.34 + Math.random() * 0.24;
+        this.strikeActiveTime = this.strikeDuration;
+        this.boltLines.visible = false;
+        this.nextStrikeTimer = 5.4 + Math.random() * 7.2;
+      }
+    }
+
+    if (this.strikeActiveTime > 0) {
+      this.strikeActiveTime = Math.max(0, this.strikeActiveTime - dt);
+      const progress = 1 - this.strikeActiveTime / Math.max(0.01, this.strikeDuration);
+      // Classic double-pulse lightning flicker envelope
+      const pulseA = Math.exp(-Math.pow((progress - 0.10) / 0.12, 2));
+      const pulseB = Math.exp(-Math.pow((progress - 0.48) / 0.18, 2)) * 0.85;
+      const flicker = Math.min(1, pulseA + pulseB);
+
+      const isFullThunder = this.config.thunder;
+      this.lightningFlash = isFullThunder ? flicker : flicker * 0.48;
+      this.boltMat.opacity = isFullThunder ? flicker : 0;
+      this.boltLight.intensity = isFullThunder
+        ? flicker * (ctx.cameraMode === 'first-person' ? 95 : 190)
+        : 0;
+      this.boltLines.visible = isFullThunder && flicker > 0.05;
+    } else {
+      this.lightningFlash = THREE.MathUtils.damp(this.lightningFlash, 0, 14, dt);
+      this.boltLight.intensity = this.config.thunder ? this.lightningFlash * 60 : 0;
+      this.boltLines.visible = false;
+    }
+
+    return this.lightningFlash;
+  }
+
+  public dispose(): void {
+    this.rainLines.geometry.dispose();
+    this.rainMat.dispose();
+    this.snowPoints.geometry.dispose();
+    this.snowMat.dispose();
+    this.boltLines.geometry.dispose();
+    this.boltMat.dispose();
+    if (this.audioCtx) {
+      void this.audioCtx.close().catch(() => {});
+      this.audioCtx = null;
+    }
+  }
+}

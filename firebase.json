@@ -1,0 +1,18 @@
+{
+  "firestore": {
+    "database": "ai-studio-bastionridge-1e4b6434-f8c4-4aa2-9777-d73a3471e599",
+    "rules": "firestore.rules"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ]
+    }
+  ]
+}

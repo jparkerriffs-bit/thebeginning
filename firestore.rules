@@ -1,0 +1,1823 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Reusable Hardened Primitives ===
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isCreatorOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'jparkerriffs@gmail.com';
+    }
+
+    function isValidOptionalClanTag(tag) {
+      return tag is string
+        && tag.size() <= 5
+        && (tag.size() == 0 || tag.matches('^[A-Z0-9]{2,5}$'));
+    }
+
+    function isValidRequiredClanTag(tag) {
+      return tag is string
+        && tag.size() >= 2
+        && tag.size() <= 5
+        && tag.matches('^[A-Z0-9]{2,5}$');
+    }
+
+    function isStandardRankPair(rank, iconId) {
+      return ((rank == 'Wildman' || rank == 'Initiate') && iconId == 'initiate')
+        || (rank == 'Brave' && iconId == 'brave')
+        || (rank == 'Spy' && iconId == 'spy')
+        || (rank == 'Warrior' && iconId == 'warrior')
+        || (rank == 'Preacher' && iconId == 'preacher')
+        || ((rank == 'Fire Warrior' || rank == 'Firewarrior') && iconId == 'firewarrior')
+        || ((rank == 'Shaman' || rank == 'High Shaman') && iconId == 'high_shaman');
+    }
+
+    function isStarterRankPair(rank, iconId) {
+      return ((rank == 'Wildman' || rank == 'Initiate') && iconId == 'initiate')
+        || (rank == 'Brave' && iconId == 'brave');
+    }
+
+    function isOwnerRankPair(rank, iconId) {
+      return (rank == 'Creator' && iconId == 'creator')
+        || (rank == 'Yellow Shaman' && iconId == 'yellow_shaman');
+    }
+
+    function isAnyValidRankPair(rank, iconId) {
+      return isOwnerRankPair(rank, iconId)
+        || isStandardRankPair(rank, iconId);
+    }
+
+    function isAllowedRankForCurrentUser(rank, iconId) {
+      return (isCreatorOwner() && isOwnerRankPair(rank, iconId))
+        || isStandardRankPair(rank, iconId);
+    }
+
+    function currentPlayerData() {
+      return get(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid)).data;
+    }
+
+    function matchesPlayerDocRank(playerData, rank, iconId) {
+      return playerData.rank == rank && playerData.iconId == iconId;
+    }
+
+    function matchesPersistedPlayerRank(rank, iconId) {
+      return (isCreatorOwner() && isOwnerRankPair(rank, iconId))
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && matchesPlayerDocRank(currentPlayerData(), rank, iconId)
+        );
+    }
+
+    function isNotBanned() {
+      return isCreatorOwner()
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && currentPlayerData().get('banned', false) == false
+        );
+    }
+
+    function isMapStaff() {
+      return isCreatorOwner()
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && currentPlayerData().get('banned', false) == false
+          && currentPlayerData().get('staffRole', 'none') in ['admin', 'map_pack_admin']
+        );
+    }
+
+    function isClanStaff() {
+      return isCreatorOwner()
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && currentPlayerData().get('banned', false) == false
+          && currentPlayerData().get('staffRole', 'none') in ['admin', 'tribal_admin']
+        );
+    }
+
+    function isMatchMakerMod() {
+      return isCreatorOwner()
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && currentPlayerData().get('banned', false) == false
+          && currentPlayerData().get('staffRole', 'none') in ['admin', 'moderator']
+        );
+    }
+
+    function isRoleAdmin() {
+      return isCreatorOwner()
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && currentPlayerData().get('banned', false) == false
+          && currentPlayerData().get('staffRole', 'none') == 'admin'
+        );
+    }
+
+    function canPostChat() {
+      return isCreatorOwner()
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && currentPlayerData().get('banned', false) == false
+          && currentPlayerData().get('muted', false) == false
+          && currentPlayerData().get('mutedUntilMs', 0) <= request.time.toMillis()
+        );
+    }
+
+    // === Static Entity Validation Blueprints (Anti-Update-Gap, zero DB reads) ===
+    function isValidLobbyPlayer(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'uid',
+          'displayName',
+          'rank',
+          'iconId',
+          'online',
+          'muted',
+          'banned',
+          'currentHutId',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'uid',
+          'displayName',
+          'rank',
+          'iconId',
+          'staffRole',
+          'online',
+          'inGame',
+          'inGameHutId',
+          'inGameMapName',
+          'muted',
+          'banned',
+          'chatWarnings',
+          'mutedUntilMs',
+          'currentHutId',
+          'clanId',
+          'clanTag',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 32
+        && data.rank is string
+        && data.rank.size() >= 1
+        && data.rank.size() <= 24
+        && data.iconId is string
+        && data.iconId.size() >= 1
+        && data.iconId.size() <= 24
+        && isAnyValidRankPair(data.rank, data.iconId)
+        && data.get('staffRole', 'none') in ['none', 'admin', 'map_pack_admin', 'tribal_admin', 'moderator']
+        && data.online is bool
+        && data.get('inGame', false) is bool
+        && (!('inGameHutId' in data) || data.inGameHutId == null || isValidId(data.inGameHutId))
+        && data.get('inGameMapName', '') is string
+        && data.get('inGameMapName', '').size() <= 48
+        && data.muted is bool
+        && data.banned is bool
+        && data.get('chatWarnings', 0) is int
+        && data.get('chatWarnings', 0) >= 0
+        && data.get('chatWarnings', 0) <= 10
+        && data.get('mutedUntilMs', 0) is int
+        && data.get('mutedUntilMs', 0) >= 0
+        && (data.currentHutId == null || isValidId(data.currentHutId))
+        && (!('clanId' in data) || data.clanId == null || isValidId(data.clanId))
+        && (!('clanTag' in data) || isValidOptionalClanTag(data.clanTag))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlot(slot) {
+      return slot is map
+        && slot.keys().hasAll(['uid', 'displayName', 'rank', 'iconId'])
+        && slot.keys().hasOnly(['uid', 'displayName', 'rank', 'iconId', 'clanTag'])
+        && isValidId(slot.uid)
+        && slot.displayName is string
+        && slot.displayName.size() >= 1
+        && slot.displayName.size() <= 32
+        && isAnyValidRankPair(slot.rank, slot.iconId)
+        && isValidOptionalClanTag(slot.get('clanTag', ''));
+    }
+
+    function countFilledSlots(data) {
+      return (data.slot1 != null ? 1 : 0)
+        + (data.slot2 != null ? 1 : 0)
+        + (data.slot3 != null ? 1 : 0)
+        + (data.slot4 != null ? 1 : 0)
+        + (data.get('slot5', null) != null ? 1 : 0)
+        + (data.get('slot6', null) != null ? 1 : 0)
+        + (data.get('slot7', null) != null ? 1 : 0)
+        + (data.get('slot8', null) != null ? 1 : 0);
+    }
+
+    function countEnabledSlots(data) {
+      return 1
+        + (data.slot2Enabled ? 1 : 0)
+        + (data.slot3Enabled ? 1 : 0)
+        + (data.slot4Enabled ? 1 : 0)
+        + (data.get('slot5Enabled', false) ? 1 : 0)
+        + (data.get('slot6Enabled', false) ? 1 : 0)
+        + (data.get('slot7Enabled', false) ? 1 : 0)
+        + (data.get('slot8Enabled', false) ? 1 : 0);
+    }
+
+    function isValidModList(mods) {
+      return mods is list
+        && mods.size() <= 4
+        && mods.hasOnly(['fast_mana', 'all_spells', 'no_towers', 'sudden_death']);
+    }
+
+    function isValidSlotColors(colors) {
+      return colors is list
+        && (colors.size() == 4 || colors.size() == 8)
+        && colors.hasOnly(['blue', 'red', 'yellow', 'green', 'solar', 'jade', 'dread', 'glacier']);
+    }
+
+    function isValidSlotAlliances(alliances) {
+      return alliances is list
+        && alliances.size() == 8
+        && alliances.hasOnly([0, 1, 2, 3, 4]);
+    }
+
+    function isValidSlotSpawns(spawns) {
+      return spawns is list
+        && spawns.size() == 8
+        && spawns.hasOnly([0, 1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    function isValidStagingGenerals(generals) {
+      return generals is list
+        && generals.size() == 8
+        && generals.hasOnly(['', 'black_wizard', 'red', 'sunlight_wizard', 'green_wizard', 'solar_warlord', 'jade_oracle', 'iron_dreadlord', 'glacier_sovereign']);
+    }
+
+    function isValidStagingBools(flags) {
+      return flags is list
+        && flags.size() == 8
+        && flags.hasOnly([true, false]);
+    }
+
+    function isValidStagingPings(pings) {
+      return pings is list
+        && pings.size() == 8;
+    }
+
+    function isValidHutSettings(data) {
+      let rc = data.get('roomCode', '');
+      let minG = data.get('minGrade', 0);
+      let maxG = data.get('maxGrade', 6);
+      let nr = data.get('nonRanked', false);
+      let rcg = data.get('rankedClanGame', false);
+      return data.get('mapPack', 'Bastion Ridge Official') in ['Bastion Ridge Official', 'Community Maps', 'Four Tribes Worlds', 'Classic Skirmish']
+        && data.get('passwordRequired', false) is bool
+        && rc is string && rc.size() <= 24
+        && minG is int && minG >= 0 && minG <= 6
+        && maxG is int && maxG >= 0 && maxG <= 6
+        && minG <= maxG
+        && data.get('hidePlayerNames', false) is bool
+        && nr is bool && rcg is bool && !(nr && rcg)
+        && data.get('gameVersion', '1.0') in ['1.5', '1.4', '1.0']
+        && isValidModList(data.get('mods', []))
+        && isValidSlotColors(data.get('slotColors', ['blue', 'red', 'yellow', 'green']))
+        && isValidSlotAlliances(data.get('slotAlliances', [0, 0, 0, 0, 0, 0, 0, 0]))
+        && isValidSlotSpawns(data.get('slotSpawns', [0, 1, 2, 3, 4, 5, 6, 7]));
+    }
+
+    function isValidHutCore(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'name', 'mapName', 'hostUid', 'status', 'maxPlayers', 'playerCount',
+          'slot1', 'slot2', 'slot3', 'slot4',
+          'slot2Enabled', 'slot3Enabled', 'slot4Enabled',
+          'createdAt', 'updatedAt', 'launchedAt'
+        ])
+        && keys.hasOnly([
+          'name', 'mapName', 'mapPack', 'passwordRequired', 'roomCode',
+          'minGrade', 'maxGrade', 'hidePlayerNames', 'nonRanked', 'rankedClanGame',
+          'gameVersion', 'mods', 'slotColors', 'slotAlliances', 'slotSpawns',
+          'stagingGenerals', 'stagingReady', 'stagingSynced', 'stagingPings',
+          'hostUid', 'status',
+          'maxPlayers', 'playerCount',
+          'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8',
+          'slot2Enabled', 'slot3Enabled', 'slot4Enabled', 'slot5Enabled',
+          'slot6Enabled', 'slot7Enabled', 'slot8Enabled',
+          'createdAt', 'updatedAt', 'launchedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.mapName is string && data.mapName.size() >= 1 && data.mapName.size() <= 48
+        && isValidHutSettings(data)
+        && data.status in ['open', 'staging', 'launched', 'closed']
+        && data.slot2Enabled is bool
+        && data.slot3Enabled is bool
+        && data.slot4Enabled is bool
+        && data.get('slot5Enabled', false) is bool
+        && data.get('slot6Enabled', false) is bool
+        && data.get('slot7Enabled', false) is bool
+        && data.get('slot8Enabled', false) is bool
+        && data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 8
+        && data.maxPlayers == countEnabledSlots(data)
+        && data.playerCount is int && data.playerCount >= 1 && data.playerCount <= data.maxPlayers
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (data.status == 'launched' ? data.launchedAt is timestamp : data.launchedAt == null);
+    }
+
+    function isUserInHutData(hutData, uid) {
+      return hutData.slot1.uid == uid
+        || (hutData.slot2 != null && hutData.slot2.uid == uid)
+        || (hutData.slot3 != null && hutData.slot3.uid == uid)
+        || (hutData.slot4 != null && hutData.slot4.uid == uid)
+        || (hutData.get('slot5', null) != null && hutData.slot5.uid == uid)
+        || (hutData.get('slot6', null) != null && hutData.slot6.uid == uid)
+        || (hutData.get('slot7', null) != null && hutData.slot7.uid == uid)
+        || (hutData.get('slot8', null) != null && hutData.slot8.uid == uid);
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'rank',
+          'iconId',
+          'text',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'rank',
+          'iconId',
+          'clanTag',
+          'channel',
+          'teamGroup',
+          'text',
+          'createdAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 32
+        && data.rank is string
+        && data.rank.size() >= 1
+        && data.rank.size() <= 24
+        && data.iconId is string
+        && data.iconId.size() >= 1
+        && data.iconId.size() <= 24
+        && isAllowedRankForCurrentUser(data.rank, data.iconId)
+        && (!('clanTag' in data) || isValidOptionalClanTag(data.clanTag))
+        && (!('channel' in data) || data.channel in ['everyone', 'team'])
+        && (!('teamGroup' in data) || (data.teamGroup is int && data.teamGroup >= 0 && data.teamGroup <= 4))
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    // === Collection 1: Public MatchMaker Presence, Ranks & Moderation (Zero PII) ===
+    match /lobbyPlayers/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId);
+      allow list: if isSignedIn()
+        && (
+          existing().online == true
+          || (isMatchMakerMod() && existing().banned == true)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidLobbyPlayer(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().muted == false
+        && incoming().banned == false
+        && incoming().get('staffRole', 'none') == 'none'
+        && incoming().updatedAt == request.time
+        && (
+          (isCreatorOwner() && incoming().rank == 'Creator' && incoming().iconId == 'creator')
+          || (!isCreatorOwner() && isStarterRankPair(incoming().rank, incoming().iconId))
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(playerId)
+        && isValidLobbyPlayer(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 2 Action: Player updates own display name, presence, clan tag, or current Hut (cannot unmute/unban self or equip unapproved clan tag)
+          (
+            playerId == request.auth.uid
+            && incoming().uid == request.auth.uid
+            && incoming().rank == existing().rank
+            && incoming().iconId == existing().iconId
+            && incoming().muted == existing().get('muted', false)
+            && incoming().banned == existing().get('banned', false)
+            && (
+              existing().get('banned', false) == false
+              || (incoming().online == false && incoming().currentHutId == null)
+            )
+            && (
+              incoming().get('clanTag', '') == ''
+              || incoming().get('clanTag', '') == existing().get('clanTag', '')
+              || (
+                incoming().get('clanId', null) != null
+                && exists(/databases/$(database)/documents/clans/$(incoming().clanId))
+                && get(/databases/$(database)/documents/clans/$(incoming().clanId)).data.get('approvalStatus', 'approved') == 'approved'
+                && get(/databases/$(database)/documents/clans/$(incoming().clanId)).data.tag == incoming().clanTag
+              )
+            )
+            && (
+              incoming().get('mutedUntilMs', 0) >= existing().get('mutedUntilMs', 0)
+              || existing().get('mutedUntilMs', 0) <= request.time.toMillis()
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'online',
+              'inGame',
+              'inGameHutId',
+              'inGameMapName',
+              'muted',
+              'banned',
+              'chatWarnings',
+              'mutedUntilMs',
+              'currentHutId',
+              'clanId',
+              'clanTag',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 1 Action: Creator ensures Creator icon/rank and clean status on own profile
+          (
+            isCreatorOwner()
+            && playerId == request.auth.uid
+            && incoming().uid == request.auth.uid
+            && incoming().rank == 'Creator'
+            && incoming().iconId == 'creator'
+            && incoming().muted == false
+            && incoming().banned == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'online',
+              'inGame',
+              'inGameHutId',
+              'inGameMapName',
+              'muted',
+              'banned',
+              'chatWarnings',
+              'mutedUntilMs',
+              'currentHutId',
+              'clanId',
+              'clanTag',
+              'rank',
+              'iconId',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 1 Action: Creator mutes/unmutes, bans/unbans, or assigns Admin / Map Pack Admin / Tribal Admin role to another player
+          (
+            isCreatorOwner()
+            && playerId != request.auth.uid
+            && incoming().displayName == existing().displayName
+            && incoming().rank == existing().rank
+            && incoming().iconId == existing().iconId
+            && (!incoming().banned || (incoming().online == false && incoming().currentHutId == null))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'muted',
+              'banned',
+              'chatWarnings',
+              'mutedUntilMs',
+              'staffRole',
+              'clanId',
+              'clanTag',
+              'online',
+              'currentHutId',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 1 Action: Creator or Admin assigns/removes Admin, Map Pack Admin, Tribal Admin, or Moderator roles on non-Creator players
+          (
+            isRoleAdmin()
+            && playerId != request.auth.uid
+            && existing().iconId != 'creator'
+            && incoming().displayName == existing().displayName
+            && incoming().rank == existing().rank
+            && incoming().iconId == existing().iconId
+            && incoming().muted == existing().get('muted', false)
+            && incoming().banned == existing().get('banned', false)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'staffRole',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 1 Action: Moderator / Admin / Creator mutes/unmutes or bans/unbans a non-Creator player
+          (
+            isMatchMakerMod()
+            && playerId != request.auth.uid
+            && existing().iconId != 'creator'
+            && incoming().displayName == existing().displayName
+            && incoming().rank == existing().rank
+            && incoming().iconId == existing().iconId
+            && (!incoming().banned || (incoming().online == false && incoming().currentHutId == null))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'muted',
+              'banned',
+              'chatWarnings',
+              'mutedUntilMs',
+              'online',
+              'currentHutId',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 1 Action: Clan Staff (Admin / Tribal Admin / Creator) unlocks or clears a player's Clan Tag upon approval/denial
+          (
+            isClanStaff()
+            && incoming().displayName == existing().displayName
+            && incoming().rank == existing().rank
+            && incoming().iconId == existing().iconId
+            && incoming().muted == existing().get('muted', false)
+            && incoming().banned == existing().get('banned', false)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'clanId',
+              'clanTag',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && existing().get('banned', false) == false;
+    }
+
+    function isValidNewHutCreate(data) {
+      let uid = request.auth.uid;
+      let slot1 = data.slot1;
+      return isValidHutCore(data)
+        && data.hostUid == uid
+        && data.status == 'open'
+        && data.playerCount == 1
+        && isValidSlot(slot1)
+        && slot1.uid == uid
+        && isAllowedRankForCurrentUser(slot1.rank, slot1.iconId)
+        && matchesPersistedPlayerRank(slot1.rank, slot1.iconId)
+        && data.slot2 == null
+        && data.slot3 == null
+        && data.slot4 == null
+        && data.get('slot5', null) == null
+        && data.get('slot6', null) == null
+        && data.get('slot7', null) == null
+        && data.get('slot8', null) == null
+        && data.launchedAt == null
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidHutHostAction(prev, next, affected) {
+      let notBanned = isNotBanned();
+      return (
+          // Tier 1 Action: Host closes an open Hut
+          next.status == 'closed'
+          && affected.hasOnly(['status', 'updatedAt'])
+        )
+        || (
+          // Tier 1 Action: Host toggles tribe seats (1..8)
+          notBanned
+          && next.status == 'open'
+          && affected.hasOnly([
+            'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7', 'slot8',
+            'slot2Enabled', 'slot3Enabled', 'slot4Enabled', 'slot5Enabled', 'slot6Enabled', 'slot7Enabled', 'slot8Enabled',
+            'maxPlayers', 'playerCount', 'updatedAt'
+          ])
+          && next.slot2Enabled is bool
+          && next.slot3Enabled is bool
+          && next.slot4Enabled is bool
+          && next.get('slot5Enabled', false) is bool
+          && next.get('slot6Enabled', false) is bool
+          && next.get('slot7Enabled', false) is bool
+          && next.get('slot8Enabled', false) is bool
+          && (next.slot2 == null || (next.slot2Enabled && next.slot2 == prev.slot2))
+          && (next.slot3 == null || (next.slot3Enabled && next.slot3 == prev.slot3))
+          && (next.slot4 == null || (next.slot4Enabled && next.slot4 == prev.slot4))
+          && (next.get('slot5', null) == null || (next.get('slot5Enabled', false) && next.slot5 == prev.get('slot5', null)))
+          && (next.get('slot6', null) == null || (next.get('slot6Enabled', false) && next.slot6 == prev.get('slot6', null)))
+          && (next.get('slot7', null) == null || (next.get('slot7Enabled', false) && next.slot7 == prev.get('slot7', null)))
+          && (next.get('slot8', null) == null || (next.get('slot8Enabled', false) && next.slot8 == prev.get('slot8', null)))
+          && next.maxPlayers is int
+          && next.maxPlayers >= 1
+          && next.maxPlayers <= 8
+          && next.maxPlayers == countEnabledSlots(next)
+          && next.playerCount is int
+          && next.playerCount >= 1
+          && next.playerCount <= next.maxPlayers
+          && next.playerCount == countFilledSlots(next)
+        )
+        || (
+          // Tier 1 Action: Host updates staging bar settings
+          notBanned
+          && next.status == 'open'
+          && affected.hasOnly([
+            'mapName', 'mapPack', 'passwordRequired', 'roomCode',
+            'minGrade', 'maxGrade', 'hidePlayerNames', 'nonRanked',
+            'rankedClanGame', 'gameVersion', 'mods', 'slotColors', 'slotAlliances', 'slotSpawns', 'updatedAt'
+          ])
+          && next.mapName is string && next.mapName.size() >= 1 && next.mapName.size() <= 48
+          && isValidHutSettings(next)
+        )
+        || (
+          // Tier 1 Action: Host enters Launch Screen (staging) or returns Hut to open
+          notBanned
+          && (
+            (prev.status == 'open' && next.status == 'staging' && prev.playerCount == prev.maxPlayers)
+            || (prev.status == 'staging' && next.status == 'open')
+          )
+          && affected.hasOnly([
+            'status', 'stagingGenerals', 'stagingReady', 'stagingSynced', 'stagingPings', 'updatedAt'
+          ])
+          && isValidStagingGenerals(next.stagingGenerals)
+          && isValidStagingBools(next.stagingReady)
+          && isValidStagingBools(next.stagingSynced)
+          && isValidStagingPings(next.stagingPings)
+        )
+        || (
+          // Tier 1 Action: Host launches once all enabled tribe seats are filled (1/1 to 8/8)
+          notBanned
+          && next.status == 'launched'
+          && next.launchedAt == request.time
+          && prev.playerCount == prev.maxPlayers
+          && affected.hasOnly(['status', 'launchedAt', 'updatedAt'])
+        );
+    }
+
+    function isValidHutJoinSlot(prevEnabled, prevSlot, nextSlot, affected, slotKey, uid) {
+      return affected.hasOnly([slotKey, 'playerCount', 'updatedAt'])
+        && prevEnabled == true
+        && prevSlot == null
+        && isValidSlot(nextSlot)
+        && nextSlot.uid == uid
+        && isAllowedRankForCurrentUser(nextSlot.rank, nextSlot.iconId)
+        && matchesPersistedPlayerRank(nextSlot.rank, nextSlot.iconId);
+    }
+
+    function isValidHutLeaveSlot(prevSlot, nextSlot, affected, slotKey, uid, isCreator) {
+      return affected.hasOnly([slotKey, 'playerCount', 'status', 'stagingGenerals', 'stagingReady', 'stagingSynced', 'stagingPings', 'updatedAt'])
+        && prevSlot != null
+        && (prevSlot.uid == uid || isCreator)
+        && nextSlot == null;
+    }
+
+    function isValidHutUpdate(prev, next) {
+      let uid = request.auth.uid;
+      let isCreator = isCreatorOwner();
+      let affected = next.diff(prev).affectedKeys();
+      return prev.status in ['open', 'staging']
+        && next.hostUid == prev.hostUid
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
+        && (
+          (prev.hostUid == uid && isValidHutHostAction(prev, next, affected))
+          || (isCreator && next.status == 'closed' && affected.hasOnly(['status', 'updatedAt']))
+          || (
+            // Launch Screen peer sync, exclusive General selection, and Ready toggle
+            prev.status == 'staging'
+            && next.status == 'staging'
+            && isUserInHutData(prev, uid)
+            && isNotBanned()
+            && affected.hasOnly([
+              'stagingGenerals', 'stagingReady', 'stagingSynced', 'stagingPings', 'slotColors', 'updatedAt'
+            ])
+            && isValidStagingGenerals(next.get('stagingGenerals', ['', '', '', '', '', '', '', '']))
+            && isValidStagingBools(next.get('stagingReady', [false, false, false, false, false, false, false, false]))
+            && isValidStagingBools(next.get('stagingSynced', [false, false, false, false, false, false, false, false]))
+            && isValidStagingPings(next.get('stagingPings', [0, 0, 0, 0, 0, 0, 0, 0]))
+            && isValidSlotColors(next.get('slotColors', ['blue', 'red', 'yellow', 'green']))
+          )
+          || (
+            prev.status == 'open'
+            && next.playerCount == prev.playerCount + 1
+            && next.playerCount <= prev.maxPlayers
+            && !isUserInHutData(prev, uid)
+            && isNotBanned()
+            && (
+              isValidHutJoinSlot(prev.slot2Enabled, prev.slot2, next.slot2, affected, 'slot2', uid)
+              || isValidHutJoinSlot(prev.slot3Enabled, prev.slot3, next.slot3, affected, 'slot3', uid)
+              || isValidHutJoinSlot(prev.slot4Enabled, prev.slot4, next.slot4, affected, 'slot4', uid)
+              || isValidHutJoinSlot(prev.get('slot5Enabled', false), prev.get('slot5', null), next.get('slot5', null), affected, 'slot5', uid)
+              || isValidHutJoinSlot(prev.get('slot6Enabled', false), prev.get('slot6', null), next.get('slot6', null), affected, 'slot6', uid)
+              || isValidHutJoinSlot(prev.get('slot7Enabled', false), prev.get('slot7', null), next.get('slot7', null), affected, 'slot7', uid)
+              || isValidHutJoinSlot(prev.get('slot8Enabled', false), prev.get('slot8', null), next.get('slot8', null), affected, 'slot8', uid)
+            )
+          )
+          || (
+            next.playerCount == prev.playerCount - 1
+            && next.playerCount >= 1
+            && (
+              isValidHutLeaveSlot(prev.slot2, next.slot2, affected, 'slot2', uid, isCreator)
+              || isValidHutLeaveSlot(prev.slot3, next.slot3, affected, 'slot3', uid, isCreator)
+              || isValidHutLeaveSlot(prev.slot4, next.slot4, affected, 'slot4', uid, isCreator)
+              || isValidHutLeaveSlot(prev.get('slot5', null), next.get('slot5', null), affected, 'slot5', uid, isCreator)
+              || isValidHutLeaveSlot(prev.get('slot6', null), next.get('slot6', null), affected, 'slot6', uid, isCreator)
+              || isValidHutLeaveSlot(prev.get('slot7', null), next.get('slot7', null), affected, 'slot7', uid, isCreator)
+              || isValidHutLeaveSlot(prev.get('slot8', null), next.get('slot8', null), affected, 'slot8', uid, isCreator)
+            )
+          )
+        );
+    }
+
+    // === Collection 2: MatchMaker Huts (Configurable 1-8 Tribe Rooms) ===
+    match /huts/{hutId} {
+      allow get: if isSignedIn() && isValidId(hutId);
+      allow list: if isSignedIn() && existing().status == 'open';
+
+      allow create: if isVerifiedUser()
+        && isValidId(hutId)
+        && isNotBanned()
+        && isValidNewHutCreate(incoming());
+
+      allow update: if isVerifiedUser()
+        && isValidId(hutId)
+        && isValidHutUpdate(existing(), incoming());
+
+      allow delete: if isVerifiedUser()
+        && isValidId(hutId)
+        && (existing().hostUid == request.auth.uid || isCreatorOwner())
+        && existing().status == 'open';
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(hutId) && isValidId(messageId);
+        allow list: if isSignedIn() && isValidId(hutId) && existing().createdAt > timestamp.value(0);
+        allow create: if isVerifiedUser()
+          && isValidId(hutId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && canPostChat()
+          && incoming().createdAt == request.time
+          && matchesPersistedPlayerRank(incoming().rank, incoming().iconId);
+        allow update: if false;
+        allow delete: if isMatchMakerMod() && isValidId(hutId) && isValidId(messageId);
+      }
+    }
+
+    // === Collection 3: Single Unified MatchMaker Chat ===
+    match /lobbyMessages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId);
+      allow list: if isSignedIn() && existing().createdAt > timestamp.value(0);
+      allow create: if isVerifiedUser()
+        && isValidId(messageId)
+        && isValidChatMessage(incoming())
+        && canPostChat()
+        && incoming().createdAt == request.time
+        && matchesPersistedPlayerRank(incoming().rank, incoming().iconId);
+      allow update: if false;
+      allow delete: if isMatchMakerMod() && isValidId(messageId);
+    }
+
+    // === Static Entity Blueprints for Single Player Campaign & Storage ===
+    function isValidCampaignProgress(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'uid',
+          'completedWorldNumbers',
+          'aiTrainingRuns',
+          'lastPlayedTitle',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'uid',
+          'completedWorldNumbers',
+          'aiTrainingRuns',
+          'lastPlayedTitle',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.completedWorldNumbers is list
+        && data.completedWorldNumbers.size() <= 25
+        && (
+          data.completedWorldNumbers.size() == 0
+          || (
+            data.completedWorldNumbers[0] is int
+            && data.completedWorldNumbers[0] >= 1
+            && data.completedWorldNumbers[0] <= 25
+          )
+        )
+        && data.aiTrainingRuns is int
+        && data.aiTrainingRuns >= 0
+        && data.aiTrainingRuns <= 100000
+        && data.lastPlayedTitle is string
+        && data.lastPlayedTitle.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCampaignLevel(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'ownerUid',
+          'worldNumber',
+          'title',
+          'notes',
+          'difficulty',
+          'tribeCount',
+          'treeCount',
+          'wildmenCount',
+          'hasCustomTerrain',
+          'storageKey',
+          'completed',
+          'createdAt',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'ownerUid',
+          'worldNumber',
+          'title',
+          'notes',
+          'difficulty',
+          'tribeCount',
+          'treeCount',
+          'wildmenCount',
+          'hasCustomTerrain',
+          'storageKey',
+          'completed',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.worldNumber is int
+        && data.worldNumber >= 1
+        && data.worldNumber <= 25
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 48
+        && data.notes is string
+        && data.notes.size() <= 240
+        && data.difficulty is string
+        && data.difficulty in ['Standard', 'Hard', 'Master']
+        && data.tribeCount is int
+        && data.tribeCount >= 1
+        && data.tribeCount <= 8
+        && data.treeCount is int
+        && data.treeCount >= 0
+        && data.treeCount <= 2000
+        && data.wildmenCount is int
+        && data.wildmenCount >= 0
+        && data.wildmenCount <= 2000
+        && data.hasCustomTerrain is bool
+        && isValidId(data.storageKey)
+        && data.storageKey.size() <= 96
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // === Collection 4: Private Per-Player Single Player Campaign Progress ===
+    match /campaignProgress/{playerId} {
+      allow get: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidCampaignProgress(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidCampaignProgress(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'completedWorldNumbers',
+          'aiTrainingRuns',
+          'lastPlayedTitle',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid;
+    }
+
+    // === Collection 5: Private Per-Player Single Player Campaign World Storage Index ===
+    match /campaignLevels/{levelId} {
+      allow get: if isSignedIn()
+        && isValidId(levelId)
+        && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn()
+        && existing().ownerUid == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(levelId)
+        && isValidCampaignLevel(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(levelId)
+        && isValidCampaignLevel(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'worldNumber',
+          'title',
+          'notes',
+          'difficulty',
+          'tribeCount',
+          'treeCount',
+          'wildmenCount',
+          'hasCustomTerrain',
+          'storageKey',
+          'completed',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(levelId)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // === Blueprints for Player Preferences, Rankings, Match History, Clans, PMs, Forum & News ===
+    function isValidPlayerPreferences(data) {
+      let keys = data.keys();
+      return keys.hasAll(['uid', 'mutedUids', 'blockedUids', 'updatedAt'])
+        && keys.hasOnly(['uid', 'mutedUids', 'blockedUids', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.mutedUids is list
+        && data.mutedUids.size() <= 50
+        && data.blockedUids is list
+        && data.blockedUids.size() <= 50
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerRanking(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'uid',
+          'displayName',
+          'rank',
+          'iconId',
+          'clanTag',
+          'wins',
+          'losses',
+          'clanWins',
+          'clanLosses',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'uid',
+          'displayName',
+          'rank',
+          'iconId',
+          'clanTag',
+          'wins',
+          'losses',
+          'clanWins',
+          'clanLosses',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 32
+        && data.rank is string
+        && data.rank.size() >= 1
+        && data.rank.size() <= 24
+        && data.iconId is string
+        && data.iconId.size() >= 1
+        && data.iconId.size() <= 24
+        && isAnyValidRankPair(data.rank, data.iconId)
+        && isValidOptionalClanTag(data.clanTag)
+        && data.wins is int
+        && data.wins >= 0
+        && data.wins <= 100000
+        && data.losses is int
+        && data.losses >= 0
+        && data.losses <= 100000
+        && data.clanWins is int
+        && data.clanWins >= 0
+        && data.clanWins <= 100000
+        && data.clanLosses is int
+        && data.clanLosses >= 0
+        && data.clanLosses <= 100000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchHistoryEntry(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'playerUid',
+          'playerName',
+          'playerClanTag',
+          'mapName',
+          'mode',
+          'outcome',
+          'opponentSummary',
+          'clanTagMatched',
+          'durationSeconds',
+          'createdAt'
+        ])
+        && keys.hasOnly([
+          'playerUid',
+          'playerName',
+          'playerClanTag',
+          'mapName',
+          'mode',
+          'outcome',
+          'opponentSummary',
+          'clanTagMatched',
+          'durationSeconds',
+          'createdAt'
+        ])
+        && isValidId(data.playerUid)
+        && data.playerName is string
+        && data.playerName.size() >= 1
+        && data.playerName.size() <= 32
+        && isValidOptionalClanTag(data.playerClanTag)
+        && data.mapName is string
+        && data.mapName.size() >= 1
+        && data.mapName.size() <= 48
+        && data.mode is string
+        && data.mode in ['ranked', 'non_ranked', 'ranked_clan', 'ai_training']
+        && data.outcome is string
+        && data.outcome in ['win', 'loss']
+        && data.opponentSummary is string
+        && data.opponentSummary.size() >= 1
+        && data.opponentSummary.size() <= 80
+        && isValidOptionalClanTag(data.clanTagMatched)
+        && data.durationSeconds is int
+        && data.durationSeconds >= 0
+        && data.durationSeconds <= 86400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidClan(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'name',
+          'tag',
+          'description',
+          'leaderUid',
+          'leaderName',
+          'memberCount',
+          'wins',
+          'losses',
+          'createdAt',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'name',
+          'tag',
+          'description',
+          'leaderUid',
+          'leaderName',
+          'memberCount',
+          'wins',
+          'losses',
+          'approvalStatus',
+          'reviewedByUid',
+          'reviewedByName',
+          'reviewNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 32
+        && isValidRequiredClanTag(data.tag)
+        && data.description is string
+        && data.description.size() <= 240
+        && isValidId(data.leaderUid)
+        && data.leaderName is string
+        && data.leaderName.size() >= 1
+        && data.leaderName.size() <= 32
+        && data.memberCount is int
+        && data.memberCount >= 1
+        && data.memberCount <= 50
+        && data.wins is int
+        && data.wins >= 0
+        && data.wins <= 100000
+        && data.losses is int
+        && data.losses >= 0
+        && data.losses <= 100000
+        && data.get('approvalStatus', 'approved') in ['pending', 'approved', 'rejected']
+        && (!('reviewedByUid' in data) || data.reviewedByUid == null || isValidId(data.reviewedByUid))
+        && (!('reviewedByName' in data) || data.reviewedByName == null || (data.reviewedByName is string && data.reviewedByName.size() <= 32))
+        && data.get('reviewNote', '') is string
+        && data.get('reviewNote', '').size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClanMember(data) {
+      let keys = data.keys();
+      return keys.hasAll(['uid', 'displayName', 'role', 'joinedAt'])
+        && keys.hasOnly(['uid', 'displayName', 'role', 'joinedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 32
+        && data.role is string
+        && data.role in ['leader', 'member']
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidPrivateMessage(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'fromUid',
+          'fromName',
+          'toUid',
+          'toName',
+          'participants',
+          'text',
+          'createdAt'
+        ])
+        && keys.hasOnly([
+          'fromUid',
+          'fromName',
+          'toUid',
+          'toName',
+          'participants',
+          'text',
+          'createdAt'
+        ])
+        && isValidId(data.fromUid)
+        && data.fromName is string
+        && data.fromName.size() >= 1
+        && data.fromName.size() <= 32
+        && isValidId(data.toUid)
+        && data.toName is string
+        && data.toName.size() >= 1
+        && data.toName.size() <= 32
+        && data.participants is list
+        && data.participants.size() == 2
+        && data.fromUid in data.participants
+        && data.toUid in data.participants
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidForumPost(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'authorUid',
+          'authorName',
+          'authorRank',
+          'authorIconId',
+          'authorClanTag',
+          'category',
+          'title',
+          'body',
+          'replyCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'authorUid',
+          'authorName',
+          'authorRank',
+          'authorIconId',
+          'authorClanTag',
+          'category',
+          'title',
+          'body',
+          'replyCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.authorUid)
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 32
+        && data.authorRank is string
+        && data.authorRank.size() >= 1
+        && data.authorRank.size() <= 24
+        && data.authorIconId is string
+        && data.authorIconId.size() >= 1
+        && data.authorIconId.size() <= 24
+        && isAnyValidRankPair(data.authorRank, data.authorIconId)
+        && isValidOptionalClanTag(data.authorClanTag)
+        && data.category is string
+        && data.category in ['General', 'Strategy', 'Clans', 'Maps & Mods', 'Support']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.body is string
+        && data.body.size() >= 1
+        && data.body.size() <= 1500
+        && data.replyCount is int
+        && data.replyCount >= 0
+        && data.replyCount <= 5000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidForumReply(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'authorUid',
+          'authorName',
+          'authorRank',
+          'authorIconId',
+          'authorClanTag',
+          'body',
+          'createdAt'
+        ])
+        && keys.hasOnly([
+          'authorUid',
+          'authorName',
+          'authorRank',
+          'authorIconId',
+          'authorClanTag',
+          'body',
+          'createdAt'
+        ])
+        && isValidId(data.authorUid)
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 32
+        && data.authorRank is string
+        && data.authorRank.size() >= 1
+        && data.authorRank.size() <= 24
+        && data.authorIconId is string
+        && data.authorIconId.size() >= 1
+        && data.authorIconId.size() <= 24
+        && isAnyValidRankPair(data.authorRank, data.authorIconId)
+        && isValidOptionalClanTag(data.authorClanTag)
+        && data.body is string
+        && data.body.size() >= 1
+        && data.body.size() <= 800
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSiteNews(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'authorUid',
+          'authorName',
+          'tag',
+          'title',
+          'summary',
+          'body',
+          'createdAt'
+        ])
+        && keys.hasOnly([
+          'authorUid',
+          'authorName',
+          'tag',
+          'title',
+          'summary',
+          'body',
+          'createdAt'
+        ])
+        && isValidId(data.authorUid)
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 32
+        && data.tag is string
+        && data.tag in ['Patch', 'Tournament', 'Community', 'Announcement']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 180
+        && data.body is string
+        && data.body.size() >= 1
+        && data.body.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    // === Collection 6: Private Per-Player Mute & Block Preferences ===
+    match /playerPreferences/{playerId} {
+      allow get: if isSignedIn()
+        && isValidId(playerId)
+        && playerId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayerPreferences(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayerPreferences(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'mutedUids',
+          'blockedUids',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid;
+    }
+
+    // === Collection 7: Public Old-School Win/Loss Ratio Player Rankings ===
+    // W/L counters are strictly server-authoritative (written only by Cloud Functions)
+    match /rankings/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId);
+      allow list: if isSignedIn() && existing().updatedAt > timestamp.value(0);
+
+      allow create: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayerRanking(incoming())
+        && incoming().uid == request.auth.uid
+        && isAllowedRankForCurrentUser(incoming().rank, incoming().iconId)
+        && incoming().wins == 0
+        && incoming().losses == 0
+        && incoming().clanWins == 0
+        && incoming().clanLosses == 0
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(playerId)
+        && playerId == request.auth.uid
+        && isValidPlayerRanking(incoming())
+        && incoming().uid == existing().uid
+        && isAllowedRankForCurrentUser(incoming().rank, incoming().iconId)
+        && incoming().wins == existing().wins
+        && incoming().losses == existing().losses
+        && incoming().clanWins == existing().clanWins
+        && incoming().clanLosses == existing().clanLosses
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'rank',
+          'iconId',
+          'clanTag',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // === Collection 8: Immutable Server-Verified Player Match History ===
+    // Written exclusively by submitSignedMatchResult Cloud Function
+    match /matchHistory/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId);
+      allow list: if isSignedIn() && existing().createdAt > timestamp.value(0);
+
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // === Server-Only Signed Match Sessions & Reports (Admin SDK Only) ===
+    match /matchSessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    match /matchReports/{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Collection 9: Clans Directory & Subcollection Members ===
+    match /clans/{clanId} {
+      allow get: if isSignedIn() && isValidId(clanId);
+      allow list: if isSignedIn()
+        && (
+          existing().memberCount >= 1
+          || existing().leaderUid == request.auth.uid
+          || isClanStaff()
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(clanId)
+        && isValidClan(incoming())
+        && incoming().leaderUid == request.auth.uid
+        && incoming().memberCount == 1
+        && incoming().wins == 0
+        && incoming().losses == 0
+        && incoming().get('approvalStatus', 'pending') == 'pending'
+        && incoming().get('reviewedByUid', null) == null
+        && incoming().get('reviewedByName', null) == null
+        && incoming().get('reviewNote', '') == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotBanned();
+
+      allow update: if isVerifiedUser()
+        && isValidId(clanId)
+        && isValidClan(incoming())
+        && incoming().leaderUid == existing().leaderUid
+        && incoming().tag == existing().tag
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isClanStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalStatus',
+              'reviewedByUid',
+              'reviewedByName',
+              'reviewNote',
+              'updatedAt'
+            ])
+          )
+          || (
+            existing().leaderUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'description',
+              'updatedAt'
+            ])
+          )
+          || (
+            isNotBanned()
+            && existing().get('approvalStatus', 'approved') == 'approved'
+            && (
+              incoming().memberCount == existing().memberCount + 1
+              || incoming().memberCount == existing().memberCount - 1
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberCount',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(clanId)
+        && (existing().leaderUid == request.auth.uid || isClanStaff());
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(clanId) && isValidId(memberUid);
+        allow list: if isSignedIn() && isValidId(clanId) && existing().joinedAt > timestamp.value(0);
+
+        allow create: if isVerifiedUser()
+          && isValidId(clanId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidClanMember(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && isNotBanned()
+          && (
+            incoming().role == 'member'
+            || (
+              incoming().role == 'leader'
+              && get(/databases/$(database)/documents/clans/$(clanId)).data.leaderUid == request.auth.uid
+            )
+          );
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(clanId)
+          && isValidId(memberUid)
+          && (
+            memberUid == request.auth.uid
+            || get(/databases/$(database)/documents/clans/$(clanId)).data.leaderUid == request.auth.uid
+            || isCreatorOwner()
+          );
+      }
+    }
+
+    // === Collection 10: Direct Private Messages Between Two Players ===
+    match /privateMessages/{messageId} {
+      allow get: if isSignedIn()
+        && isValidId(messageId)
+        && (
+          existing().fromUid == request.auth.uid
+          || existing().toUid == request.auth.uid
+        );
+      allow list: if isSignedIn()
+        && request.auth.uid in existing().participants;
+
+      allow create: if isVerifiedUser()
+        && isValidId(messageId)
+        && isValidPrivateMessage(incoming())
+        && incoming().fromUid == request.auth.uid
+        && incoming().toUid != request.auth.uid
+        && incoming().createdAt == request.time
+        && isNotBanned();
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(messageId)
+        && (existing().fromUid == request.auth.uid || isCreatorOwner());
+    }
+
+    // === Collection 11: Community Forum Topics & Replies ===
+    match /forumPosts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId);
+      allow list: if isSignedIn() && existing().createdAt > timestamp.value(0);
+
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidForumPost(incoming())
+        && incoming().authorUid == request.auth.uid
+        && isAllowedRankForCurrentUser(incoming().authorRank, incoming().authorIconId)
+        && incoming().replyCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotBanned();
+
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidForumPost(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().authorUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'body',
+              'category',
+              'updatedAt'
+            ])
+          )
+          || (
+            isNotBanned()
+            && incoming().replyCount == existing().replyCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'replyCount',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(postId)
+        && (existing().authorUid == request.auth.uid || isCreatorOwner());
+
+      match /replies/{replyId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(replyId);
+        allow list: if isSignedIn() && isValidId(postId) && existing().createdAt > timestamp.value(0);
+
+        allow create: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidId(replyId)
+          && isValidForumReply(incoming())
+          && incoming().authorUid == request.auth.uid
+          && isAllowedRankForCurrentUser(incoming().authorRank, incoming().authorIconId)
+          && incoming().createdAt == request.time
+          && isNotBanned();
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidId(replyId)
+          && (existing().authorUid == request.auth.uid || isCreatorOwner());
+      }
+    }
+
+    // === Collection 12: Official Reincarnated The Ending News ===
+    match /siteNews/{newsId} {
+      allow get: if isSignedIn() && isValidId(newsId);
+      allow list: if isSignedIn() && existing().createdAt > timestamp.value(0);
+
+      allow create: if isCreatorOwner()
+        && isValidId(newsId)
+        && isValidSiteNews(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isCreatorOwner()
+        && isValidId(newsId)
+        && isValidSiteNews(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isCreatorOwner() && isValidId(newsId);
+    }
+
+    // === Collection 13: Map Submissions & Staff Inbox (Admin, Map Pack Admin, Creator) ===
+    function isValidMapSubmission(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'mode',
+          'title',
+          'mapPack',
+          'difficulty',
+          'tribeCount',
+          'treeCount',
+          'wildmenCount',
+          'fileName',
+          'notes',
+          'packageData',
+          'submitterUid',
+          'submitterName',
+          'submitterClanTag',
+          'status',
+          'publishedToMatchmaker',
+          'reviewedByUid',
+          'reviewedByName',
+          'reviewNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'mode',
+          'title',
+          'mapPack',
+          'difficulty',
+          'tribeCount',
+          'treeCount',
+          'wildmenCount',
+          'fileName',
+          'notes',
+          'packageData',
+          'submitterUid',
+          'submitterName',
+          'submitterClanTag',
+          'status',
+          'publishedToMatchmaker',
+          'reviewedByUid',
+          'reviewedByName',
+          'reviewNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.mode in ['multiplayer', 'campaign']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 48
+        && data.mapPack in ['Bastion Ridge Official', 'Community Maps']
+        && data.difficulty in ['Standard', 'Hard', 'Master']
+        && data.tribeCount is int && data.tribeCount >= 1 && data.tribeCount <= 8
+        && data.treeCount is int && data.treeCount >= 0 && data.treeCount <= 2000
+        && data.wildmenCount is int && data.wildmenCount >= 0 && data.wildmenCount <= 2000
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 96
+        && data.notes is string && data.notes.size() <= 600
+        && data.packageData is string && data.packageData.size() >= 1 && data.packageData.size() <= 600000
+        && isValidId(data.submitterUid)
+        && data.submitterName is string && data.submitterName.size() >= 1 && data.submitterName.size() <= 32
+        && isValidOptionalClanTag(data.submitterClanTag)
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.publishedToMatchmaker is bool
+        && (!data.publishedToMatchmaker || (data.mode == 'multiplayer' && data.status == 'approved'))
+        && (data.reviewedByUid == null || isValidId(data.reviewedByUid))
+        && (data.reviewedByName == null || (data.reviewedByName is string && data.reviewedByName.size() <= 32))
+        && data.reviewNote is string && data.reviewNote.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /mapSubmissions/{submissionId} {
+      allow get: if isSignedIn()
+        && isValidId(submissionId)
+        && (
+          existing().publishedToMatchmaker == true
+          || existing().submitterUid == request.auth.uid
+          || isMapStaff()
+        );
+      allow list: if isSignedIn()
+        && (
+          existing().publishedToMatchmaker == true
+          || existing().submitterUid == request.auth.uid
+          || isMapStaff()
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(submissionId)
+        && isNotBanned()
+        && isValidMapSubmission(incoming())
+        && incoming().submitterUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().publishedToMatchmaker == false
+        && incoming().reviewedByUid == null
+        && incoming().reviewedByName == null
+        && incoming().reviewNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(submissionId)
+        && isMapStaff()
+        && isValidMapSubmission(incoming())
+        && incoming().submitterUid == existing().submitterUid
+        && incoming().packageData == existing().packageData
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'publishedToMatchmaker',
+          'mapPack',
+          'reviewedByUid',
+          'reviewedByName',
+          'reviewNote',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(submissionId)
+        && (
+          isMapStaff()
+          || (existing().submitterUid == request.auth.uid && existing().status == 'pending')
+        );
+    }
+
+    // === Collection 14: MatchMaker Live Streams Showcase ===
+    function isValidLiveStream(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'uid',
+          'displayName',
+          'clanTag',
+          'iconId',
+          'platform',
+          'channelHandle',
+          'streamUrl',
+          'title',
+          'isLive',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'uid',
+          'displayName',
+          'clanTag',
+          'iconId',
+          'platform',
+          'channelHandle',
+          'streamUrl',
+          'title',
+          'isLive',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && isValidOptionalClanTag(data.clanTag)
+        && data.iconId is string && data.iconId.size() >= 1 && data.iconId.size() <= 24
+        && data.platform in ['twitch', 'youtube', 'kick']
+        && data.channelHandle is string && data.channelHandle.size() >= 1 && data.channelHandle.size() <= 64
+        && data.streamUrl is string && data.streamUrl.size() >= 10 && data.streamUrl.size() <= 200
+        && data.streamUrl.matches('^https://(www\\.)?(twitch\\.tv|youtube\\.com|youtu\\.be|kick\\.com)/.*$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.isLive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    match /liveStreams/{streamerUid} {
+      allow get: if isSignedIn() && isValidId(streamerUid);
+      allow list: if isSignedIn() && existing().isLive == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(streamerUid)
+        && streamerUid == request.auth.uid
+        && isNotBanned()
+        && isValidLiveStream(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().isLive == true
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(streamerUid)
+        && streamerUid == request.auth.uid
+        && isNotBanned()
+        && isValidLiveStream(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(streamerUid)
+        && (streamerUid == request.auth.uid || isMatchMakerMod());
+    }
+  }
+}

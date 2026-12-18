@@ -1,0 +1,12581 @@
+import * as THREE from 'three';
+import {
+  animateFireball3DModel,
+  createFireball3DModel,
+  Fireball3DVisual,
+} from './firestormModel';
+import {
+  AI_BUILD_PLAN_COOLDOWN_SECONDS,
+  AI_PEACE_DURATION_SECONDS,
+  BLAST_DIRECT_DAMAGE,
+  BLAST_FALL_DAMAGE,
+  BLAST_FALL_DAMAGE_DISPLAY,
+  BLAST_GENERAL_HOSTILE_VY,
+  BLAST_GRAVITY,
+  BLAST_HOMING_KNOCKBACK_SPEED,
+  BLAST_HOMING_LAUNCH_VY,
+  BLAST_INDIRECT_FALL_DAMAGE,
+  BLAST_INDIRECT_IMPACT_DAMAGE,
+  BLAST_SPEED_BOOST_HORIZONTAL,
+  BLAST_SPEED_BOOST_VY,
+  BLAST_SPLASH_KNOCKBACK_SPEED,
+  BLAST_SPLASH_LAUNCH_VY,
+  computeCombatDamage,
+  EARTHQUAKE_BUILDING_WOOD_DAMAGE,
+  EARTHQUAKE_DURATION,
+  EARTHQUAKE_FALL_DAMAGE,
+  EARTHQUAKE_KNOCKBACK_SPEED,
+  EARTHQUAKE_LAUNCH_VY,
+  EARTHQUAKE_LINE_HALF_LENGTH,
+  EARTHQUAKE_LINE_HALF_WIDTH,
+  EARTHQUAKE_MANA_COST,
+  EARTHQUAKE_MAX_ROW_HUTS,
+  EARTHQUAKE_RADIUS,
+  EARTHQUAKE_RANGE,
+  EARTHQUAKE_UNIT_DAMAGE,
+  ENEMY_ATTACK_COOLDOWN,
+  ENEMY_GENERAL_BLAST_COOLDOWN,
+  ENEMY_GENERAL_MAX_HP,
+  ENEMY_MAX_HP,
+  ENEMY_STRENGTH,
+  ENEMY_WEAK_SCALE,
+  FIREWARRIOR_ACTIVE_MANA_RATE,
+  FIREWARRIOR_ATTACK_COOLDOWN,
+  FIREWARRIOR_BLAST_AOE_RADIUS,
+  FIREWARRIOR_BLAST_BASE_RANGE,
+  FIREWARRIOR_BLAST_BUILDING_WOOD_DAMAGE,
+  FIREWARRIOR_BLAST_COOLDOWN,
+  FIREWARRIOR_BLAST_FALL_DAMAGE,
+  FIREWARRIOR_BLAST_HILL_BONUS_PER_Y,
+  FIREWARRIOR_BLAST_KNOCKBACK_SPEED,
+  FIREWARRIOR_BLAST_LAUNCH_VY,
+  FIREWARRIOR_BLAST_MAX_HILL_BONUS,
+  FIREWARRIOR_BLAST_UNIT_DAMAGE,
+  FIREWARRIOR_MAX_HP,
+  FIREWARRIOR_MOVE_SPEED,
+  FIREWARRIOR_STRENGTH,
+  FIREWARRIOR_WEAK_SCALE,
+  FOLLOWER_IDLE_MANA_RATE,
+  FollowerRole,
+  GENERAL_ATTACK_COOLDOWN,
+  GENERAL_DEATH_MANA_LOSS_RATIO,
+  GENERAL_MANA_PER_MINUTE,
+  GENERAL_MANA_PER_SECOND,
+  GENERAL_MAX_HP,
+  GENERAL_MOVE_SPEED,
+  GENERAL_REINCARNATION_SECONDS,
+  GENERAL_STRENGTH,
+  GENERAL_TOWER_RANGE_DISPLAY_BONUS,
+  GENERAL_TOWER_SPELL_RANGE_BONUS,
+  GENERAL_WEAK_SCALE,
+  HUT_MAX_LEVEL,
+  HUT_SWARM_ENEMY_COUNT,
+  HUT_SWARM_RADIUS,
+  HUT_UPGRADE_WOOD_COST,
+  INITIAL_MANA,
+  INITIAL_MANA_DISCHARGE_PER_SECOND,
+  KNIGHT_ACTIVE_MANA_RATE,
+  KNIGHT_CHOP_DURATION,
+  KNIGHT_CHOPS_PER_LOG,
+  KNIGHT_WEAK_SCALE,
+  MANA_DISPLAY_MULTIPLIER,
+  MAX_TRIBE_POPULATION,
+  LIGHTNING_BOUNCE_MAX_DIST,
+  LIGHTNING_BOUNCE_MIN_DIST,
+  LIGHTNING_BUILDING_WOOD_DAMAGE,
+  LIGHTNING_DELAY_BASE,
+  LIGHTNING_DELAY_PER_UNIT,
+  LIGHTNING_FRIENDLY_DIRECT_DELAY,
+  LIGHTNING_FRIENDLY_SPLASH_SCALE,
+  LIGHTNING_KILL_RADIUS,
+  LIGHTNING_MAX_BOUNCES,
+  LIGHTNING_SPLASH_FALL_DAMAGE,
+  LIGHTNING_SPLASH_IMPACT_DAMAGE,
+  LIGHTNING_SPLASH_KNOCKBACK_SPEED,
+  LIGHTNING_SPLASH_LAUNCH_VY,
+  LIGHTNING_SPLASH_RADIUS,
+  LIGHTNING_STRIKE_DAMAGE,
+  MAGICAL_SHIELD_PROTECT_RADIUS,
+  SPELL_BY_ID,
+  SPELL_DEFINITIONS,
+  SpellId,
+  WARRIOR_ACTIVE_MANA_RATE,
+  WARRIOR_ATTACK_COOLDOWN,
+  WARRIOR_MAX_HP,
+  WARRIOR_MOVE_SPEED,
+  WARRIOR_STRENGTH,
+  WARRIOR_WEAK_SCALE,
+  WILDMAN_AGGRO_RADIUS,
+  WILDMAN_ATTACK_COOLDOWN,
+  WILDMAN_LEASH_RADIUS,
+  WILDMAN_MAX_HP,
+  WILDMAN_STRENGTH,
+  WILDMAN_TEAM_NAME,
+} from './constants';
+import {
+  createEnemyKnightSpriteAtlas,
+  EnemyKnightSpriteFrameCache,
+} from './enemyKnightSprites';
+import {
+  createGeneralSpriteAtlas,
+  GeneralAnimState,
+  GeneralFacingDir,
+  GeneralSpriteFrameCache,
+  GeneralSpriteVariant,
+  getGeneralMeta,
+  getVisualTeamForGeneralVariant,
+} from './generalSprites';
+import type { GuardTowerGarrisonRole } from './huts';
+import {
+  CELL_WORLD_SIZE_X,
+  CELL_WORLD_SIZE_Z,
+  GRID_SIZE,
+  LEVEL1_CENTER_X,
+  LEVEL1_CENTER_Z,
+  WORLD_HALF,
+  WORLD_LAND_SCALE,
+  WORLD_MAX_Z,
+  WORLD_MIN_Z,
+} from './levelData';
+import {
+  createSpecialistSpriteAtlas,
+  SpecialistAnimState,
+  SpecialistSpriteAtlas,
+  SpecialistSpriteFrameCache,
+} from './specialistSprites';
+import { TerrainSystem } from './terrain';
+import {
+  createContactShadowTexture,
+  createTeamSelectionGlowTexture,
+  TEAM_SELECTION_RING_COLORS,
+} from './textures';
+import {
+  createWildmanSpriteAtlas,
+  WildmanFacingDir,
+  WildmanSpriteFrameCache,
+} from './wildmanSprites';
+
+export type GeneralStatus = 'alive' | 'reincarnating' | 'dead';
+export type GameOutcome = 'playing' | 'victory' | 'defeat';
+export type EarthquakeOrientation = 'horizontal' | 'vertical';
+export type RivalTeamId = 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type ExtraRivalTeamId = 5 | 6 | 7 | 8;
+export type AllTeamId = 1 | RivalTeamId;
+
+export interface ExtraTeamSpawnConfig {
+  spawn: { x: number; z: number };
+  generalPos?: { x: number; z: number } | null;
+}
+
+export type ExtraTeamsMap = Partial<Record<ExtraRivalTeamId, ExtraTeamSpawnConfig>>;
+
+export interface BlastHomingTarget {
+  kind: 'enemy' | 'wildman' | 'knight';
+  id: string;
+}
+
+export interface GeneralSnapshot {
+  status: GeneralStatus;
+  hp: number;
+  maxHp: number;
+  strength: number;
+  weakScale: number;
+  selected: boolean;
+  moving: boolean;
+  airborne: boolean;
+  fallDamageCancelled: boolean;
+  inGuardTower: boolean;
+  inHut: boolean;
+  garrisonedTowerId: string | null;
+  spellRangeBonus: number;
+  activeSpell: SpellId | null;
+  earthquakeOrientation: EarthquakeOrientation;
+  chargingSpell: SpellId | null;
+  chargingSpellIds: SpellId[];
+  spellChargingEnabled: Record<SpellId, boolean>;
+  spellCharges: Record<SpellId, number>;
+  spellChargeMana: Record<SpellId, number>;
+  spellChargeProgress: Record<SpellId, number>;
+  spellChargeRatesPerMinute: Record<SpellId, number>;
+  spellCooldowns: Record<SpellId, number>;
+  manaPerMinute: number;
+  generalManaPerMinute: number;
+  followerManaPerMinute: number;
+  manaUsedPerMinute: number;
+  spellManaUsedPerMinute: number;
+  trainingManaUsedPerMinute: number;
+  manaStrainRatio: number;
+  spellManaSharePct: number;
+  trainingManaSharePct: number;
+  manaWasted: boolean;
+  reincarnateRemaining: number;
+  reincarnateDuration: number;
+  gx: number;
+  gz: number;
+  word: number;
+  zoneLabel: string;
+  generalName: string;
+  portraitDataUrl: string;
+  spriteVariant: GeneralSpriteVariant;
+  animState: GeneralAnimState;
+  animDir: GeneralFacingDir;
+  animFlipX: boolean;
+  rivalTribeStolenMana: number;
+  wildmenCount: number;
+  enemiesCount: number;
+  team2GeneralStatus: GeneralStatus;
+  team2FollowersCount: number;
+  team3GeneralStatus: GeneralStatus;
+  team3FollowersCount: number;
+  team4GeneralStatus: GeneralStatus;
+  team4FollowersCount: number;
+  team5GeneralStatus: GeneralStatus;
+  team5FollowersCount: number;
+  team6GeneralStatus: GeneralStatus;
+  team6FollowersCount: number;
+  team7GeneralStatus: GeneralStatus;
+  team7FollowersCount: number;
+  team8GeneralStatus: GeneralStatus;
+  team8FollowersCount: number;
+  activeExtraTeams: ExtraRivalTeamId[];
+  allyTeams: Record<RivalTeamId, boolean>;
+  gameOver: boolean;
+  gameOutcome: GameOutcome;
+  eliminatedTeam: 'team1' | 'team2' | null;
+}
+
+export interface EnemyTarget {
+  id: string;
+  team: RivalTeamId;
+  role?: FollowerRole;
+  weakScale?: number;
+  position: THREE.Vector3;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  isGeneral: boolean;
+}
+
+export interface WildmanTarget {
+  id: string;
+  teamName: typeof WILDMAN_TEAM_NAME;
+  position: THREE.Vector3;
+}
+
+export interface SpellCastHooks {
+  onConvertWildman: (x: number, z: number) => void;
+  onBlastArea?: (x: number, z: number, radius: number) => void;
+  onLightningBuildings?: (
+    x: number,
+    z: number,
+    radius: number,
+  ) => { hitCount: number; destroyedCount: number };
+  onDamageBuildingsInRadius?: (
+    x: number,
+    z: number,
+    radius: number,
+    woodDamage: number,
+    ignite?: boolean,
+    excludeTeam?: AllTeamId,
+    scatterWood?: boolean,
+  ) => { hitCount: number; destroyedCount: number };
+  onSwarmEvictBuildings?: (
+    x: number,
+    z: number,
+    radius: number,
+    excludeTeam?: AllTeamId,
+  ) => void;
+  onDamageBuildingsInLine?: (
+    x: number,
+    z: number,
+    halfLength: number,
+    halfWidth: number,
+    orientation: EarthquakeOrientation,
+    woodDamage: number,
+    ignite?: boolean,
+    excludeTeam?: AllTeamId,
+    maxDestroyCount?: number,
+  ) => { hitCount: number; destroyedCount: number };
+  onEarthquakeImpact?: (
+    x: number,
+    z: number,
+    radius: number,
+    orientation?: EarthquakeOrientation,
+    crackStage?: number,
+    intensityScale?: number,
+    reachScale?: number,
+  ) => void;
+  onFirestormCrater?: (x: number, z: number, radius: number) => void;
+  onVolcanoImpact?: (x: number, z: number, radius: number) => void;
+  onVolcanoLavaFlow?: (
+    x: number,
+    z: number,
+    radius: number,
+    duration: number,
+  ) => void;
+  onSpawnGhostArmy?: (x: number, z: number) => string | void;
+  onLandbridgeComplete?: () => void;
+  onPlayBlastTrick?: () => void;
+}
+
+export interface AiBuildingInfo {
+  id: string;
+  kind:
+    | 'hut'
+    | 'fence'
+    | 'gate'
+    | 'guard_tower'
+    | 'warrior_hut'
+    | 'firewarrior_hut';
+  team: AllTeamId;
+  stage: 0 | 1 | 2 | 3;
+  position: THREE.Vector3;
+  doorPosition?: THREE.Vector3;
+  woodDelivered?: number;
+  woodRequired?: number;
+  frontWoodCount?: number;
+  doorBlockedByTree?: boolean;
+  enemyOccupants?: number;
+  garrisonRole?: GuardTowerGarrisonRole | null;
+}
+
+export interface GeneralUpdateContext {
+  followerCount: number;
+  manaGeneratedThisFrame: number;
+  followerManaRatePerMinute: number;
+  drainInitialMana: (maxAmount: number) => number;
+  activeTrainingHutCount: number;
+  onAllocateTrainingMana: (amount: number) => number;
+  outdoorKnights: Array<{
+    id: string;
+    position: THREE.Vector3;
+    hasMagicalShield?: boolean;
+  }>;
+  getKnightPositionById: (knightId: string) => THREE.Vector3 | null;
+  isBlockedByWall: (x: number, z: number) => boolean;
+  findNearestStandingTree: (
+    pos: THREE.Vector3,
+    maxRadius: number,
+  ) => { id: string; position: THREE.Vector3 } | null;
+  onRustleTree: (treeId: string) => void;
+  onDamageKnight: (
+    knightId: string,
+    amount: number,
+    attacker?: { kind: 'enemy' | 'wildman'; id: string },
+  ) => void;
+  onLaunchKnightByBlast: (
+    knightId: string,
+    dirX: number,
+    dirZ: number,
+    horizontalSpeed: number,
+    verticalSpeed: number,
+    directDamage: number,
+    fallDamage: number,
+    isSpeedBoost: boolean,
+  ) => boolean;
+  onDelayBounceKnight?: (
+    knightId: string,
+    delaySeconds: number,
+    dirX: number,
+    dirZ: number,
+    horizontalSpeed: number,
+    verticalSpeed: number,
+    directDamage: number,
+    fallDamage: number,
+  ) => boolean;
+  onLoseQuarterMana: () => number;
+  onGainMana?: (amount: number) => void;
+  onNotice: (message: string) => void;
+  onPlayGeneralScream?: (pos?: { x: number; z: number }) => void;
+  onPlayGhostDeath?: (pos?: { x: number; z: number }) => void;
+  onPlayWildmanEat?: (volume?: number, pos?: { x: number; z: number }) => void;
+  onPlayPunch?: (volume?: number, pos?: { x: number; z: number }) => void;
+  onPlayDeath: (pos?: { x: number; z: number }) => void;
+  onPlayReincarnate: (pos?: { x: number; z: number }) => void;
+  onPlayWaterSplash?: (pos?: { x: number; z: number }) => void;
+  onPlayEnemyBlast?: (pos?: { x: number; z: number }) => void;
+  onPlaySpellCast?: (
+    spellId: SpellId | 'earthquake',
+    pos?: { x: number; z: number },
+  ) => void;
+  onPlayLightningCharge?: (pos?: { x: number; z: number }) => void;
+  onPlayLightningBounce?: (pos?: { x: number; z: number }) => void;
+  buildings?: AiBuildingInfo[];
+  placeTeamBuildingPlanAt?: (
+    x: number,
+    z: number,
+    kind: 'hut' | 'guard_tower' | 'warrior_hut' | 'firewarrior_hut',
+    team: RivalTeamId,
+  ) => { id: string; position: THREE.Vector3 } | null;
+  advanceTeamBuildingWork?: (
+    hutId: string,
+    dt: number,
+  ) => { completedNow: boolean };
+  onGeneralEnterGuardTower?: (towerId: string) => boolean;
+  onGeneralExitGuardTower?: (towerId: string) => void;
+  findNearestWoodSource?: (
+    from: THREE.Vector3,
+  ) => { kind: 'tree' | 'pile'; id: string; position: THREE.Vector3 } | null;
+  harvestFromTree?: (treeId: string) => boolean;
+  takeFromPile?: (pileId: string) => boolean;
+  deliverWoodToHut?: (hutId: string) => {
+    readyToBuild: boolean;
+    upgradedNow: boolean;
+    blockedByTree?: boolean;
+  };
+  advanceConstruction?: (
+    hutId: string,
+    dt: number,
+  ) => { completedNow: boolean };
+  onDamageBuildingsInRadius?: (
+    x: number,
+    z: number,
+    radius: number,
+    woodDamage: number,
+    ignite: boolean,
+    excludeTeam?: AllTeamId,
+    scatterWood?: boolean,
+  ) => { hitCount: number; destroyedCount: number };
+  onDamageBuildingsInLine?: (
+    x: number,
+    z: number,
+    halfLength: number,
+    halfWidth: number,
+    orientation: EarthquakeOrientation,
+    woodDamage: number,
+    ignite: boolean,
+    excludeTeam?: AllTeamId,
+    maxDestroyCount?: number,
+  ) => { hitCount: number; destroyedCount: number };
+  onEarthquakeImpact?: (
+    x: number,
+    z: number,
+    radius: number,
+    casterTeam: RivalTeamId,
+    orientation?: EarthquakeOrientation,
+    crackStage?: number,
+    intensityScale?: number,
+    reachScale?: number,
+  ) => void;
+}
+
+export interface GeneralSystem {
+  portraitDataUrl: string;
+  getClickableTargets: () => THREE.Object3D[];
+  getEnemyClickableTargets: () => THREE.Object3D[];
+  getWildmanClickableTargets: () => THREE.Object3D[];
+  getEnemyByObject: (obj: THREE.Object3D) => EnemyTarget | null;
+  getWildmanByObject: (obj: THREE.Object3D) => WildmanTarget | null;
+  isGeneralObject: (obj: THREE.Object3D) => boolean;
+  isSelected: () => boolean;
+  setSelected: (selected: boolean) => void;
+  setHovered: (hovered: boolean) => void;
+  setSelectedEnemy: (enemyId: string | null) => void;
+  setHoveredEnemy: (enemyId: string | null) => void;
+  getSelectedEnemyId: () => string | null;
+  getPosition: () => THREE.Vector3;
+  getStatus: () => GeneralStatus;
+  isGameOver: () => boolean;
+  selectSpell: (spellId: SpellId | null) => boolean;
+  toggleEarthquakeOrientation: () => EarthquakeOrientation;
+  getEarthquakeOrientation: () => EarthquakeOrientation;
+  toggleSpellCharging: (spellId: SpellId) => boolean;
+  getChargingSpellIds: () => SpellId[];
+  getActiveSpell: () => SpellId | null;
+  isPointInSpellRange: (point: THREE.Vector3) => boolean;
+  updateSpellCursor: (
+    point: THREE.Vector3 | null,
+    isHomingLock?: boolean,
+  ) => boolean;
+  commandMoveTo: (targetPoint: THREE.Vector3) => boolean;
+  queueCirclePatrolArea: (center: THREE.Vector3) => 'added' | 'full' | 'unreachable';
+  commandEnterGuardTower: (tower: {
+    id: string;
+    kind?: 'guard_tower' | 'hut';
+    position: THREE.Vector3;
+    doorPosition: THREE.Vector3;
+  }) => boolean;
+  exitGuardTower: (doorPosOverride?: THREE.Vector3) => boolean;
+  getGarrisonedTowerId: () => string | null;
+  getTeamPopulations: () => Record<RivalTeamId, number>;
+  tryCastActiveSpellAt: (
+    targetPoint: THREE.Vector3,
+    hooks: SpellCastHooks,
+    homingTarget?: BlastHomingTarget | null,
+  ) => {
+    casted: boolean;
+    outOfRange?: boolean;
+    noCharges?: boolean;
+    onCooldown?: boolean;
+    spellId?: SpellId;
+    blastTrickTriggered?: boolean;
+    notice?: string;
+  };
+  spawnWaterSplash: (x: number, y: number, z: number) => void;
+  launchFirewarriorBlast: (
+    casterTeam: AllTeamId,
+    origin: THREE.Vector3,
+    targetPos: THREE.Vector3,
+    dummyNoDamage?: boolean,
+  ) => void;
+  pushEnemy: (
+    enemyId: string,
+    dirX: number,
+    dirZ: number,
+    pushForce: number,
+  ) => void;
+  spawnEnemyKnightAt: (x: number, z: number, team: RivalTeamId) => boolean;
+  getLiveEnemies: () => EnemyTarget[];
+  getLiveWildmen: () => WildmanTarget[];
+  damageEnemy: (
+    enemyId: string,
+    amount: number,
+    attackerTeam?: AllTeamId,
+  ) => boolean;
+  damageWildman: (wildmanId: string, amount: number) => boolean;
+  warnGeneralsOfIncomingFirestorm: (
+    worldX: number,
+    worldZ: number,
+    warnRadius: number,
+  ) => boolean;
+  handleFirestormImpact: (
+    worldX: number,
+    worldZ: number,
+    killRadius: number,
+    fleeRadius: number,
+  ) => {
+    enemyFollowersKilled: number;
+    wildmenKilled: number;
+    playerGeneralFled: boolean;
+  };
+  spawnFirestormBurnZone: (
+    worldX: number,
+    worldZ: number,
+    radius?: number,
+    duration?: number,
+    casterTeam?: AllTeamId,
+  ) => void;
+  handleJormungandFireImpact: (
+    worldX: number,
+    worldZ: number,
+    fireRadius: number,
+  ) => {
+    enemyFollowersKilled: number;
+    wildmenKilled: number;
+    generalsKilled: number;
+    playerGeneralKilled: boolean;
+  };
+  handleFireGiantSmash: (
+    worldX: number,
+    worldZ: number,
+    smashRadius: number,
+    targetTeam: RivalTeamId,
+  ) => {
+    enemyFollowersKilled: number;
+    generalsKilled: number;
+  };
+  getTeamDisplayLabel: (team: RivalTeamId) => string;
+  toggleTeamAlliance: (team: RivalTeamId) => boolean;
+  isTeamAllied: (team: RivalTeamId) => boolean;
+  areTeamsAllied: (teamA: AllTeamId, teamB: AllTeamId) => boolean;
+  getTeamFocusPosition: (team: RivalTeamId) => THREE.Vector3;
+  update: (
+    delta: number,
+    elapsed: number,
+    camera: THREE.Camera,
+    context: GeneralUpdateContext,
+  ) => void;
+  resetForMap: (
+    terrain: TerrainSystem,
+    spawnX: number,
+    spawnZ: number,
+    enemySpawnX?: number,
+    enemySpawnZ?: number,
+    initialGeneralPos?: { x: number; z: number } | null,
+    initialEnemyGeneralPos?: { x: number; z: number } | null,
+    team3SpawnX?: number,
+    team3SpawnZ?: number,
+    initialTeam3GeneralPos?: { x: number; z: number } | null,
+    team4SpawnX?: number,
+    team4SpawnZ?: number,
+    initialTeam4GeneralPos?: { x: number; z: number } | null,
+    customWildmen?: Array<{ x: number; z: number }> | null,
+    extraTeams?: ExtraTeamsMap,
+    suppressDefaultWildmen?: boolean,
+    disableRivalBaseBuilding?: boolean,
+  ) => void;
+  getSnapshot: () => GeneralSnapshot;
+  dispose: () => void;
+}
+
+interface AirborneState {
+  active: boolean;
+  vx: number;
+  vy: number;
+  vz: number;
+  worldY: number;
+  pendingFallDamage: number;
+  fallDamageCancelled: boolean;
+  fromHostileBlast: boolean;
+}
+
+interface WildmanEntity {
+  id: string;
+  root: THREE.Group;
+  shadowMesh: THREE.Mesh;
+  sprite: THREE.Sprite;
+  spriteGeo: THREE.BufferGeometry;
+  spriteCache: WildmanSpriteFrameCache;
+  hitMesh: THREE.Mesh;
+  home: THREE.Vector3;
+  target: THREE.Vector3;
+  hp: number;
+  maxHp: number;
+  waitTimer: number;
+  eatNudgeTimer: number;
+  attackCooldown: number;
+  magicalShieldTimer: number;
+  shieldMesh: THREE.Mesh;
+  airborne: AirborneState;
+  faceDirX: number;
+  faceDirZ: number;
+  animSeed: number;
+}
+
+const RIVAL_STARTING_KNIGHTS = 2;
+const RIVAL_MAX_KNIGHTS_PER_TEAM = 20;
+const RIVAL_GENERAL_ALLOWED_SPELLS: readonly SpellId[] = [
+  'convert',
+  'blast',
+  'lightning',
+  'landbridge',
+  'earthquake',
+];
+
+type EnemyAiTask =
+  | 'idle'
+  | 'build_hut'
+  | 'build_tower'
+  | 'build_warrior_hut'
+  | 'build_firewarrior_hut'
+  | 'upgrade_hut'
+  | 'attack_march'
+  | 'defend_base';
+
+interface EnemyEntity {
+  id: string;
+  label: string;
+  team: RivalTeamId;
+  role: FollowerRole;
+  isGeneral: boolean;
+  allowedSpells: readonly SpellId[];
+  root: THREE.Group;
+  shadowMesh: THREE.Mesh;
+  sprite: THREE.Sprite;
+  spriteGeo: THREE.BufferGeometry | null;
+  spriteCache: GeneralSpriteFrameCache | EnemyKnightSpriteFrameCache | null;
+  specialistCache: SpecialistSpriteFrameCache;
+  selectGlowSprite: THREE.Sprite;
+  selectGlowMat: THREE.SpriteMaterial;
+  selectRing: THREE.Mesh;
+  selectRingMat: THREE.MeshBasicMaterial;
+  selectPulseRing: THREE.Mesh;
+  selectPulseMat: THREE.MeshBasicMaterial;
+  hoverRing: THREE.Mesh;
+  hoverRingMat: THREE.MeshBasicMaterial;
+  selectAnim: number;
+  shieldMesh: THREE.Mesh;
+  hitMesh: THREE.Mesh;
+  hpBg: THREE.Mesh;
+  hpBarFill: THREE.Mesh;
+  home: THREE.Vector3;
+  patrolTarget: THREE.Vector3;
+  waitTimer: number;
+  hp: number;
+  maxHp: number;
+  attackCooldown: number;
+  blastCooldown: number;
+  convertCooldown: number;
+  lightningCooldown: number;
+  earthquakeCooldown: number;
+  aiTask: EnemyAiTask;
+  aiTargetBuildingId: string | null;
+  aiBuildTargetPos: THREE.Vector3 | null;
+  aiWaypoints: THREE.Vector3[];
+  aiThinkTimer: number;
+  aiBuildAttemptCursor: number;
+  carryingWood: boolean;
+  chopTimer: number;
+  chopCount: number;
+  targetWoodId: string | null;
+  targetWoodKind: 'tree' | 'pile' | null;
+  targetWoodPos: THREE.Vector3 | null;
+  aiManaPool: number;
+  aiSpellCharges: {
+    convert: number;
+    blast: number;
+    lightning: number;
+    earthquake: number;
+  };
+  aiSpellProgress: {
+    convert: number;
+    blast: number;
+    lightning: number;
+    earthquake: number;
+  };
+  lastAttackerTeam: AllTeamId | null;
+  magicalShieldTimer: number;
+  castAnimTimer: number;
+  attackAnimTimer: number;
+  workAnimTimer: number;
+  combatHpTimer: number;
+  reincarnateAnimTimer: number;
+  animSeed: number;
+  airborne: AirborneState;
+  faceDirX: number;
+  faceDirZ: number;
+  facingRight: boolean;
+  alive: boolean;
+}
+
+type VfxKind =
+  | SpellId
+  | 'earthquake'
+  | 'water_splash'
+  | 'fall_impact'
+  | 'blast_trick'
+  | 'lightning_bounce';
+
+interface ActiveLightningStrike {
+  owner: 'player' | 'enemy';
+  casterTeam?: AllTeamId;
+  originPos: THREE.Vector3;
+  targetPos: THREE.Vector3;
+  timer: number;
+  totalDelay: number;
+  bounceDepth: number;
+  telegraphGroup: THREE.Group;
+  outerRing: THREE.Mesh;
+  innerRing: THREE.Mesh;
+  sparks: THREE.Mesh[];
+  hooks: SpellCastHooks;
+}
+
+interface ActiveSpellVfx {
+  group: THREE.Group;
+  age: number;
+  duration: number;
+  kind: VfxKind;
+  rings: THREE.Mesh[];
+  motes: THREE.Mesh[];
+  sprites: THREE.Sprite[];
+  convertOriginX?: number;
+  convertOriginZ?: number;
+  convertRadius?: number;
+  onConvertWildman?: (x: number, z: number) => void;
+}
+
+interface FloatingTextSprite {
+  sprite: THREE.Sprite;
+  tex: THREE.CanvasTexture;
+  age: number;
+  duration: number;
+  startY: number;
+}
+
+interface BlastFlameParticle {
+  mesh: THREE.Mesh;
+  phase: number;
+  baseZ: number;
+}
+
+interface ConvertSmokePuff {
+  sprite: THREE.Sprite;
+  material: THREE.SpriteMaterial;
+  baseScale: number;
+}
+
+interface ActiveFireball {
+  spellKind:
+    | 'blast'
+    | 'convert'
+    | 'firewarrior_blast'
+    | 'landbridge'
+    | 'earthquake';
+  owner: 'player' | 'enemy';
+  casterTeam?: AllTeamId;
+  group: THREE.Group;
+  visual?: Fireball3DVisual;
+  blastRockGeometry?: THREE.BufferGeometry;
+  blastRockMaterial?: THREE.Material;
+  blastHaloMaterial?: THREE.SpriteMaterial;
+  blastFlameGeometry?: THREE.BufferGeometry;
+  blastFlameParticles?: BlastFlameParticle[];
+  convertSmokeTexture?: THREE.CanvasTexture;
+  convertSmokePuffs?: ConvertSmokePuff[];
+  core: THREE.Mesh;
+  outer: THREE.Mesh;
+  groundGlow: THREE.Mesh;
+  trail: THREE.Mesh[];
+  trailHistory: THREE.Vector3[];
+  casterOrigin: THREE.Vector3;
+  currentPos: THREE.Vector3;
+  targetPos: THREE.Vector3;
+  homingTarget: BlastHomingTarget | { kind: 'general' } | null;
+  /** Maximum homing lock distance from the player's cast origin, when range-limited. */
+  homingRange?: number;
+  age: number;
+  maxLifetime: number;
+  effectRadius: number;
+  onBlastArea?: (x: number, z: number, radius: number) => void;
+  onConvertWildman?: (x: number, z: number) => void;
+  hooks?: SpellCastHooks;
+  earthquakeOrientation?: EarthquakeOrientation;
+  dummyNoDamage?: boolean;
+  castDelay?: number;
+}
+
+const BLAST_FIREBALL_SPEED = 18.0; // Shared fast direct projectile speed for Blast and all spells (world units/sec)
+const SWARM_CURSOR_COLOR = 0xb28cff;
+
+function createSpellAuraSmokeTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const puffs = [
+      [64, 64, 54, 34, 0.34],
+      [42, 55, 28, 38, 0.25],
+      [83, 68, 30, 35, 0.24],
+      [59, 37, 32, 26, 0.2],
+    ] as const;
+    for (const [x, y, rx, ry, alpha] of puffs) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(rx / 54, ry / 54);
+      const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 54);
+      grad.addColorStop(0, `rgba(11, 10, 18, ${alpha})`);
+      grad.addColorStop(0.48, `rgba(18, 16, 27, ${alpha * 0.62})`);
+      grad.addColorStop(1, 'rgba(18, 16, 27, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(-54, -54, 108, 108);
+      ctx.restore();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createEarthquakeCursorIconTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+
+    // Dark carved obsidian spell tile frame matching SpellPanel EQ icon
+    const pad = 12;
+    const w = size - pad * 2;
+    const h = size - pad * 2;
+    const grad = ctx.createRadialGradient(
+      size / 2,
+      size / 2,
+      6,
+      size / 2,
+      size / 2,
+      w * 0.62,
+    );
+    grad.addColorStop(0, 'rgba(38, 28, 22, 0.94)');
+    grad.addColorStop(0.65, 'rgba(17, 19, 28, 0.94)');
+    grad.addColorStop(1, 'rgba(8, 10, 16, 0.96)');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, w, h, 14);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 226, 122, 0.92)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Inner subtle bezel
+    ctx.strokeStyle = 'rgba(255, 130, 56, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(pad + 6, pad + 6, w - 12, h - 12, 9);
+    ctx.stroke();
+
+    // Scale SpellPanel 48x36 viewBox EQ molten fracture glyph into canvas
+    ctx.save();
+    ctx.translate(16, 22);
+    ctx.scale(2.0, 2.3);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawMainCrack = () => {
+      ctx.beginPath();
+      ctx.moveTo(11, 6);
+      ctx.lineTo(34, 10);
+      ctx.lineTo(14, 15.5);
+      ctx.lineTo(36, 20.5);
+      ctx.lineTo(13, 25.5);
+      ctx.lineTo(33, 30.5);
+    };
+
+    // Outer molten glow
+    drawMainCrack();
+    ctx.strokeStyle = 'rgba(255, 110, 36, 0.85)';
+    ctx.lineWidth = 4.4;
+    ctx.stroke();
+
+    // Bright golden core crack
+    drawMainCrack();
+    ctx.strokeStyle = '#fff0a8';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // Branch fractures
+    ctx.beginPath();
+    ctx.moveTo(19, 8);
+    ctx.lineTo(25, 13);
+    ctx.moveTo(28, 18);
+    ctx.lineTo(20, 23);
+    ctx.moveTo(26, 27);
+    ctx.lineTo(30, 31);
+    ctx.strokeStyle = '#ff8438';
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createConvertCircleSpriteTexture(): THREE.CanvasTexture {
+  const size = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const cx = size / 2;
+    const cy = size / 2;
+    const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, 14);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    grad.addColorStop(0.32, 'rgba(170, 244, 255, 0.96)');
+    grad.addColorStop(0.66, 'rgba(56, 196, 255, 0.68)');
+    grad.addColorStop(1, 'rgba(34, 128, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp pixel-art four-point arcane star core
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 1, cy - 11, 2, 22);
+    ctx.fillRect(cx - 11, cy - 1, 22, 2);
+    ctx.fillStyle = '#b8f6ff';
+    ctx.fillRect(cx - 3, cy - 3, 6, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 2, cy - 2, 4, 4);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+const _up = new THREE.Vector3(0, 1, 0);
+const _quatTarget = new THREE.Quaternion();
+const _camRight = new THREE.Vector3();
+const _camForward = new THREE.Vector3();
+
+export function createGeneralSystem(
+  scene: THREE.Scene,
+  terrain: TerrainSystem,
+  spawnX: number,
+  spawnZ: number,
+  enemySpawnX = 36,
+  enemySpawnZ = -19,
+  initialGeneralPos?: { x: number; z: number } | null,
+  initialEnemyGeneralPos?: { x: number; z: number } | null,
+  team3SpawnX = -38,
+  team3SpawnZ = 19,
+  initialTeam3GeneralPos?: { x: number; z: number } | null,
+  team4SpawnX = -38,
+  team4SpawnZ = -19,
+  initialTeam4GeneralPos?: { x: number; z: number } | null,
+  initialCustomWildmen?: Array<{ x: number; z: number }> | null,
+  playerGeneralVariant: GeneralSpriteVariant = 'black_wizard',
+  initialExtraTeams?: ExtraTeamsMap,
+  initialTeamAlliances?: Partial<Record<AllTeamId, number>>,
+  suppressDefaultWildmen = false,
+  disableRivalBaseBuilding = false,
+): GeneralSystem {
+  let mapSuppressesDefaultWildmen = suppressDefaultWildmen;
+  let mapDisablesRivalBaseBuilding = disableRivalBaseBuilding;
+  const playerGeneralMeta = getGeneralMeta(playerGeneralVariant);
+  const generalAtlas = createGeneralSpriteAtlas(playerGeneralVariant, 'texture');
+  const ALL_RIVAL_TEAMS: readonly RivalTeamId[] = [2, 3, 4, 5, 6, 7, 8];
+  const EXTRA_RIVAL_TEAMS: readonly ExtraRivalTeamId[] = [5, 6, 7, 8];
+
+  const team2Variant: GeneralSpriteVariant =
+    playerGeneralVariant === 'red' ? 'black_wizard' : 'red';
+  const team3Variant: GeneralSpriteVariant =
+    playerGeneralVariant === 'sunlight_wizard' ? 'black_wizard' : 'sunlight_wizard';
+  const team4Variant: GeneralSpriteVariant =
+    playerGeneralVariant === 'green_wizard' ? 'black_wizard' : 'green_wizard';
+  const team5Variant: GeneralSpriteVariant =
+    playerGeneralVariant === 'solar_warlord' ? 'black_wizard' : 'solar_warlord';
+  const team6Variant: GeneralSpriteVariant =
+    playerGeneralVariant === 'jade_oracle' ? 'black_wizard' : 'jade_oracle';
+  const team7Variant: GeneralSpriteVariant =
+    playerGeneralVariant === 'iron_dreadlord' ? 'black_wizard' : 'iron_dreadlord';
+  const team8Variant: GeneralSpriteVariant =
+    playerGeneralVariant === 'glacier_sovereign' ? 'black_wizard' : 'glacier_sovereign';
+
+  const rivalGeneralVariants: Record<RivalTeamId, GeneralSpriteVariant> = {
+    2: team2Variant,
+    3: team3Variant,
+    4: team4Variant,
+    5: team5Variant,
+    6: team6Variant,
+    7: team7Variant,
+    8: team8Variant,
+  };
+
+  const rivalGeneralAtlases = {} as Record<RivalTeamId, ReturnType<typeof createGeneralSpriteAtlas>>;
+  const rivalGeneralSpriteMats = {} as Record<RivalTeamId, THREE.SpriteMaterial>;
+  for (const tid of ALL_RIVAL_TEAMS) {
+    const atlas = createGeneralSpriteAtlas(rivalGeneralVariants[tid], 'geometry');
+    rivalGeneralAtlases[tid] = atlas;
+    rivalGeneralSpriteMats[tid] = new THREE.SpriteMaterial({
+      map: atlas.texture,
+      transparent: true,
+      alphaTest: 0.15,
+      depthWrite: true,
+    });
+  }
+  const getRivalGeneralAtlas = (team: RivalTeamId) => rivalGeneralAtlases[team];
+  const getRivalGeneralSpriteMat = (team: RivalTeamId) => rivalGeneralSpriteMats[team];
+
+  const wildmanAtlas = createWildmanSpriteAtlas();
+  const wildmanSpriteMat = new THREE.SpriteMaterial({
+    map: wildmanAtlas.texture,
+    transparent: true,
+    alphaTest: 0.15,
+    depthWrite: true,
+  });
+
+  const rivalKnightAtlases = {} as Record<RivalTeamId, ReturnType<typeof createEnemyKnightSpriteAtlas>>;
+  const rivalKnightSpriteMats = {} as Record<RivalTeamId, THREE.SpriteMaterial>;
+  for (const tid of ALL_RIVAL_TEAMS) {
+    const kAtlas = createEnemyKnightSpriteAtlas(tid);
+    rivalKnightAtlases[tid] = kAtlas;
+    rivalKnightSpriteMats[tid] = new THREE.SpriteMaterial({
+      map: kAtlas.texture,
+      transparent: true,
+      alphaTest: 0.15,
+      depthWrite: true,
+    });
+  }
+  const getEnemyKnightAtlas = (team: RivalTeamId) => rivalKnightAtlases[team];
+  const getEnemyKnightSpriteMat = (team: RivalTeamId) => rivalKnightSpriteMats[team];
+
+  // Specialist Warrior & Firewarrior sprite atlases for all rival AI tribes (Teams 2..8)
+  const aiSpecialistAtlases = {} as Record<
+    RivalTeamId,
+    { warrior: SpecialistSpriteAtlas; firewarrior: SpecialistSpriteAtlas }
+  >;
+  const aiSpecialistMats = {} as Record<
+    RivalTeamId,
+    { warrior: THREE.SpriteMaterial; firewarrior: THREE.SpriteMaterial }
+  >;
+  for (const tid of ALL_RIVAL_TEAMS) {
+    const wAtlas = createSpecialistSpriteAtlas('warrior', tid);
+    const fAtlas = createSpecialistSpriteAtlas('firewarrior', tid);
+    aiSpecialistAtlases[tid] = { warrior: wAtlas, firewarrior: fAtlas };
+    aiSpecialistMats[tid] = {
+      warrior: new THREE.SpriteMaterial({
+        map: wAtlas.texture,
+        transparent: true,
+        alphaTest: 0.15,
+        depthWrite: true,
+      }),
+      firewarrior: new THREE.SpriteMaterial({
+        map: fAtlas.texture,
+        transparent: true,
+        alphaTest: 0.15,
+        depthWrite: true,
+      }),
+    };
+  }
+
+  const teamGlowTextures: Record<AllTeamId, THREE.CanvasTexture> = {
+    1: createTeamSelectionGlowTexture(1),
+    2: createTeamSelectionGlowTexture(2),
+    3: createTeamSelectionGlowTexture(3),
+    4: createTeamSelectionGlowTexture(4),
+    5: createTeamSelectionGlowTexture(5),
+    6: createTeamSelectionGlowTexture(6),
+    7: createTeamSelectionGlowTexture(7),
+    8: createTeamSelectionGlowTexture(8),
+  };
+
+  const shadowTex = createContactShadowTexture();
+  const convertSpriteTex = createConvertCircleSpriteTexture();
+
+  const worldGroup = new THREE.Group();
+  scene.add(worldGroup);
+
+  // Shared shadow / ring geometries
+  const shadowGeo = new THREE.PlaneGeometry(1.9, 1.55);
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: shadowTex,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const shieldGeo = new THREE.SphereGeometry(0.98, 16, 12);
+  const shieldMat = new THREE.MeshBasicMaterial({
+    color: 0x8ef2ff,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const shieldRimGeo = new THREE.RingGeometry(0.76, 0.94, 24);
+  shieldRimGeo.rotateX(-Math.PI / 2);
+  const shieldRimMat = new THREE.MeshBasicMaterial({
+    color: 0xbef7ff,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  // =========================================================================
+  // 1. THE GENERAL (PLAYER AVATAR — AUTHENTIC 8-DIRECTIONAL SPRITE ATLAS)
+  // =========================================================================
+  const generalRoot = new THREE.Group();
+  worldGroup.add(generalRoot);
+
+  const generalSpriteMat = new THREE.SpriteMaterial({
+    map: generalAtlas.texture,
+    transparent: true,
+    alphaTest: 0.15,
+    depthWrite: true,
+  });
+  const generalSprite = new THREE.Sprite(generalSpriteMat);
+  generalSprite.center.set(0.5, generalAtlas.spriteCenterY);
+  generalSprite.scale.set(
+    generalAtlas.spriteScale,
+    generalAtlas.spriteScale,
+    1,
+  );
+  generalSprite.position.set(0, 0.03, 0);
+  generalSprite.renderOrder = 4;
+  generalSprite.userData = { kind: 'general' };
+  generalRoot.add(generalSprite);
+
+  const playerVisualTeam = getVisualTeamForGeneralVariant(playerGeneralVariant);
+  const generalSelectGlowMat = new THREE.SpriteMaterial({
+    map: teamGlowTextures[playerVisualTeam],
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+  const generalSelectGlowSprite = new THREE.Sprite(generalSelectGlowMat);
+  generalSelectGlowSprite.scale.set(2.95, 3.25, 1);
+  generalSelectGlowSprite.position.set(0, 1.28, 0);
+  generalSelectGlowSprite.renderOrder = 3;
+  generalSelectGlowSprite.visible = false;
+  generalRoot.add(generalSelectGlowSprite);
+
+  const generalHitMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 0.9, 2.5, 10),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  generalHitMesh.position.y = 1.25;
+  generalHitMesh.userData = { kind: 'general' };
+  generalRoot.add(generalHitMesh);
+
+  const generalGroundAnchor = new THREE.Group();
+  generalRoot.add(generalGroundAnchor);
+
+  const generalShadow = new THREE.Mesh(shadowGeo, shadowMat);
+  generalShadow.position.y = 0.04;
+  generalGroundAnchor.add(generalShadow);
+
+  // Team 1 selection ring & pulse (matched to player's chosen General)
+  const selectRingGeo = new THREE.RingGeometry(0.84, 1.06, 40);
+  selectRingGeo.rotateX(-Math.PI / 2);
+  const selectRingMat = new THREE.MeshBasicMaterial({
+    color: TEAM_SELECTION_RING_COLORS[playerVisualTeam].ring,
+    transparent: true,
+    opacity: 0.95,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const selectRing = new THREE.Mesh(selectRingGeo, selectRingMat);
+  selectRing.position.y = 0.07;
+  selectRing.visible = false;
+  generalGroundAnchor.add(selectRing);
+
+  const selectPulseGeo = new THREE.RingGeometry(1.06, 1.32, 40);
+  selectPulseGeo.rotateX(-Math.PI / 2);
+  const selectPulseMat = new THREE.MeshBasicMaterial({
+    color: TEAM_SELECTION_RING_COLORS[playerVisualTeam].pulse,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const selectPulseRing = new THREE.Mesh(selectPulseGeo, selectPulseMat);
+  selectPulseRing.position.y = 0.068;
+  selectPulseRing.visible = false;
+  generalGroundAnchor.add(selectPulseRing);
+
+  const hoverRingGeo = new THREE.RingGeometry(1.08, 1.18, 40);
+  hoverRingGeo.rotateX(-Math.PI / 2);
+  const hoverRingMat = new THREE.MeshBasicMaterial({
+    color: TEAM_SELECTION_RING_COLORS[playerVisualTeam].hover,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const hoverRing = new THREE.Mesh(hoverRingGeo, hoverRingMat);
+  hoverRing.position.y = 0.07;
+  hoverRing.visible = false;
+  generalGroundAnchor.add(hoverRing);
+
+  // Subtle General HP bar floating above sprite (visible when damaged)
+  const generalHpBg = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.4, 0.16),
+    new THREE.MeshBasicMaterial({
+      color: 0x111720,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    }),
+  );
+  generalHpBg.position.set(0, 2.95, 0);
+  generalHpBg.renderOrder = 10;
+  generalHpBg.visible = false;
+  generalRoot.add(generalHpBg);
+
+  const generalHpFillMat = new THREE.MeshBasicMaterial({
+    color: 0x5ae69f,
+    side: THREE.DoubleSide,
+    depthTest: false,
+  });
+  const generalHpFill = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.32, 0.1),
+    generalHpFillMat,
+  );
+  generalHpFill.position.set(0, 0, 0.01);
+  generalHpBg.add(generalHpFill);
+
+  // =========================================================================
+  // 2. MYSTICAL FORCE AURA (INDICATES SELECTED SPELL'S EXACT RANGE BOUNDARY)
+  // =========================================================================
+  const auraGroup = new THREE.Group();
+  auraGroup.name = 'SpellRangeAura';
+  auraGroup.visible = false;
+  generalRoot.add(auraGroup);
+
+  const auraDiscGeo = new THREE.CircleGeometry(1, 64);
+  auraDiscGeo.rotateX(-Math.PI / 2);
+  const auraDiscMat = new THREE.MeshBasicMaterial({
+    color: 0x08080c,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const auraDisc = new THREE.Mesh(auraDiscGeo, auraDiscMat);
+  auraDisc.position.y = 0.11;
+  auraDisc.visible = false;
+  auraGroup.add(auraDisc);
+
+  const auraOuterGeo = new THREE.RingGeometry(0.955, 1.0, 64);
+  auraOuterGeo.rotateX(-Math.PI / 2);
+  const auraOuterMat = new THREE.MeshBasicMaterial({
+    color: 0x08080c,
+    transparent: true,
+    opacity: 0.36,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const auraOuter = new THREE.Mesh(auraOuterGeo, auraOuterMat);
+  auraOuter.position.y = 0.14;
+  auraGroup.add(auraOuter);
+
+  const auraInnerGeo = new THREE.RingGeometry(0.84, 0.865, 64);
+  auraInnerGeo.rotateX(-Math.PI / 2);
+  const auraInnerMat = new THREE.MeshBasicMaterial({
+    color: 0x08080c,
+    transparent: true,
+    opacity: 0.18,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const auraInner = new THREE.Mesh(auraInnerGeo, auraInnerMat);
+  auraInner.position.y = 0.13;
+  auraGroup.add(auraInner);
+
+  // 12 orbiting mystical rune orbs riding along the spell range perimeter
+  const auraMotes: THREE.Mesh[] = [];
+  const auraMoteGeo = new THREE.OctahedronGeometry(0.16, 0);
+  const auraMoteMat = new THREE.MeshBasicMaterial({
+    color: 0x08080c,
+    transparent: true,
+    opacity: 0.38,
+  });
+  for (let i = 0; i < 12; i++) {
+    const mote = new THREE.Mesh(auraMoteGeo, auraMoteMat);
+    auraGroup.add(mote);
+    auraMotes.push(mote);
+  }
+
+  // Soft, rotating smoke wisps give the spell range aura an arcane ground haze.
+  const auraSmokeTexture = createSpellAuraSmokeTexture();
+  const auraSmokeGeo = new THREE.PlaneGeometry(1, 1);
+  auraSmokeGeo.rotateX(-Math.PI / 2);
+  const auraSmokeMat = new THREE.MeshBasicMaterial({
+    map: auraSmokeTexture,
+    color: 0x17131f,
+    transparent: true,
+    opacity: 0.3,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const auraSmokeWisps: THREE.Mesh[] = [];
+  for (let i = 0; i < 12; i++) {
+    const wisp = new THREE.Mesh(auraSmokeGeo, auraSmokeMat);
+    wisp.visible = false;
+    auraGroup.add(wisp);
+    auraSmokeWisps.push(wisp);
+  }
+
+  // Terrain target cursor reticle when casting a spell
+  const spellCursorGroup = new THREE.Group();
+  spellCursorGroup.visible = false;
+  worldGroup.add(spellCursorGroup);
+
+  const cursorRingGeo = new THREE.RingGeometry(0.75, 1.0, 32);
+  cursorRingGeo.rotateX(-Math.PI / 2);
+  const cursorRingMat = new THREE.MeshBasicMaterial({
+    color: 0x52d6ff,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+  });
+  const cursorRing = new THREE.Mesh(cursorRingGeo, cursorRingMat);
+  cursorRing.position.y = 0.16;
+  spellCursorGroup.add(cursorRing);
+
+  // Directional Earthquake preview: white transparent bar (flips on Spacebar) + crisp EQ spell icon
+  const eqCursorGroup = new THREE.Group();
+  eqCursorGroup.visible = false;
+  spellCursorGroup.add(eqCursorGroup);
+
+  const eqCursorBarGeo = new THREE.PlaneGeometry(
+    EARTHQUAKE_LINE_HALF_LENGTH * 2,
+    EARTHQUAKE_LINE_HALF_WIDTH * 1.15,
+  );
+  eqCursorBarGeo.rotateX(-Math.PI / 2);
+  const eqCursorBarMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.36,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+  });
+  const eqCursorBar = new THREE.Mesh(eqCursorBarGeo, eqCursorBarMat);
+  eqCursorBar.position.y = 0.16;
+  eqCursorGroup.add(eqCursorBar);
+
+  const eqCursorIconTex = createEarthquakeCursorIconTexture();
+  const eqCursorIconMat = new THREE.SpriteMaterial({
+    map: eqCursorIconTex,
+    transparent: true,
+    opacity: 0.96,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const eqCursorIconSprite = new THREE.Sprite(eqCursorIconMat);
+  eqCursorIconSprite.position.set(0, 1.3, 0);
+  eqCursorIconSprite.scale.set(2.35, 2.35, 1);
+  eqCursorIconSprite.renderOrder = 15;
+  eqCursorIconSprite.visible = false;
+  spellCursorGroup.add(eqCursorIconSprite);
+
+  // Map tactical grid helper (step = 4, matching terrain.ts gridMesh)
+  // Used by Lightning strike hit detection so walking units & Generals who step
+  // into a struck grid tile take a direct Lightning hit.
+  const MAP_TACTICAL_GRID_STEP = 4;
+  const MAP_TACTICAL_TILE_W = MAP_TACTICAL_GRID_STEP * CELL_WORLD_SIZE_X;
+  const MAP_TACTICAL_TILE_D = MAP_TACTICAL_GRID_STEP * CELL_WORLD_SIZE_Z;
+  const MAP_TACTICAL_MAX_TILE =
+    Math.floor((GRID_SIZE - 1) / MAP_TACTICAL_GRID_STEP) - 1;
+
+  const getMapTacticalGridCell = (wx: number, wz: number) => ({
+    tx: THREE.MathUtils.clamp(
+      Math.floor((wx + WORLD_HALF) / MAP_TACTICAL_TILE_W),
+      0,
+      MAP_TACTICAL_MAX_TILE,
+    ),
+    tz: THREE.MathUtils.clamp(
+      Math.floor((wz - WORLD_MIN_Z) / MAP_TACTICAL_TILE_D),
+      0,
+      MAP_TACTICAL_MAX_TILE,
+    ),
+  });
+
+  const isInSameMapGridCell = (
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+  ): boolean => {
+    const a = getMapTacticalGridCell(ax, az);
+    const b = getMapTacticalGridCell(bx, bz);
+    return a.tx === b.tx && a.tz === b.tz;
+  };
+
+  interface ActiveLightningGridArc {
+    tx: number;
+    tz: number;
+    impactPos: THREE.Vector3;
+    owner: 'player' | 'enemy';
+    casterTeam: AllTeamId;
+    age: number;
+    duration: number;
+    hitUnitIds: Set<string>;
+  }
+  const activeLightningGridArcs: ActiveLightningGridArc[] = [];
+
+  // Reincarnation rising light beam at the Reincarnation Site
+  const reincarnateBeamGroup = new THREE.Group();
+  reincarnateBeamGroup.visible = false;
+  worldGroup.add(reincarnateBeamGroup);
+
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0x73d4ff,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const beamCyl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 1.35, 14, 16, 1, true),
+    beamMat,
+  );
+  beamCyl.position.y = 7;
+  reincarnateBeamGroup.add(beamCyl);
+
+  const beamCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff0b3,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const beamCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.48, 14, 12, 1, true),
+    beamCoreMat,
+  );
+  beamCore.position.y = 7;
+  reincarnateBeamGroup.add(beamCore);
+
+  // Team 2 (Rival General) crimson reincarnation light beam at Team 2's Spawn Point
+  const enemyReincarnateBeamGroup = new THREE.Group();
+  enemyReincarnateBeamGroup.visible = false;
+  worldGroup.add(enemyReincarnateBeamGroup);
+
+  const enemyBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xff4757,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const enemyBeamCyl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 1.35, 14, 16, 1, true),
+    enemyBeamMat,
+  );
+  enemyBeamCyl.position.y = 7;
+  enemyReincarnateBeamGroup.add(enemyBeamCyl);
+
+  const enemyBeamCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xffcfa0,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const enemyBeamCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.48, 14, 12, 1, true),
+    enemyBeamCoreMat,
+  );
+  enemyBeamCore.position.y = 7;
+  enemyReincarnateBeamGroup.add(enemyBeamCore);
+
+  // Team 3 (Sunlight Wizard) golden sun reincarnation beam at Team 3's Spawn Point
+  const team3ReincarnateBeamGroup = new THREE.Group();
+  team3ReincarnateBeamGroup.visible = false;
+  worldGroup.add(team3ReincarnateBeamGroup);
+
+  const team3BeamMat = new THREE.MeshBasicMaterial({
+    color: 0xffd23f,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const team3BeamCyl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 1.35, 14, 16, 1, true),
+    team3BeamMat,
+  );
+  team3BeamCyl.position.y = 7;
+  team3ReincarnateBeamGroup.add(team3BeamCyl);
+
+  const team3BeamCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff6c2,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const team3BeamCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.48, 14, 12, 1, true),
+    team3BeamCoreMat,
+  );
+  team3BeamCore.position.y = 7;
+  team3ReincarnateBeamGroup.add(team3BeamCore);
+
+  // Team 4 (Green Wizard) emerald reincarnation beam at Team 4's Spawn Point
+  const team4ReincarnateBeamGroup = new THREE.Group();
+  team4ReincarnateBeamGroup.visible = false;
+  worldGroup.add(team4ReincarnateBeamGroup);
+
+  const team4BeamMat = new THREE.MeshBasicMaterial({
+    color: 0x2ecc71,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const team4BeamCyl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 1.35, 14, 16, 1, true),
+    team4BeamMat,
+  );
+  team4BeamCyl.position.y = 7;
+  team4ReincarnateBeamGroup.add(team4BeamCyl);
+
+  const team4BeamCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xb8ffd4,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const team4BeamCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.48, 14, 12, 1, true),
+    team4BeamCoreMat,
+  );
+  team4BeamCore.position.y = 7;
+  team4ReincarnateBeamGroup.add(team4BeamCore);
+
+  // Teams 5–8 (Solar Warlord, Jade Oracle, Iron Dreadlord, Glacier Sovereign) reincarnation beams
+  const extraBeamColors: Record<ExtraRivalTeamId, [number, number]> = {
+    5: [0xff9d2e, 0xffe4a3],
+    6: [0x22e0b4, 0xb8fff0],
+    7: [0xe84a90, 0xffbddb],
+    8: [0x54d8ff, 0xd4f7ff],
+  };
+  const extraReincarnateBeams = {} as Record<
+    ExtraRivalTeamId,
+    {
+      group: THREE.Group;
+      mat: THREE.MeshBasicMaterial;
+      cyl: THREE.Mesh;
+      coreMat: THREE.MeshBasicMaterial;
+      core: THREE.Mesh;
+      spawnPoint: THREE.Vector3;
+      active: boolean;
+      reincarnating: boolean;
+      timer: number;
+    }
+  >;
+  for (const tid of EXTRA_RIVAL_TEAMS) {
+    const [outerCol, innerCol] = extraBeamColors[tid];
+    const bGroup = new THREE.Group();
+    bGroup.visible = false;
+    worldGroup.add(bGroup);
+    const bMat = new THREE.MeshBasicMaterial({
+      color: outerCol,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const bCyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 1.35, 14, 16, 1, true),
+      bMat,
+    );
+    bCyl.position.y = 7;
+    bGroup.add(bCyl);
+    const bCoreMat = new THREE.MeshBasicMaterial({
+      color: innerCol,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const bCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.48, 14, 12, 1, true),
+      bCoreMat,
+    );
+    bCore.position.y = 7;
+    bGroup.add(bCore);
+    const initCfg = initialExtraTeams?.[tid];
+    extraReincarnateBeams[tid] = {
+      group: bGroup,
+      mat: bMat,
+      cyl: bCyl,
+      coreMat: bCoreMat,
+      core: bCore,
+      spawnPoint: new THREE.Vector3(initCfg?.spawn.x ?? 0, 0, initCfg?.spawn.z ?? 0),
+      active: Boolean(initCfg),
+      reincarnating: false,
+      timer: 0,
+    };
+  }
+
+  // =========================================================================
+  // 3. STATE & MUTABLE ENTITIES
+  // =========================================================================
+  const spawnPoint = new THREE.Vector3(spawnX, 0, spawnZ);
+  const enemySpawnPoint = new THREE.Vector3(enemySpawnX, 0, enemySpawnZ);
+  const team3SpawnPoint = new THREE.Vector3(team3SpawnX, 0, team3SpawnZ);
+  const team4SpawnPoint = new THREE.Vector3(team4SpawnX, 0, team4SpawnZ);
+  let enemyGeneralReincarnating = false;
+  let enemyReincarnateTimer = 0;
+  let team3GeneralReincarnating = false;
+  let team3ReincarnateTimer = 0;
+  let team4GeneralReincarnating = false;
+  let team4ReincarnateTimer = 0;
+  let status: GeneralStatus = 'alive';
+  let hp = GENERAL_MAX_HP;
+  let generalAttackCooldown = 0;
+  let selected = true; // Start with the General ready to lead her tribe!
+  let hovered = false;
+  let selectedEnemyId: string | null = null;
+  let hoveredEnemyId: string | null = null;
+  let faceDirX = 0;
+  let faceDirZ = 1;
+  let castAnimTimer = 0;
+  let blastArcaneCastTimer = 0;
+  let attackAnimTimer = 0;
+  let lastGeneralAnimState: GeneralAnimState = 'idle';
+  let lastGeneralAnimDir: GeneralFacingDir = 0;
+  let lastGeneralAnimFlipX = false;
+  let generalCombatHpTimer = 0;
+  let generalLavaFleeCooldown = 0;
+  let generalLavaScreamCooldown = 0;
+  let reincarnateAnimTimer = 0;
+  let selectAnim = 1;
+  let activeSpell: SpellId | null = null;
+  let earthquakeOrientation: EarthquakeOrientation = 'horizontal';
+  interface PendingSpellOrder {
+    spellId: SpellId;
+    targetPoint: THREE.Vector3;
+    hooks: SpellCastHooks;
+    homingTarget: BlastHomingTarget | null;
+    repathTimer: number;
+    earthquakeOrientation?: EarthquakeOrientation;
+  }
+  let pendingSpellOrder: PendingSpellOrder | null = null;
+  let auraCurrentRadius = 0.1;
+  let reincarnateTimer = 0;
+  let rivalTribeStolenMana = 0;
+  let lastNoticeCallback: ((message: string) => void) | null = null;
+  let lastPlayDeathCallback: (() => void) | null = null;
+  let lastPlayGeneralScreamCallback: (() => void) | null = null;
+  let generalScreamCooldown = 0;
+  let generalCloseEncounterScreamCooldown = 0;
+  let rivalGeneralScreamCooldown = 0;
+
+  const triggerGeneralScream = (
+    isPlayerGeneral = true,
+    cooldownOverride?: number,
+  ): void => {
+    if (isPlayerGeneral) {
+      if (generalScreamCooldown > 0) return;
+      generalScreamCooldown = cooldownOverride ?? 1.8;
+      generalCloseEncounterScreamCooldown = Math.max(
+        generalCloseEncounterScreamCooldown,
+        3.6,
+      );
+      lastPlayGeneralScreamCallback?.();
+    } else {
+      if (rivalGeneralScreamCooldown > 0) return;
+      rivalGeneralScreamCooldown = cooldownOverride ?? 2.2;
+      lastPlayGeneralScreamCallback?.();
+    }
+  };
+  let lastGainManaCallback: ((amount: number) => void) | null = null;
+  let lastExitGuardTowerCallback: ((towerId: string) => void) | null = null;
+  let garrisonedTowerId: string | null = null;
+  let garrisonedBuildingKind: 'guard_tower' | 'hut' | null = null;
+  const garrisonedTowerPos = new THREE.Vector3();
+  const garrisonedTowerDoorPos = new THREE.Vector3();
+  let pendingEnterTower: {
+    id: string;
+    kind: 'guard_tower' | 'hut';
+    position: THREE.Vector3;
+    doorPosition: THREE.Vector3;
+  } | null = null;
+  const lastTeamTotalPop: Record<RivalTeamId, number> = {
+    2: RIVAL_STARTING_KNIGHTS,
+    3: RIVAL_STARTING_KNIGHTS,
+    4: RIVAL_STARTING_KNIGHTS,
+    5: 0,
+    6: 0,
+    7: 0,
+    8: 0,
+  };
+  const pendingReincarnateBonusMana: Record<RivalTeamId, number> = {
+    2: 0,
+    3: 0,
+    4: 0,
+    5: 0,
+    6: 0,
+    7: 0,
+    8: 0,
+  };
+  let gameOver = false;
+  let gameOutcome: GameOutcome = 'playing';
+  let eliminatedTeam: 'team1' | 'team2' | null = null;
+  let team2HadUnits = false;
+  let waypoints: THREE.Vector3[] = [];
+  const generalPatrolAreas: THREE.Vector3[] = [];
+  const generalPatrolLoop: THREE.Vector3[] = [];
+  let generalPatrolCursor = 0;
+  let generalPatrolActive = false;
+  let gx = 128;
+  let gz = 128;
+  let word = 240;
+  let zoneLabel = 'Plane 6 (SE)';
+
+  // Ground marker showing where an out-of-range queued spell will fire once the General walks into range
+  const pendingSpellRingGeo = new THREE.RingGeometry(0.62, 0.92, 28);
+  pendingSpellRingGeo.rotateX(-Math.PI / 2);
+  const pendingSpellRingMat = new THREE.MeshBasicMaterial({
+    color: 0xffd75e,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const pendingSpellRing = new THREE.Mesh(
+    pendingSpellRingGeo,
+    pendingSpellRingMat,
+  );
+  pendingSpellRing.visible = false;
+  worldGroup.add(pendingSpellRing);
+
+  let lastManaPerMinute = GENERAL_MANA_PER_MINUTE;
+  let lastGeneralManaPerMinute = GENERAL_MANA_PER_MINUTE;
+  let lastFollowerManaPerMinute = 0;
+  let lastManaUsedPerMinute = 0;
+  let lastSpellManaUsedPerMinute = 0;
+  let lastTrainingManaUsedPerMinute = 0;
+  let lastManaStrainRatio = 0;
+  let lastSpellManaSharePct = 100;
+  let lastTrainingManaSharePct = 0;
+  let lastManaWasted = false;
+  const lastSpellChargeRatesPerMinute: Record<SpellId, number> = {
+    convert: 0,
+    blast: 0,
+    ghost_army: 0,
+    swarm: 0,
+    landbridge: 0,
+    lightning: 0,
+    tornado: 0,
+    flatten: 0,
+    erode: 0,
+    earthquake: 0,
+    firestorm: 0,
+    volcano: 0,
+  };
+
+  const createIdleAirborne = (): AirborneState => ({
+    active: false,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    worldY: 0,
+    pendingFallDamage: 0,
+    fallDamageCancelled: false,
+    fromHostileBlast: false,
+  });
+
+  const generalAirborne: AirborneState = createIdleAirborne();
+
+  const spellChargingEnabled: Record<SpellId, boolean> = {
+    convert: true,
+    blast: true,
+    ghost_army: false,
+    swarm: false,
+    landbridge: false,
+    lightning: false,
+    tornado: false,
+    flatten: false,
+    erode: false,
+    earthquake: false,
+    firestorm: false,
+    volcano: false,
+  };
+  const spellCharges: Record<SpellId, number> = {
+    convert: SPELL_BY_ID.convert.startingCharges,
+    blast: SPELL_BY_ID.blast.startingCharges,
+    ghost_army: SPELL_BY_ID.ghost_army.startingCharges,
+    swarm: SPELL_BY_ID.swarm.startingCharges,
+    landbridge: SPELL_BY_ID.landbridge.startingCharges,
+    lightning: SPELL_BY_ID.lightning.startingCharges,
+    tornado: SPELL_BY_ID.tornado.startingCharges,
+    flatten: SPELL_BY_ID.flatten.startingCharges,
+    erode: SPELL_BY_ID.erode.startingCharges,
+    earthquake: SPELL_BY_ID.earthquake.startingCharges,
+    firestorm: SPELL_BY_ID.firestorm.startingCharges,
+    volcano: SPELL_BY_ID.volcano.startingCharges,
+  };
+  const spellChargeMana: Record<SpellId, number> = {
+    convert: 0,
+    blast: 0,
+    ghost_army: 0,
+    swarm: 0,
+    landbridge: 0,
+    lightning: 0,
+    tornado: 0,
+    flatten: 0,
+    erode: 0,
+    earthquake: 0,
+    firestorm: 0,
+    volcano: 0,
+  };
+
+  const spellCooldowns: Record<SpellId, number> = {
+    convert: 0,
+    blast: 0,
+    ghost_army: 0,
+    swarm: 0,
+    landbridge: 0,
+    lightning: 0,
+    tornado: 0,
+    flatten: 0,
+    erode: 0,
+    earthquake: 0,
+    firestorm: 0,
+    volcano: 0,
+  };
+
+  interface EarthquakeLavaSegment {
+    wx: number;
+    wz: number;
+    revealAt: number;
+    baseLen: number;
+    baseWidth: number;
+    yaw: number;
+    crustMesh: THREE.Mesh;
+    lavaMesh: THREE.Mesh;
+    coreMesh: THREE.Mesh;
+  }
+
+  interface EarthquakeLavaEmber {
+    mesh: THREE.Mesh;
+    wx: number;
+    wz: number;
+    baseY: number;
+    revealAt: number;
+    phase: number;
+    speed: number;
+    riseMax: number;
+  }
+
+  interface ActiveEarthquakeHazard {
+    group: THREE.Group;
+    center: THREE.Vector3;
+    lavaRadius: number;
+    orientation: EarthquakeOrientation;
+    halfLength: number;
+    halfWidth: number;
+    owner: 'player' | 'enemy';
+    casterTeam: AllTeamId;
+    age: number;
+    duration: number;
+    crackStage: number;
+    aftershockStage: number;
+    lavaMeshes: THREE.Mesh[];
+    segments: EarthquakeLavaSegment[];
+    embers: EarthquakeLavaEmber[];
+    onCrackProgress?: (
+      crackStage: number,
+      intensityScale: number,
+      reachScale: number,
+    ) => void;
+  }
+
+  let matchElapsed = 0;
+  const aiTeamNextBuildAt: Record<RivalTeamId, number> = {
+    2: 1.5,
+    3: 2.0,
+    4: 2.5,
+    5: 3.0,
+    6: 3.5,
+    7: 4.0,
+    8: 4.5,
+  };
+  const aiTeamNextTrainAt: Record<RivalTeamId, number> = {
+    2: 45.0,
+    3: 48.0,
+    4: 51.0,
+    5: 54.0,
+    6: 57.0,
+    7: 60.0,
+    8: 63.0,
+  };
+  const wildmen = new Map<string, WildmanEntity>();
+  const enemies = new Map<string, EnemyEntity>();
+  const activeVfx: ActiveSpellVfx[] = [];
+  const activeFireballs: ActiveFireball[] = [];
+  const activeLightningStrikes: ActiveLightningStrike[] = [];
+  const activeEarthquakeHazards: ActiveEarthquakeHazard[] = [];
+  interface ActiveGhostDecoy {
+    group: THREE.Group;
+    pos: THREE.Vector3;
+    dirX: number;
+    dirZ: number;
+    age: number;
+    duration: number;
+    casterTeam: AllTeamId;
+    auraRing: THREE.Mesh;
+    bodyMesh: THREE.Mesh;
+  }
+  interface ActiveTornadoHazard {
+    group: THREE.Group;
+    funnelRings: THREE.Mesh[];
+    debrisGroup: THREE.Group;
+    trailDebris: Array<{ mesh: THREE.Mesh; age: number; maxAge: number }>;
+    pos: THREE.Vector3;
+    velX: number;
+    velZ: number;
+    dirX: number;
+    dirZ: number;
+    age: number;
+    duration: number;
+    damageTick: number;
+    trailTick: number;
+    casterTeam: AllTeamId;
+    hooks: SpellCastHooks;
+  }
+  interface ActiveMeteorDrop {
+    group: THREE.Group;
+    visual: Fireball3DVisual;
+    startPos: THREE.Vector3;
+    targetPos: THREE.Vector3;
+    age: number;
+    flightTime: number;
+    radius: number;
+    isVolcanoBomb: boolean;
+    casterTeam: AllTeamId;
+    hooks: SpellCastHooks;
+  }
+  interface ActiveFirestormBarrage {
+    center: THREE.Vector3;
+    radius: number;
+    age: number;
+    duration: number;
+    nextMeteorAt: number;
+    casterTeam: AllTeamId;
+    hooks: SpellCastHooks;
+  }
+  interface ActiveVolcanoHazard {
+    group: THREE.Group;
+    lavaMesh: THREE.Mesh;
+    lavaFlowRing: THREE.Mesh;
+    smokeMeshes: THREE.Mesh[];
+    center: THREE.Vector3;
+    radius: number;
+    maxLavaFlowRadius: number;
+    lavaFlowStarted: boolean;
+    lavaDamageTick: number;
+    age: number;
+    duration: number;
+    nextBombAt: number;
+    casterTeam: AllTeamId;
+    hooks: SpellCastHooks;
+  }
+  interface ActiveSwarmHazard {
+    group: THREE.Group;
+    bugs: THREE.Mesh[];
+    center: THREE.Vector3;
+    radius: number;
+    age: number;
+    duration: number;
+    tickTimer: number;
+    casterTeam: AllTeamId;
+    hooks: SpellCastHooks;
+  }
+  interface ActiveFirestormBurnZone {
+    group: THREE.Group;
+    center: THREE.Vector3;
+    radius: number;
+    age: number;
+    duration: number;
+    casterTeam: AllTeamId;
+    embers: EarthquakeLavaEmber[];
+  }
+
+  // Soft feathered textures for Earthquake fault fissures so they blend seamlessly
+  // into the translucent orange glow instead of appearing as flat rectangular strips.
+  const createFeatheredFissureTexture = (
+    kind: 'crust' | 'lava',
+  ): THREE.CanvasTexture => {
+    const w = 128;
+    const h = 64;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(1, h / w);
+    const r = w * 0.48;
+    const grad = ctx.createRadialGradient(0, 0, r * 0.05, 0, 0, r);
+    if (kind === 'crust') {
+      grad.addColorStop(0, 'rgba(18, 10, 7, 0.85)');
+      grad.addColorStop(0.55, 'rgba(22, 13, 9, 0.55)');
+      grad.addColorStop(0.85, 'rgba(26, 16, 11, 0.18)');
+      grad.addColorStop(1, 'rgba(26, 16, 11, 0)');
+    } else {
+      grad.addColorStop(0, 'rgba(255, 232, 130, 0.92)');
+      grad.addColorStop(0.32, 'rgba(255, 126, 24, 0.72)');
+      grad.addColorStop(0.7, 'rgba(220, 48, 8, 0.30)');
+      grad.addColorStop(1, 'rgba(180, 22, 4, 0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  const eqFissureCrustTex = createFeatheredFissureTexture('crust');
+  const eqFissureLavaTex = createFeatheredFissureTexture('lava');
+
+  const activeGhostDecoys: ActiveGhostDecoy[] = [];
+  const activeTornadoHazards: ActiveTornadoHazard[] = [];
+  const activeSwarmHazards: ActiveSwarmHazard[] = [];
+  const activeMeteorDrops: ActiveMeteorDrop[] = [];
+  const activeFirestormBarrages: ActiveFirestormBarrage[] = [];
+  const activeFirestormBurnZones: ActiveFirestormBurnZone[] = [];
+  const activeVolcanoHazards: ActiveVolcanoHazard[] = [];
+  const floatingTexts: FloatingTextSprite[] = [];
+  let nextEntitySeq = 1;
+
+  const disposeEarthquakeHazard = (hz: ActiveEarthquakeHazard) => {
+    worldGroup.remove(hz.group);
+    hz.group.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.geometry.dispose();
+        (node.material as THREE.Material).dispose();
+      }
+    });
+  };
+
+  const disposeSimpleHazardGroup = (grp: THREE.Group) => {
+    worldGroup.remove(grp);
+    grp.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        if (!node.geometry.userData?.sharedAsset) {
+          node.geometry.dispose();
+        }
+        const mat = node.material as THREE.Material;
+        if (!mat.userData?.sharedAsset) {
+          mat.dispose();
+        }
+      } else if (node instanceof THREE.Sprite) {
+        const mat = node.material as THREE.SpriteMaterial;
+        if (!mat.userData?.sharedAsset) {
+          mat.dispose();
+        }
+      }
+    });
+  };
+
+  const clearExtendedSpellHazards = () => {
+    for (const g of activeGhostDecoys) disposeSimpleHazardGroup(g.group);
+    activeGhostDecoys.length = 0;
+    for (const t of activeTornadoHazards) {
+      disposeSimpleHazardGroup(t.group);
+      for (const td of t.trailDebris) {
+        worldGroup.remove(td.mesh);
+        td.mesh.geometry.dispose();
+        (td.mesh.material as THREE.Material).dispose();
+      }
+    }
+    activeTornadoHazards.length = 0;
+    for (const sw of activeSwarmHazards) disposeSimpleHazardGroup(sw.group);
+    activeSwarmHazards.length = 0;
+    for (const m of activeMeteorDrops) disposeSimpleHazardGroup(m.group);
+    activeMeteorDrops.length = 0;
+    activeFirestormBarrages.length = 0;
+    for (const bz of activeFirestormBurnZones) disposeSimpleHazardGroup(bz.group);
+    activeFirestormBurnZones.length = 0;
+    for (const v of activeVolcanoHazards) disposeSimpleHazardGroup(v.group);
+    activeVolcanoHazards.length = 0;
+  };
+
+  const spawnFirestormBurnZone = (
+    worldX: number,
+    worldZ: number,
+    radius = 4.0,
+    duration = 15.0,
+    casterTeam: AllTeamId = 1,
+  ) => {
+    const sCenter = terrain.sampleHeight(worldX, worldZ);
+    if (!sCenter || sCenter.word <= terrain.getLevelMap().seaLevelWord + 12) {
+      return;
+    }
+
+    // Refresh/merge into an overlapping burn patch so dense Firestorm barrages stay smooth
+    for (const existing of activeFirestormBurnZones) {
+      if (
+        Math.hypot(existing.center.x - worldX, existing.center.z - worldZ) <=
+        Math.max(2.6, radius * 0.65)
+      ) {
+        existing.age = 0;
+        existing.duration = Math.max(existing.duration, duration);
+        existing.radius = Math.max(existing.radius, radius);
+        return;
+      }
+    }
+
+    // Identity container so planetBridge warps each rising ember directly onto the curved sphere surface
+    const g = new THREE.Group();
+    const embers: EarthquakeLavaEmber[] = [];
+    const emberCount = 5;
+    for (let k = 0; k < emberCount; k++) {
+      const ang = (k / emberCount) * Math.PI * 2 + Math.random() * 0.6;
+      const dist = (0.2 + Math.random() * 0.62) * radius;
+      const wx = worldX + Math.cos(ang) * dist;
+      const wz = worldZ + Math.sin(ang) * dist;
+      const s = terrain.sampleHeight(wx, wz);
+      const baseY = s ? s.y : sCenter.y;
+      const emberMesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.13 + (k % 3) * 0.035, 0),
+        new THREE.MeshBasicMaterial({
+          color: k % 2 === 0 ? 0xffc648 : 0xff6218,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      emberMesh.position.set(wx, baseY + 0.14, wz);
+      emberMesh.renderOrder = 5;
+      g.add(emberMesh);
+      embers.push({
+        mesh: emberMesh,
+        wx,
+        wz,
+        baseY,
+        revealAt: k * 0.14,
+        phase: k * 1.41 + worldX * 0.17,
+        speed: 0.72 + (k % 3) * 0.24,
+        riseMax: 1.35 + (k % 3) * 0.4,
+      });
+    }
+
+    worldGroup.add(g);
+    activeFirestormBurnZones.push({
+      group: g,
+      center: new THREE.Vector3(worldX, sCenter.y, worldZ),
+      radius,
+      age: 0,
+      duration,
+      casterTeam,
+      embers,
+    });
+  };
+
+  const spawnGhostArmySquad = (
+    center: THREE.Vector3,
+    forwardX: number,
+    forwardZ: number,
+    casterTeam: AllTeamId,
+  ) => {
+    const fLen = Math.max(0.001, Math.hypot(forwardX, forwardZ));
+    const fx = forwardX / fLen;
+    const fz = forwardZ / fLen;
+    const rx = -fz;
+    const rz = fx;
+    const offsets = [
+      [0, 0],
+      [-1.5, -1.1],
+      [1.5, -1.1],
+      [-2.8, -2.2],
+      [2.8, -2.2],
+    ];
+    for (const [side, back] of offsets) {
+      const gxPos = center.x + rx * side + fx * back;
+      const gzPos = center.z + rz * side + fz * back;
+      const s = terrain.sampleHeight(gxPos, gzPos);
+      const gyPos = s ? Math.max(s.y, terrain.getLevelMap().waterY) : center.y;
+      const grp = new THREE.Group();
+      grp.position.set(gxPos, gyPos, gzPos);
+
+      const auraGeo = new THREE.RingGeometry(0.45, 0.85, 18);
+      auraGeo.rotateX(-Math.PI / 2);
+      const auraMat = new THREE.MeshBasicMaterial({
+        color: 0x7ef9ff,
+        transparent: true,
+        opacity: 0.65,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const auraRing = new THREE.Mesh(auraGeo, auraMat);
+      auraRing.position.y = 0.06;
+      grp.add(auraRing);
+
+      // Spectral translucent warrior silhouette (cloak body + helm + glowing sword)
+      const bodyGeo = new THREE.ConeGeometry(0.48, 1.85, 7);
+      const bodyMat = new THREE.MeshBasicMaterial({
+        color: 0x5beaff,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      });
+      const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+      bodyMesh.position.y = 1.05;
+      grp.add(bodyMesh);
+
+      const headGeo = new THREE.SphereGeometry(0.28, 10, 8);
+      const headMat = new THREE.MeshBasicMaterial({
+        color: 0xc8fdff,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      });
+      const headMesh = new THREE.Mesh(headGeo, headMat);
+      headMesh.position.y = 2.08;
+      grp.add(headMesh);
+
+      worldGroup.add(grp);
+      activeGhostDecoys.push({
+        group: grp,
+        pos: new THREE.Vector3(gxPos, gyPos, gzPos),
+        dirX: fx,
+        dirZ: fz,
+        age: 0,
+        duration: 22.0,
+        casterTeam,
+        auraRing,
+        bodyMesh,
+      });
+    }
+  };
+
+  const spawnSwarmCloud = (
+    center: THREE.Vector3,
+    radius: number,
+    casterTeam: AllTeamId,
+    hooks: SpellCastHooks,
+  ) => {
+    const grp = new THREE.Group();
+    const s = terrain.sampleHeight(center.x, center.z);
+    const baseY = s ? Math.max(s.y, terrain.getLevelMap().waterY) : center.y;
+    grp.position.set(center.x, baseY, center.z);
+
+    // Translucent buzzing aura ring
+    const ringGeo = new THREE.RingGeometry(radius * 0.45, radius * 0.92, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x8be252,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.y = 0.22;
+    grp.add(ring);
+
+    const bugs: THREE.Mesh[] = [];
+    for (let i = 0; i < 24; i++) {
+      const bugGeo = new THREE.OctahedronGeometry(0.16, 0);
+      const bugMat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xd9ff4d : i % 3 === 1 ? 0x4db830 : 0x242818,
+      });
+      const bug = new THREE.Mesh(bugGeo, bugMat);
+      const ang = (i / 24) * Math.PI * 2;
+      const r = 0.8 + (i % 5) * (radius * 0.16);
+      bug.position.set(Math.cos(ang) * r, 0.9 + (i % 4) * 0.55, Math.sin(ang) * r);
+      grp.add(bug);
+      bugs.push(bug);
+    }
+    worldGroup.add(grp);
+
+    // Immediately flush units out of nearby Huts & Guard Towers on cast
+    hooks.onSwarmEvictBuildings?.(center.x, center.z, radius, casterTeam);
+
+    activeSwarmHazards.push({
+      group: grp,
+      bugs,
+      center: new THREE.Vector3(center.x, baseY, center.z),
+      radius,
+      age: 0,
+      duration: 5.5,
+      tickTimer: 0,
+      casterTeam,
+      hooks,
+    });
+  };
+
+  const spawnTornadoCyclone = (
+    center: THREE.Vector3,
+    forwardX: number,
+    forwardZ: number,
+    casterTeam: AllTeamId,
+    hooks: SpellCastHooks,
+  ) => {
+    const grp = new THREE.Group();
+    const s = terrain.sampleHeight(center.x, center.z);
+    const baseY = s ? Math.max(s.y, terrain.getLevelMap().waterY) : center.y;
+    grp.position.set(center.x, baseY, center.z);
+
+    // Pure wind-and-dust cyclone funnel (no lightning bolts or electric flashes)
+    const funnelRings: THREE.Mesh[] = [];
+    for (let tier = 0; tier < 8; tier++) {
+      const t = tier / 7;
+      const rBottom = 0.55 + t * t * 2.4;
+      const rTop = 0.92 + t * t * 3.1;
+      const ringGeo = new THREE.CylinderGeometry(rTop, rBottom, 1.38, 18, 1, true);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: tier % 2 === 0 ? 0xd2dce4 : 0x899aa6,
+        transparent: true,
+        opacity: 0.42 - t * 0.03,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.y = 0.65 + tier * 1.18;
+      grp.add(ring);
+      funnelRings.push(ring);
+    }
+
+    // Swirling ground dust collar at tornado touch-down base
+    const baseCollarGeo = new THREE.CylinderGeometry(2.15, 2.85, 0.72, 18, 1, true);
+    const baseCollarMat = new THREE.MeshBasicMaterial({
+      color: 0x9c8b74,
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const baseCollar = new THREE.Mesh(baseCollarGeo, baseCollarMat);
+    baseCollar.position.y = 0.36;
+    grp.add(baseCollar);
+    funnelRings.push(baseCollar);
+
+    const debrisGroup = new THREE.Group();
+    for (let d = 0; d < 12; d++) {
+      const ang = (d / 12) * Math.PI * 2;
+      const rad = 1.4 + (d % 3) * 0.85;
+      const chunkGeo = new THREE.DodecahedronGeometry(0.22, 0);
+      const chunkMat = new THREE.MeshBasicMaterial({
+        color: d % 2 === 0 ? 0xb5a692 : 0x6b5842,
+        transparent: true,
+        opacity: 0.78,
+      });
+      const chunk = new THREE.Mesh(chunkGeo, chunkMat);
+      chunk.position.set(Math.cos(ang) * rad, 1.0 + (d % 5) * 1.35, Math.sin(ang) * rad);
+      debrisGroup.add(chunk);
+    }
+    grp.add(debrisGroup);
+    worldGroup.add(grp);
+
+    // Direct-click sweep-up: if cast directly on a building, immediately tear it up into the funnel!
+    const directSweep = hooks.onDamageBuildingsInRadius?.(
+      center.x,
+      center.z,
+      3.8,
+      99,
+      false,
+      undefined,
+      true,
+    );
+    if (directSweep && directSweep.destroyedCount > 0) {
+      // Lift torn wooden planks & roof thatch visibly up inside the spinning funnel
+      for (let p = 0; p < 10; p++) {
+        const ang = (p / 10) * Math.PI * 2;
+        const rad = 1.3 + (p % 4) * 0.68;
+        const plankGeo = new THREE.BoxGeometry(0.75, 0.14, 0.22);
+        const plankMat = new THREE.MeshBasicMaterial({
+          color: p % 3 === 0 ? 0xb89660 : 0x7a5432,
+          transparent: true,
+          opacity: 0.9,
+        });
+        const plank = new THREE.Mesh(plankGeo, plankMat);
+        plank.position.set(
+          Math.cos(ang) * rad,
+          1.4 + (p % 5) * 1.45,
+          Math.sin(ang) * rad,
+        );
+        plank.rotation.set(p * 0.7, ang, p * 0.5);
+        debrisGroup.add(plank);
+      }
+    }
+
+    const fLen = Math.max(0.001, Math.hypot(forwardX, forwardZ));
+    const dirX = forwardX / fLen;
+    const dirZ = forwardZ / fLen;
+    activeTornadoHazards.push({
+      group: grp,
+      funnelRings,
+      debrisGroup,
+      trailDebris: [],
+      pos: new THREE.Vector3(center.x, baseY, center.z),
+      velX: dirX * 5.6,
+      velZ: dirZ * 5.6,
+      dirX,
+      dirZ,
+      age: 0,
+      duration: 7.5,
+      damageTick: 0,
+      trailTick: 0,
+      casterTeam,
+      hooks,
+    });
+  };
+
+  const spawnFallingMeteor = (
+    targetX: number,
+    targetZ: number,
+    originPos: THREE.Vector3 | null,
+    isVolcanoBomb: boolean,
+    casterTeam: AllTeamId,
+    hooks: SpellCastHooks,
+  ) => {
+    const s = terrain.sampleHeight(targetX, targetZ);
+    const ty = s ? Math.max(s.y, terrain.getLevelMap().waterY) : 0;
+    const startPos = originPos
+      ? originPos.clone()
+      : new THREE.Vector3(
+          targetX + (Math.random() - 0.5) * 11.5,
+          ty + 25 + Math.random() * 6,
+          targetZ + (Math.random() - 0.5) * 11.5,
+        );
+    const targetPos = new THREE.Vector3(targetX, ty, targetZ);
+
+    const visual = createFireball3DModel(isVolcanoBomb ? 0.92 : 1.18);
+    const grp = visual.group;
+    grp.position.copy(startPos);
+
+    // Orient leading blazing core (+Z) along initial trajectory
+    const initVx = targetPos.x - startPos.x;
+    const initVz = targetPos.z - startPos.z;
+    const initVy =
+      targetPos.y - startPos.y + (isVolcanoBomb ? 11.5 * Math.PI : 0);
+    grp.lookAt(startPos.x + initVx, startPos.y + initVy, startPos.z + initVz);
+
+    worldGroup.add(grp);
+    activeMeteorDrops.push({
+      group: grp,
+      visual,
+      startPos,
+      targetPos,
+      age: 0,
+      flightTime: isVolcanoBomb ? 0.85 : 0.56,
+      radius: isVolcanoBomb ? 3.8 : 4.3,
+      isVolcanoBomb,
+      casterTeam,
+      hooks,
+    });
+  };
+
+  const spawnVolcanoEruption = (
+    center: THREE.Vector3,
+    casterTeam: AllTeamId,
+    hooks: SpellCastHooks,
+  ) => {
+    // Phase 1: Volcano rises into a steep hill shooting fireballs; Phase 2: molten lava flows out ~4 planes (~17.5 units) all around
+    const volcanoHillRadius = 11.5;
+    const lavaSpreadRadius = 17.5;
+    hooks.onVolcanoImpact?.(center.x, center.z, volcanoHillRadius);
+    hooks.onDamageBuildingsInRadius?.(center.x, center.z, volcanoHillRadius, 4, true);
+
+    const s = terrain.sampleHeight(center.x, center.z);
+    const peakY = s ? s.y : center.y + 4.5;
+
+    // Immediate volcanic shockwave kills/launches hostile units caught on the erupting hill
+    for (const enemy of Array.from(enemies.values())) {
+      if (!enemy.alive || areTeamsAllied(casterTeam, enemy.team)) continue;
+      const dx = enemy.root.position.x - center.x;
+      const dz = enemy.root.position.z - center.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 9.5) {
+        if (dist <= 5.0) {
+          damageEnemy(enemy.id, 999, casterTeam);
+        } else {
+          launchAirborne(
+            enemy.airborne,
+            enemy.root.position.y,
+            dx,
+            dz,
+            13.5,
+            12.5,
+            8.5,
+            true,
+          );
+          damageEnemy(enemy.id, 4.0, casterTeam);
+        }
+      }
+    }
+    for (const w of Array.from(wildmen.values())) {
+      const dx = w.root.position.x - center.x;
+      const dz = w.root.position.z - center.z;
+      if (Math.hypot(dx, dz) <= 9.5) {
+        damageWildman(w.id, 999);
+      }
+    }
+
+    const grp = new THREE.Group();
+    grp.position.set(center.x, peakY, center.z);
+
+    // Glowing molten caldera pool at the hill summit
+    const lavaGeo = new THREE.CircleGeometry(2.8, 20);
+    lavaGeo.rotateX(-Math.PI / 2);
+    const lavaMat = new THREE.MeshBasicMaterial({
+      color: 0xff5a12,
+      transparent: true,
+      opacity: 0.94,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const lavaMesh = new THREE.Mesh(lavaGeo, lavaMat);
+    lavaMesh.position.y = 0.25;
+    grp.add(lavaMesh);
+
+    // Expanding glowing molten lava flow wave that pours down the hill out to ~4 planes
+    const flowGeo = new THREE.RingGeometry(0.45, 1.0, 32);
+    flowGeo.rotateX(-Math.PI / 2);
+    const flowMat = new THREE.MeshBasicMaterial({
+      color: 0xff5210,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const lavaFlowRing = new THREE.Mesh(flowGeo, flowMat);
+    lavaFlowRing.position.y = -peakY + (s ? Math.max(terrain.getLevelMap().waterY, s.y - 2.6) : 0.4) + 0.25;
+    grp.add(lavaFlowRing);
+
+    const smokeMeshes: THREE.Mesh[] = [];
+    for (let i = 0; i < 5; i++) {
+      const smGeo = new THREE.DodecahedronGeometry(1.0 + i * 0.34, 0);
+      const smMat = new THREE.MeshBasicMaterial({
+        color: i < 2 ? 0xff7a29 : 0x3a2a24,
+        transparent: true,
+        opacity: i < 2 ? 0.74 : 0.5,
+        depthWrite: false,
+      });
+      const sm = new THREE.Mesh(smGeo, smMat);
+      sm.position.set(0, 0.8 + i * 1.4, 0);
+      grp.add(sm);
+      smokeMeshes.push(sm);
+    }
+
+    worldGroup.add(grp);
+    activeVolcanoHazards.push({
+      group: grp,
+      lavaMesh,
+      lavaFlowRing,
+      smokeMeshes,
+      center: new THREE.Vector3(center.x, peakY, center.z),
+      radius: volcanoHillRadius,
+      maxLavaFlowRadius: lavaSpreadRadius,
+      lavaFlowStarted: false,
+      lavaDamageTick: 0,
+      age: 0,
+      duration: 9.5,
+      nextBombAt: 0.18,
+      casterTeam,
+      hooks,
+    });
+  };
+
+  const isPointInEarthquakeRow = (
+    px: number,
+    pz: number,
+    cx: number,
+    cz: number,
+    orientation: EarthquakeOrientation,
+    halfLength: number,
+    halfWidth: number,
+  ): boolean => {
+    const dx = Math.abs(px - cx);
+    const dz = Math.abs(pz - cz);
+    const along = orientation === 'horizontal' ? dx : dz;
+    const across = orientation === 'horizontal' ? dz : dx;
+    return along <= halfLength && across <= halfWidth;
+  };
+
+  const spawnEarthquakeLavaHazard = (
+    center: THREE.Vector3,
+    owner: 'player' | 'enemy',
+    casterTeam: AllTeamId,
+    orientation: EarthquakeOrientation = 'horizontal',
+    onCrackProgress?: (
+      crackStage: number,
+      intensityScale: number,
+      reachScale: number,
+    ) => void,
+  ) => {
+    // Keep container at identity transform (0,0,0) so planetBridge warps EVERY
+    // individual fissure & lava tile directly onto the live curved terrain surface!
+    const g = new THREE.Group();
+    const sCenter = terrain.sampleHeight(center.x, center.z);
+    const baseCenterY = sCenter ? sCenter.y : center.y;
+    const lavaMeshes: THREE.Mesh[] = [];
+    const segments: EarthquakeLavaSegment[] = [];
+    const embers: EarthquakeLavaEmber[] = [];
+
+    const segCount = 18;
+    const halfAlong = Math.max(EARTHQUAKE_RADIUS * 1.32, EARTHQUAKE_LINE_HALF_LENGTH * 1.08);
+    const seedPhase = center.x * 0.13 + center.z * 0.17;
+    const axisYaw = orientation === 'horizontal' ? 0 : Math.PI / 2;
+
+    const evalMeander = (along: number): number =>
+      Math.sin(along * 0.24 + seedPhase) * 1.05 +
+      Math.cos(along * 0.57 - seedPhase * 0.7) * 0.5;
+
+    for (let k = 0; k < segCount; k++) {
+      const u = (k + 0.5) / segCount; // 0..1 along fault
+      const signedNorm = u * 2 - 1; // -1..+1
+      const distNorm = Math.abs(signedNorm); // 0 at center, 1 at ends
+      const along = signedNorm * halfAlong;
+      const meander = evalMeander(along);
+      const nextMeander = evalMeander(along + 0.55);
+      const localSlope = Math.atan2(nextMeander - meander, 0.55);
+
+      const wx =
+        orientation === 'horizontal' ? center.x + along : center.x + meander;
+      const wz =
+        orientation === 'horizontal' ? center.z + meander : center.z + along;
+      const sample = terrain.sampleHeight(wx, wz);
+      const groundY = sample ? sample.y : baseCenterY;
+
+      const taper = Math.max(0.28, 1 - distNorm * distNorm * 0.76);
+      const segLen = ((halfAlong * 2) / segCount) * 1.55;
+      const segWidth = (1.65 + (1 - distNorm) * 1.35) * taper;
+      const yaw =
+        orientation === 'horizontal'
+          ? axisYaw - localSlope
+          : axisYaw + localSlope;
+
+      // Soft feathered charred fissure bed hugging the curved ground
+      const crustGeo = new THREE.PlaneGeometry(segLen * 1.2, segWidth * 1.45);
+      crustGeo.rotateX(-Math.PI / 2);
+      const crustMat = new THREE.MeshBasicMaterial({
+        map: eqFissureCrustTex,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const crustMesh = new THREE.Mesh(crustGeo, crustMat);
+      crustMesh.position.set(wx, groundY + 0.035, wz);
+      crustMesh.rotation.y = yaw;
+      crustMesh.scale.set(0.01, 1, 0.01);
+      crustMesh.renderOrder = 2;
+      crustMesh.userData.groundHug = true;
+      g.add(crustMesh);
+
+      // Soft feathered glowing orange magma seam
+      const lavaGeo = new THREE.PlaneGeometry(segLen * 1.08, segWidth * 0.95);
+      lavaGeo.rotateX(-Math.PI / 2);
+      const lavaMat = new THREE.MeshBasicMaterial({
+        map: eqFissureLavaTex,
+        color: k % 3 === 0 ? 0xff7b22 : 0xff5a14,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const lavaMesh = new THREE.Mesh(lavaGeo, lavaMat);
+      lavaMesh.position.set(wx, groundY + 0.055, wz);
+      lavaMesh.rotation.y = yaw;
+      lavaMesh.scale.set(0.01, 1, 0.01);
+      lavaMesh.renderOrder = 3;
+      lavaMesh.userData.groundHug = true;
+      g.add(lavaMesh);
+      lavaMeshes.push(lavaMesh);
+
+      // Narrow warm golden inner crack line
+      const coreGeo = new THREE.PlaneGeometry(segLen * 0.95, segWidth * 0.44);
+      coreGeo.rotateX(-Math.PI / 2);
+      const coreMat = new THREE.MeshBasicMaterial({
+        map: eqFissureLavaTex,
+        color: k % 2 === 0 ? 0xffe074 : 0xffbe38,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      });
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      coreMesh.position.set(wx, groundY + 0.075, wz);
+      coreMesh.rotation.y = yaw + (k % 2 === 0 ? 0.07 : -0.07);
+      coreMesh.scale.set(0.01, 1, 0.01);
+      coreMesh.renderOrder = 4;
+      coreMesh.userData.groundHug = true;
+      g.add(coreMesh);
+      lavaMeshes.push(coreMesh);
+
+      // Stagger reveal from center (0.0s) outward to tips (~1.45s) so ground cracks open progressively!
+      const revealAt = distNorm * 1.42;
+      segments.push({
+        wx,
+        wz,
+        revealAt,
+        baseLen: 1,
+        baseWidth: 1,
+        yaw,
+        crustMesh,
+        lavaMesh,
+        coreMesh,
+      });
+
+      // Add a rising molten ember spark on alternate segments
+      if (k % 2 === 1 && embers.length < 10) {
+        const emberMesh = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.16 + (k % 3) * 0.04, 0),
+          new THREE.MeshBasicMaterial({
+            color: k % 4 === 1 ? 0xffd654 : 0xff6b1a,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        emberMesh.position.set(wx, groundY + 0.15, wz);
+        emberMesh.renderOrder = 5;
+        g.add(emberMesh);
+        embers.push({
+          mesh: emberMesh,
+          wx,
+          wz,
+          baseY: groundY,
+          revealAt: revealAt + 0.12,
+          phase: k * 1.37,
+          speed: 0.75 + (k % 3) * 0.25,
+          riseMax: 1.6 + (k % 4) * 0.45,
+        });
+      }
+    }
+
+    worldGroup.add(g);
+    activeEarthquakeHazards.push({
+      group: g,
+      center: new THREE.Vector3(center.x, baseCenterY, center.z),
+      lavaRadius: Math.max(9.2, EARTHQUAKE_RADIUS * 1.18),
+      orientation,
+      halfLength: EARTHQUAKE_LINE_HALF_LENGTH * 1.35,
+      halfWidth: Math.max(6.2, EARTHQUAKE_LINE_HALF_WIDTH * 2.1),
+      owner,
+      casterTeam,
+      age: 0,
+      duration: Math.max(12.0, EARTHQUAKE_DURATION * 2.2),
+      crackStage: 0,
+      aftershockStage: 0,
+      lavaMeshes,
+      segments,
+      embers,
+      onCrackProgress,
+    });
+  };
+
+  const setGeneralFacingToward = (dx: number, dz: number) => {
+    const len = Math.hypot(dx, dz);
+    if (len > 0.02) {
+      faceDirX = dx / len;
+      faceDirZ = dz / len;
+    }
+  };
+
+  const computeCameraRelativeFacing = (
+    camera: THREE.Camera,
+  ): { dir: GeneralFacingDir; flipX: boolean } => {
+    _camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    _camRight.y = 0;
+    if (_camRight.lengthSq() > 1e-6) _camRight.normalize();
+    else _camRight.set(1, 0, 0);
+
+    camera.getWorldDirection(_camForward);
+    _camForward.y = 0;
+    if (_camForward.lengthSq() > 1e-6) _camForward.normalize();
+    else _camForward.set(0, 0, -1);
+
+    // Vector pointing toward the camera on the XZ plane = -_camForward
+    const rightDot = faceDirX * _camRight.x + faceDirZ * _camRight.z;
+    const frontDot = faceDirX * -_camForward.x + faceDirZ * -_camForward.z;
+    const angle = Math.atan2(Math.abs(rightDot), frontDot); // 0 = front, PI = back
+    const dir = Math.min(
+      4,
+      Math.max(0, Math.floor((angle + Math.PI / 8) / (Math.PI / 4))),
+    ) as GeneralFacingDir;
+    const flipX = dir > 0 && dir < 4 && rightDot < 0;
+    return { dir, flipX };
+  };
+
+  const setEnemyFacingToward = (e: EnemyEntity, dx: number, dz: number) => {
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-4) {
+      e.faceDirX = dx / len;
+      e.faceDirZ = dz / len;
+      e.facingRight = dx >= 0;
+    }
+  };
+
+  const computeEnemyCameraFacing = (
+    e: EnemyEntity,
+    camera: THREE.Camera,
+  ): { dir: GeneralFacingDir; flipX: boolean } => {
+    _camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    _camRight.y = 0;
+    if (_camRight.lengthSq() > 1e-6) _camRight.normalize();
+    else _camRight.set(1, 0, 0);
+
+    camera.getWorldDirection(_camForward);
+    _camForward.y = 0;
+    if (_camForward.lengthSq() > 1e-6) _camForward.normalize();
+    else _camForward.set(0, 0, -1);
+
+    const rightDot = e.faceDirX * _camRight.x + e.faceDirZ * _camRight.z;
+    const frontDot = e.faceDirX * -_camForward.x + e.faceDirZ * -_camForward.z;
+    const angle = Math.atan2(Math.abs(rightDot), frontDot);
+    const dir = Math.min(
+      4,
+      Math.max(0, Math.floor((angle + Math.PI / 8) / (Math.PI / 4))),
+    ) as GeneralFacingDir;
+    const flipX = dir > 0 && dir < 4 && rightDot < 0;
+    return { dir, flipX };
+  };
+
+  const setWildmanFacingToward = (w: WildmanEntity, dx: number, dz: number) => {
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-4) {
+      w.faceDirX = dx / len;
+      w.faceDirZ = dz / len;
+    }
+  };
+
+  const computeWildmanCameraFacing = (
+    w: WildmanEntity,
+    camera: THREE.Camera,
+  ): { dir: WildmanFacingDir; flipX: boolean } => {
+    _camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    _camRight.y = 0;
+    if (_camRight.lengthSq() > 1e-6) _camRight.normalize();
+    else _camRight.set(1, 0, 0);
+
+    camera.getWorldDirection(_camForward);
+    _camForward.y = 0;
+    if (_camForward.lengthSq() > 1e-6) _camForward.normalize();
+    else _camForward.set(0, 0, -1);
+
+    const rightDot = w.faceDirX * _camRight.x + w.faceDirZ * _camRight.z;
+    const frontDot = w.faceDirX * -_camForward.x + w.faceDirZ * -_camForward.z;
+    const angle = Math.atan2(Math.abs(rightDot), frontDot);
+    const dir = Math.min(
+      4,
+      Math.max(0, Math.floor((angle + Math.PI / 8) / (Math.PI / 4))),
+    ) as WildmanFacingDir;
+    const flipX = dir > 0 && dir < 4 && rightDot < 0;
+    return { dir, flipX };
+  };
+
+  const getChargingSpellIds = (): SpellId[] => {
+    const ids: SpellId[] = [];
+    for (const def of SPELL_DEFINITIONS) {
+      if (spellChargingEnabled[def.id] && spellCharges[def.id] < def.maxCharges) {
+        ids.push(def.id);
+      }
+    }
+    return ids;
+  };
+
+  const toggleSpellCharging = (spellId: SpellId): boolean => {
+    spellChargingEnabled[spellId] = !spellChargingEnabled[spellId];
+    return spellChargingEnabled[spellId];
+  };
+
+  const resetSpellCharges = () => {
+    for (const def of SPELL_DEFINITIONS) {
+      spellChargingEnabled[def.id] = def.id === 'convert' || def.id === 'blast';
+      spellCharges[def.id] = def.startingCharges;
+      spellChargeMana[def.id] = 0;
+      spellCooldowns[def.id] = 0;
+    }
+  };
+
+  /**
+   * Computes population- and spell-cost-aware channeling efficiency for a spell:
+   * - Charging too many spells at once splits mana and adds channeling strain (>2 spells).
+   * - High-cost spells (Earthquake, Lightning, Landbridge) charge slower at low population
+   *   proportional to their mana cost relative to total tribe mana generation, then speed up
+   *   as followers grow.
+   */
+  const computeSpellChargeEfficiency = (
+    spellId: SpellId,
+    concurrentCount: number,
+    tribeManaPerMin: number,
+  ): number => {
+    const def = SPELL_BY_ID[spellId];
+    // Concurrency overhead when charging 3+ spells simultaneously
+    const concurrencyEfficiency =
+      concurrentCount <= 2
+        ? 1.0
+        : Math.max(0.56, 1.0 - (concurrentCount - 2) * 0.15);
+    // Ideal tribe mana/min to channel this spell at full 100% rate scales directly with manaCost
+    const idealManaPerMin = def.manaCost * 0.45;
+    const popCostEfficiency = THREE.MathUtils.clamp(
+      tribeManaPerMin / Math.max(1, idealManaPerMin),
+      0.32,
+      1.0,
+    );
+    return concurrencyEfficiency * popCostEfficiency;
+  };
+
+  /**
+   * Step 2 of Mana Allocation (Even Sub-Division):
+   * Divides the spell half equally across every spell currently toggled ON to charge.
+   * Overflow from a spell reaching max charges redistributes evenly to the remaining active spells.
+   */
+  const allocateSpellMana = (
+    amount: number,
+    _tribeManaPerMin = lastManaPerMinute,
+  ): number => {
+    if (amount <= 0) return 0;
+    let remaining = amount;
+    let consumed = 0;
+    let guard = 0;
+    while (remaining > 1e-5 && guard < 8) {
+      guard++;
+      const activeIds = getChargingSpellIds();
+      if (activeIds.length === 0) break;
+
+      const equalShare = remaining / activeIds.length;
+      let leftover = 0;
+
+      for (const id of activeIds) {
+        const def = SPELL_BY_ID[id];
+        let toAdd = equalShare;
+        while (toAdd > 1e-5 && spellCharges[id] < def.maxCharges) {
+          const needed = def.manaCost - spellChargeMana[id];
+          if (toAdd >= needed) {
+            toAdd -= needed;
+            consumed += needed;
+            spellCharges[id] = Math.min(def.maxCharges, spellCharges[id] + 1);
+            spellChargeMana[id] = 0;
+          } else {
+            spellChargeMana[id] += toAdd;
+            consumed += toAdd;
+            toAdd = 0;
+          }
+        }
+        // Redistribute unspent overflow from a spell that hit max charges
+        if (spellCharges[id] >= def.maxCharges && toAdd > 1e-5) {
+          leftover += toAdd;
+        }
+      }
+
+      remaining = leftover;
+    }
+    return consumed;
+  };
+
+  /**
+   * Authentic Populous death rule: when a General dies while holding partially
+   * charged spell progress, ALL unspent partial progress is lost (completed full
+   * charges remain intact), and 25% of that partial spell mana is claimed by the killer.
+   */
+  const loseQuarterStoredSpellMana = (): number => {
+    let totalPartialLost = 0;
+    for (const def of SPELL_DEFINITIONS) {
+      if (spellChargeMana[def.id] > 0) {
+        totalPartialLost += spellChargeMana[def.id];
+        spellChargeMana[def.id] = 0;
+      }
+    }
+    return Math.round(totalPartialLost * GENERAL_DEATH_MANA_LOSS_RATIO);
+  };
+
+  const spawnIncantationLabel = (
+    text: string,
+    pos: THREE.Vector3,
+    colorCss: string,
+    yOffset = 3.0,
+  ) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = 'bold 34px "Cinzel", Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.92)';
+    ctx.strokeText(text, 128, 34);
+    ctx.fillStyle = colorCss;
+    ctx.fillText(text, 128, 34);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(3.4, 0.85, 1);
+    sprite.position.set(pos.x, pos.y + yOffset, pos.z);
+    sprite.renderOrder = 20;
+    worldGroup.add(sprite);
+
+    floatingTexts.push({
+      sprite,
+      tex,
+      age: 0,
+      duration: 1.05,
+      startY: pos.y + yOffset,
+    });
+  };
+
+  const syncGeneralSample = () => {
+    const sample = terrain.sampleHeight(
+      generalRoot.position.x,
+      generalRoot.position.z,
+    );
+    if (sample) {
+      generalRoot.position.y = sample.y;
+      gx = sample.gx;
+      gz = sample.gz;
+      word = sample.word;
+      zoneLabel = sample.zoneLabel;
+      _quatTarget.setFromUnitVectors(_up, sample.normal);
+      generalGroundAnchor.quaternion.copy(_quatTarget);
+    }
+  };
+
+  const resetGeneralAirborneVisuals = () => {
+    generalAirborne.active = false;
+    generalAirborne.pendingFallDamage = 0;
+    generalAirborne.fallDamageCancelled = false;
+    generalAirborne.fromHostileBlast = false;
+    generalSprite.position.y = 0.03;
+    generalSpriteMat.rotation = 0;
+    generalHitMesh.position.y = 1.25;
+    generalHpBg.position.y = 2.95;
+    generalShadow.scale.setScalar(1);
+  };
+
+  const placeGeneralAtSpawn = (
+    sx: number,
+    sz: number,
+    playReincarnateShimmer = false,
+    customStartPos?: { x: number; z: number } | null,
+  ) => {
+    const s = terrain.sampleHeight(sx, sz);
+    spawnPoint.set(sx, s ? s.y : 0, sz);
+    reincarnateBeamGroup.position.copy(spawnPoint);
+
+    const startX = customStartPos ? customStartPos.x : sx;
+    const startZ = customStartPos ? customStartPos.z : sz + 0.25;
+    const startSample = terrain.sampleHeight(startX, startZ);
+    generalRoot.position.set(
+      startX,
+      startSample ? startSample.y : spawnPoint.y,
+      startZ,
+    );
+    pendingEnterTower = null;
+    if (garrisonedTowerId) {
+      const prevTower = garrisonedTowerId;
+      garrisonedTowerId = null;
+      garrisonedBuildingKind = null;
+      lastExitGuardTowerCallback?.(prevTower);
+    }
+    generalSprite.visible = true;
+    generalShadow.visible = true;
+    generalRoot.visible = true;
+    status = 'alive';
+    hp = GENERAL_MAX_HP;
+    waypoints = [];
+    faceDirX = 0;
+    faceDirZ = 1;
+    castAnimTimer = 0;
+    attackAnimTimer = 0;
+    generalCombatHpTimer = 0;
+    reincarnateAnimTimer = playReincarnateShimmer ? 0.65 : 0;
+    reincarnateTimer = 0;
+    reincarnateBeamGroup.visible = false;
+    resetGeneralAirborneVisuals();
+    syncGeneralSample();
+    generalAtlas.applyFrame(
+      playReincarnateShimmer ? 'reincarnate' : 'idle',
+      0,
+      0,
+      false,
+    );
+  };
+
+  // =========================================================================
+  // 4. WILDMEN (FOR CONVERT / BLAST) & RIVAL TRIBE WARBAND + ENEMY GENERAL
+  // =========================================================================
+  const disposeWildmanEntity = (w: WildmanEntity) => {
+    worldGroup.remove(w.root);
+    w.spriteGeo.dispose();
+    w.hitMesh.geometry.dispose();
+    (w.hitMesh.material as THREE.Material).dispose();
+  };
+
+  const disposeEnemyEntity = (e: EnemyEntity) => {
+    worldGroup.remove(e.root);
+    if (e.spriteGeo) {
+      e.spriteGeo.dispose();
+    }
+    e.selectGlowMat.dispose();
+    e.selectRingMat.dispose();
+    e.selectPulseMat.dispose();
+    e.hoverRingMat.dispose();
+    e.hitMesh.geometry.dispose();
+    (e.hitMesh.material as THREE.Material).dispose();
+    e.hpBg.geometry.dispose();
+    (e.hpBg.material as THREE.Material).dispose();
+    e.hpBarFill.geometry.dispose();
+    (e.hpBarFill.material as THREE.Material).dispose();
+  };
+
+  const clearNpcEntities = () => {
+    for (const w of wildmen.values()) {
+      disposeWildmanEntity(w);
+    }
+    wildmen.clear();
+
+    // Track which AI building plans have already received construction progress this frame
+    // so multiple hammering AI Knights never stack to finish huts 5x faster than intended!
+    const advancedAiBuildingIdsThisFrame = new Set<string>();
+
+    for (const e of enemies.values()) {
+      disposeEnemyEntity(e);
+    }
+    enemies.clear();
+    selectedEnemyId = null;
+    hoveredEnemyId = null;
+  };
+
+  const spawnWildman = (x: number, z: number) => {
+    const s = terrain.sampleHeight(x, z);
+    if (!s || !s.walkable) return;
+    const id = `wild_${nextEntitySeq++}`;
+    const root = new THREE.Group();
+    root.position.set(x, s.y, z);
+
+    const spriteGeo = wildmanAtlas.createSpriteGeometry();
+    const spriteCache: WildmanSpriteFrameCache = {
+      lastSlot: -1,
+      lastFlip: false,
+    };
+    const sprite = new THREE.Sprite(wildmanSpriteMat);
+    sprite.geometry = spriteGeo;
+    sprite.center.set(0.5, wildmanAtlas.spriteCenterY);
+    sprite.scale.set(wildmanAtlas.spriteScale, wildmanAtlas.spriteScale, 1);
+    sprite.position.y = 0.02;
+    sprite.renderOrder = 3;
+    sprite.userData = { kind: 'wildman', id };
+    wildmanAtlas.applyFrameToGeometry(
+      spriteGeo,
+      spriteCache,
+      'stand',
+      0,
+      0,
+      false,
+    );
+    root.add(sprite);
+
+    const hitMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.75, 0.75, 2.0, 8),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitMesh.position.y = 1.0;
+    hitMesh.userData = { kind: 'wildman', id };
+    root.add(hitMesh);
+
+    const sh = new THREE.Mesh(shadowGeo, shadowMat);
+    sh.scale.setScalar(0.8);
+    sh.position.y = 0.04;
+    root.add(sh);
+
+    const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+    shieldMesh.position.y = 1.02;
+    shieldMesh.visible = false;
+    shieldMesh.renderOrder = 5;
+    root.add(shieldMesh);
+
+    const initAngle = Math.random() * Math.PI * 2;
+    worldGroup.add(root);
+    wildmen.set(id, {
+      id,
+      root,
+      shadowMesh: sh,
+      sprite,
+      spriteGeo,
+      spriteCache,
+      hitMesh,
+      home: new THREE.Vector3(x, s.y, z),
+      target: new THREE.Vector3(x, s.y, z),
+      hp: WILDMAN_MAX_HP,
+      maxHp: WILDMAN_MAX_HP,
+      waitTimer: 1 + Math.random() * 2,
+      eatNudgeTimer: 0.4 + Math.random() * 0.6,
+      attackCooldown: 0,
+      magicalShieldTimer: 0,
+      shieldMesh,
+      airborne: createIdleAirborne(),
+      faceDirX: Math.cos(initAngle),
+      faceDirZ: Math.sin(initAngle),
+      animSeed: Math.random() * 10,
+    });
+  };
+
+  const RIVAL_TEAM_NAMES: Record<
+    RivalTeamId,
+    { idGen: string; idKnight: string; genLabel: string; knightLabel: string; prefix: string; hpColor: number; accent: string }
+  > = {
+    2: { idGen: 'team2_red_wizard', idKnight: 'red_knight', genLabel: 'Red Wizard', knightLabel: 'Red Knight', prefix: 'Red', hpColor: 0xff4d7a, accent: '#ff6b8b' },
+    3: { idGen: 'team3_sunlight_wizard', idKnight: 'sunlight_knight', genLabel: 'Sunlight Wizard', knightLabel: 'Sunlight Knight', prefix: 'Sunlight', hpColor: 0xffc83d, accent: '#ffd23f' },
+    4: { idGen: 'team4_green_wizard', idKnight: 'green_knight', genLabel: 'Green Wizard', knightLabel: 'Green Knight', prefix: 'Green', hpColor: 0x2ecc71, accent: '#4ef289' },
+    5: { idGen: 'team5_solar_warlord', idKnight: 'solar_knight', genLabel: 'Solar Warlord', knightLabel: 'Solar Knight', prefix: 'Solar', hpColor: 0xff9d2e, accent: '#ffb347' },
+    6: { idGen: 'team6_jade_oracle', idKnight: 'jade_knight', genLabel: 'Jade Oracle', knightLabel: 'Jade Knight', prefix: 'Jade', hpColor: 0x22e0b4, accent: '#45f2c8' },
+    7: { idGen: 'team7_iron_dreadlord', idKnight: 'dread_knight', genLabel: 'Iron Dreadlord', knightLabel: 'Dread Knight', prefix: 'Dread', hpColor: 0xe84a90, accent: '#ff7eb6' },
+    8: { idGen: 'team8_glacier_sovereign', idKnight: 'glacier_knight', genLabel: 'Jotunn God of Ice & Snow', knightLabel: 'Jotunn Knight', prefix: 'Jotunn', hpColor: 0x54d8ff, accent: '#80e5ff' },
+  };
+
+  const spawnEnemy = (
+    x: number,
+    z: number,
+    isGeneral = false,
+    playReincarnateShimmer = false,
+    _initialMagicalShield = 0,
+    team: RivalTeamId = 2,
+  ) => {
+    // Each rival tribe fields max RIVAL_MAX_KNIGHTS_PER_TEAM Knights alive outdoors at a time
+    if (!isGeneral) {
+      if (countLiveTeamFollowers(team) >= RIVAL_MAX_KNIGHTS_PER_TEAM) return;
+    }
+    const s = terrain.sampleHeight(x, z);
+    if (!s || !s.walkable) return;
+    const teamMeta = RIVAL_TEAM_NAMES[team];
+    const id = `${isGeneral ? teamMeta.idGen : teamMeta.idKnight}_${nextEntitySeq++}`;
+    const label = isGeneral ? teamMeta.genLabel : teamMeta.knightLabel;
+    const root = new THREE.Group();
+    root.position.set(x, s.y, z);
+
+    let sprite: THREE.Sprite;
+    let spriteGeo: THREE.BufferGeometry;
+    let spriteCache: GeneralSpriteFrameCache | EnemyKnightSpriteFrameCache;
+
+    if (isGeneral) {
+      const genAtlas = getRivalGeneralAtlas(team);
+      const genSpriteMat = getRivalGeneralSpriteMat(team);
+      spriteGeo = genAtlas.createSpriteGeometry();
+      spriteCache = { lastSlot: -1, lastFlip: false };
+      sprite = new THREE.Sprite(genSpriteMat);
+      sprite.geometry = spriteGeo;
+      sprite.center.set(0.5, genAtlas.spriteCenterY);
+      sprite.scale.set(genAtlas.spriteScale, genAtlas.spriteScale, 1);
+      sprite.position.y = 0.03;
+      sprite.renderOrder = 3;
+      sprite.userData = { kind: 'enemy', id };
+      genAtlas.applyFrameToGeometry(
+        spriteGeo,
+        spriteCache,
+        playReincarnateShimmer ? 'reincarnate' : 'idle',
+        0,
+        0,
+        false,
+      );
+      root.add(sprite);
+    } else {
+      const kAtlas = getEnemyKnightAtlas(team);
+      const kMat = getEnemyKnightSpriteMat(team);
+      spriteGeo = kAtlas.createSpriteGeometry();
+      spriteCache = { lastSlot: -1, lastFlip: false };
+      sprite = new THREE.Sprite(kMat);
+      sprite.geometry = spriteGeo;
+      sprite.center.set(0.5, kAtlas.spriteCenterY);
+      sprite.scale.set(kAtlas.spriteScale, kAtlas.spriteScale, 1);
+      sprite.position.y = 0.02;
+      sprite.renderOrder = 3;
+      sprite.userData = { kind: 'enemy', id };
+      kAtlas.applyFrameToGeometry(
+        spriteGeo,
+        spriteCache,
+        'stand',
+        0,
+        0,
+        false,
+      );
+      root.add(sprite);
+    }
+
+    // Team-colored selection glow aura behind sprite (Team 2 = Red, Team 3 = Yellow, Team 4 = Green)
+    const selectGlowMat = new THREE.SpriteMaterial({
+      map: teamGlowTextures[team],
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    const selectGlowSprite = new THREE.Sprite(selectGlowMat);
+    selectGlowSprite.scale.set(
+      isGeneral ? 2.95 : 2.55,
+      isGeneral ? 3.25 : 2.75,
+      1,
+    );
+    selectGlowSprite.position.set(0, isGeneral ? 1.28 : 1.08, 0);
+    selectGlowSprite.renderOrder = 2;
+    selectGlowSprite.visible = false;
+    root.add(selectGlowSprite);
+
+    const hitMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 0.9, isGeneral ? 2.6 : 2.3, 8),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitMesh.position.y = isGeneral ? 1.3 : 1.15;
+    hitMesh.userData = { kind: 'enemy', id };
+    root.add(hitMesh);
+
+    const sh = new THREE.Mesh(shadowGeo, shadowMat);
+    sh.scale.setScalar(isGeneral ? 1.0 : 0.88);
+    sh.position.y = 0.04;
+    root.add(sh);
+
+    // Team-colored ground selection & hover rings
+    const ringColors = TEAM_SELECTION_RING_COLORS[team];
+    const selectRingMat = new THREE.MeshBasicMaterial({
+      color: ringColors.ring,
+      transparent: true,
+      opacity: 0.94,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const selectRing = new THREE.Mesh(selectRingGeo, selectRingMat);
+    selectRing.position.y = 0.065;
+    selectRing.visible = false;
+    root.add(selectRing);
+
+    const selectPulseMat = new THREE.MeshBasicMaterial({
+      color: ringColors.pulse,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const selectPulseRing = new THREE.Mesh(selectPulseGeo, selectPulseMat);
+    selectPulseRing.position.y = 0.062;
+    selectPulseRing.visible = false;
+    root.add(selectPulseRing);
+
+    const hoverRingMat = new THREE.MeshBasicMaterial({
+      color: ringColors.hover,
+      transparent: true,
+      opacity: 0.6,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const hoverRing = new THREE.Mesh(hoverRingGeo, hoverRingMat);
+    hoverRing.position.y = 0.065;
+    hoverRing.scale.setScalar(isGeneral ? 1.0 : 0.82);
+    hoverRing.visible = false;
+    root.add(hoverRing);
+
+    // Compact health bar (crimson for Team 2, golden-amber for Team 3, emerald for Team 4)
+    const maxHp = isGeneral ? ENEMY_GENERAL_MAX_HP : ENEMY_MAX_HP;
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(isGeneral ? 1.35 : 1.15, 0.14),
+      new THREE.MeshBasicMaterial({
+        color: 0x1a0c0e,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      }),
+    );
+    hpBg.position.set(0, isGeneral ? 2.95 : 2.65, 0);
+    hpBg.renderOrder = 10;
+    hpBg.visible = false;
+    root.add(hpBg);
+
+    const hpBarFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(isGeneral ? 1.28 : 1.08, 0.09),
+      new THREE.MeshBasicMaterial({
+        color:
+          team === 2 && !isGeneral
+            ? 0xef5350
+            : RIVAL_TEAM_NAMES[team].hpColor,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      }),
+    );
+    hpBarFill.position.set(0, 0, 0.01);
+    hpBg.add(hpBarFill);
+
+    const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+    shieldMesh.position.y = isGeneral ? 1.25 : 1.1;
+    shieldMesh.visible = false;
+    shieldMesh.renderOrder = 5;
+    const shieldFoot = new THREE.Mesh(shieldRimGeo, shieldRimMat);
+    shieldFoot.position.y = -(isGeneral ? 1.17 : 1.02);
+    shieldMesh.add(shieldFoot);
+    root.add(shieldMesh);
+
+    worldGroup.add(root);
+    enemies.set(id, {
+      id,
+      label,
+      team,
+      role: 'knight',
+      isGeneral,
+      allowedSpells: isGeneral ? RIVAL_GENERAL_ALLOWED_SPELLS : [],
+      root,
+      shadowMesh: sh,
+      sprite,
+      spriteGeo,
+      spriteCache,
+      specialistCache: { lastSlot: -1, lastFlip: false },
+      selectGlowSprite,
+      selectGlowMat,
+      selectRing,
+      selectRingMat,
+      selectPulseRing,
+      selectPulseMat,
+      hoverRing,
+      hoverRingMat,
+      selectAnim: 0,
+      shieldMesh,
+      hitMesh,
+      hpBg,
+      hpBarFill,
+      home: new THREE.Vector3(x, s.y, z),
+      patrolTarget: new THREE.Vector3(x, s.y, z),
+      waitTimer: 1 + Math.random() * 2,
+      hp: maxHp,
+      maxHp,
+      attackCooldown: 0,
+      blastCooldown: 1.5,
+      convertCooldown: 1.2,
+      lightningCooldown: 4.0,
+      earthquakeCooldown: 8.0,
+      aiTask: 'idle',
+      aiTargetBuildingId: null,
+      aiBuildTargetPos: null,
+      aiWaypoints: [],
+      aiThinkTimer: 0.25 + Math.random() * 0.45,
+      aiBuildAttemptCursor: Math.floor(Math.random() * 6),
+      carryingWood: false,
+      chopTimer: 0,
+      chopCount: 0,
+      targetWoodId: null,
+      targetWoodKind: null,
+      targetWoodPos: null,
+      aiManaPool: isGeneral
+        ? INITIAL_MANA +
+          (() => {
+            const bonus = pendingReincarnateBonusMana[team] ?? 0;
+            pendingReincarnateBonusMana[team] = 0;
+            return bonus;
+          })()
+        : 0,
+      aiSpellCharges: {
+        convert: isGeneral ? SPELL_BY_ID.convert.startingCharges : 0,
+        blast: isGeneral ? SPELL_BY_ID.blast.startingCharges : 0,
+        lightning: isGeneral ? SPELL_BY_ID.lightning.startingCharges : 0,
+        earthquake: isGeneral ? SPELL_BY_ID.earthquake.startingCharges : 0,
+      },
+      aiSpellProgress: {
+        convert: 0,
+        blast: 0,
+        lightning: 0,
+        earthquake: 0,
+      },
+      lastAttackerTeam: null,
+      magicalShieldTimer: 0,
+      castAnimTimer: 0,
+      attackAnimTimer: 0,
+      workAnimTimer: 0,
+      combatHpTimer: 0,
+      reincarnateAnimTimer: playReincarnateShimmer ? 0.65 : 0,
+      animSeed: Math.random() * 10,
+      airborne: createIdleAirborne(),
+      faceDirX: 0,
+      faceDirZ: 1,
+      facingRight: false,
+      alive: true,
+    });
+    if (isGeneral) {
+      pendingReincarnateBonusMana[team] = 0;
+    }
+    if (team === 2) {
+      team2HadUnits = true;
+    }
+  };
+
+  const spawnEnemyKnightAt = (
+    x: number,
+    z: number,
+    team: RivalTeamId,
+  ): boolean => {
+    if (countLiveTeamFollowers(team) >= RIVAL_MAX_KNIGHTS_PER_TEAM) {
+      return false;
+    }
+    const s = terrain.sampleHeight(x, z);
+    if (!s || !s.walkable) return false;
+    spawnEnemy(x, z, false, false, 0, team);
+    return true;
+  };
+
+  const syncEnemySpawnPoint = (ex: number, ez: number) => {
+    const s = terrain.sampleHeight(ex, ez);
+    enemySpawnPoint.set(ex, s ? s.y : 0, ez);
+    enemyReincarnateBeamGroup.position.copy(enemySpawnPoint);
+    enemyGeneralReincarnating = false;
+    enemyReincarnateTimer = 0;
+    enemyReincarnateBeamGroup.visible = false;
+  };
+
+  const syncTeam3SpawnPoint = (tx: number, tz: number) => {
+    const s = terrain.sampleHeight(tx, tz);
+    team3SpawnPoint.set(tx, s ? s.y : 0, tz);
+    team3ReincarnateBeamGroup.position.copy(team3SpawnPoint);
+    team3GeneralReincarnating = false;
+    team3ReincarnateTimer = 0;
+    team3ReincarnateBeamGroup.visible = false;
+  };
+
+  const syncTeam4SpawnPoint = (tx: number, tz: number) => {
+    const s = terrain.sampleHeight(tx, tz);
+    team4SpawnPoint.set(tx, s ? s.y : 0, tz);
+    team4ReincarnateBeamGroup.position.copy(team4SpawnPoint);
+    team4GeneralReincarnating = false;
+    team4ReincarnateTimer = 0;
+    team4ReincarnateBeamGroup.visible = false;
+  };
+
+  const syncExtraTeamSpawnPoint = (
+    team: ExtraRivalTeamId,
+    cfg?: ExtraTeamSpawnConfig,
+  ) => {
+    const slot = extraReincarnateBeams[team];
+    slot.reincarnating = false;
+    slot.timer = 0;
+    slot.group.visible = false;
+    if (cfg) {
+      const s = terrain.sampleHeight(cfg.spawn.x, cfg.spawn.z);
+      slot.spawnPoint.set(cfg.spawn.x, s ? s.y : 0, cfg.spawn.z);
+      slot.group.position.copy(slot.spawnPoint);
+      slot.active = true;
+    } else {
+      slot.active = false;
+    }
+  };
+
+  const countLiveTeamFollowers = (team: RivalTeamId): number => {
+    let count = 0;
+    for (const e of enemies.values()) {
+      if (e.alive && e.team === team && !e.isGeneral) count++;
+    }
+    return count;
+  };
+
+  const countLiveTeam2Followers = (): number => countLiveTeamFollowers(2);
+  const teamAllianceGroups: Record<AllTeamId, number> = {
+    1: initialTeamAlliances?.[1] ?? 0,
+    2: initialTeamAlliances?.[2] ?? 0,
+    3: initialTeamAlliances?.[3] ?? 0,
+    4: initialTeamAlliances?.[4] ?? 0,
+    5: initialTeamAlliances?.[5] ?? 0,
+    6: initialTeamAlliances?.[6] ?? 0,
+    7: initialTeamAlliances?.[7] ?? 0,
+    8: initialTeamAlliances?.[8] ?? 0,
+  };
+  const allyTeams: Record<RivalTeamId, boolean> = {
+    2: teamAllianceGroups[1] > 0 && teamAllianceGroups[2] === teamAllianceGroups[1],
+    3: teamAllianceGroups[1] > 0 && teamAllianceGroups[3] === teamAllianceGroups[1],
+    4: teamAllianceGroups[1] > 0 && teamAllianceGroups[4] === teamAllianceGroups[1],
+    5: teamAllianceGroups[1] > 0 && teamAllianceGroups[5] === teamAllianceGroups[1],
+    6: teamAllianceGroups[1] > 0 && teamAllianceGroups[6] === teamAllianceGroups[1],
+    7: teamAllianceGroups[1] > 0 && teamAllianceGroups[7] === teamAllianceGroups[1],
+    8: teamAllianceGroups[1] > 0 && teamAllianceGroups[8] === teamAllianceGroups[1],
+  };
+
+  const isTeamAllied = (team: RivalTeamId): boolean => Boolean(allyTeams[team]);
+
+  const areTeamsAllied = (teamA: AllTeamId, teamB: AllTeamId): boolean => {
+    if (teamA === teamB) return true;
+    if (teamA === 1) return Boolean(allyTeams[teamB as RivalTeamId]);
+    if (teamB === 1) return Boolean(allyTeams[teamA as RivalTeamId]);
+    const gA = teamAllianceGroups[teamA];
+    return gA > 0 && gA === teamAllianceGroups[teamB];
+  };
+
+  const hasLiveTeamGeneral = (team: RivalTeamId): boolean => {
+    for (const e of enemies.values()) {
+      if (e.alive && e.team === team && e.isGeneral) return true;
+    }
+    return false;
+  };
+
+  const getTeamGeneralStatus = (team: RivalTeamId): GeneralStatus => {
+    if (hasLiveTeamGeneral(team)) return 'alive';
+    if (team === 2 && enemyGeneralReincarnating) return 'reincarnating';
+    if (team === 3 && team3GeneralReincarnating) return 'reincarnating';
+    if (team === 4 && team4GeneralReincarnating) return 'reincarnating';
+    if (team >= 5 && extraReincarnateBeams[team as ExtraRivalTeamId].reincarnating) {
+      return 'reincarnating';
+    }
+    return 'dead';
+  };
+
+  const getTeam2GeneralStatus = (): GeneralStatus => getTeamGeneralStatus(2);
+
+  const toggleTeamAlliance = (team: RivalTeamId): boolean => {
+    allyTeams[team] = !allyTeams[team];
+    return allyTeams[team];
+  };
+
+  const getTeamFocusPosition = (team: RivalTeamId): THREE.Vector3 => {
+    for (const e of enemies.values()) {
+      if (e.alive && e.team === team && e.isGeneral) return e.root.position;
+    }
+    for (const e of enemies.values()) {
+      if (e.alive && e.team === team) return e.root.position;
+    }
+    if (team === 2) return enemySpawnPoint;
+    if (team === 3) return team3SpawnPoint;
+    if (team === 4) return team4SpawnPoint;
+    const slot = extraReincarnateBeams[team as ExtraRivalTeamId];
+    return slot.active ? slot.spawnPoint : spawnPoint;
+  };
+
+  const endGameForTeam = (
+    team: 'team1' | 'team2',
+    onNotice?: (message: string) => void,
+  ) => {
+    if (gameOver) return;
+    gameOver = true;
+    eliminatedTeam = team;
+    gameOutcome = team === 'team1' ? 'defeat' : 'victory';
+    activeSpell = null;
+    pendingSpellOrder = null;
+    pendingSpellRing.visible = false;
+    auraGroup.visible = false;
+    spellCursorGroup.visible = false;
+    if (team === 'team1') {
+      status = 'dead';
+      reincarnateTimer = 0;
+      reincarnateBeamGroup.visible = false;
+      onNotice?.(
+        'Team 1 eliminated! All Team 1 Knights and the Black Wizard are gone.',
+      );
+    } else {
+      enemyGeneralReincarnating = false;
+      enemyReincarnateTimer = 0;
+      enemyReincarnateBeamGroup.visible = false;
+      onNotice?.(
+        'Team 2 eliminated! All Red Knights and the Red Wizard are gone — Victory!',
+      );
+    }
+  };
+
+  const triggerEnemyGeneralReincarnation = () => {
+    lastPlayDeathCallback?.();
+    if (countLiveTeam2Followers() > 0) {
+      enemyGeneralReincarnating = true;
+      enemyReincarnateTimer = GENERAL_REINCARNATION_SECONDS;
+      enemyReincarnateBeamGroup.position.copy(enemySpawnPoint);
+      enemyReincarnateBeamGroup.visible = true;
+    } else {
+      enemyGeneralReincarnating = false;
+      enemyReincarnateTimer = 0;
+      enemyReincarnateBeamGroup.visible = false;
+      if (team2HadUnits) {
+        endGameForTeam('team2');
+      }
+    }
+  };
+
+  const triggerTeam3GeneralReincarnation = () => {
+    lastPlayDeathCallback?.();
+    team3GeneralReincarnating = true;
+    team3ReincarnateTimer = GENERAL_REINCARNATION_SECONDS;
+    team3ReincarnateBeamGroup.position.copy(team3SpawnPoint);
+    team3ReincarnateBeamGroup.visible = true;
+  };
+
+  const triggerTeam4GeneralReincarnation = () => {
+    lastPlayDeathCallback?.();
+    team4GeneralReincarnating = true;
+    team4ReincarnateTimer = GENERAL_REINCARNATION_SECONDS;
+    team4ReincarnateBeamGroup.position.copy(team4SpawnPoint);
+    team4ReincarnateBeamGroup.visible = true;
+  };
+
+  const triggerExtraTeamGeneralReincarnation = (team: ExtraRivalTeamId) => {
+    const slot = extraReincarnateBeams[team];
+    if (!slot.active) return;
+    lastPlayDeathCallback?.();
+    slot.reincarnating = true;
+    slot.timer = GENERAL_REINCARNATION_SECONDS;
+    slot.group.position.copy(slot.spawnPoint);
+    slot.group.visible = true;
+  };
+
+  const spawnRivalKnightsNearSpawn = (
+    team: RivalTeamId,
+    spawnPt: THREE.Vector3,
+    maxCount = RIVAL_MAX_KNIGHTS_PER_TEAM,
+  ) => {
+    const needed = Math.max(
+      0,
+      Math.min(maxCount, RIVAL_MAX_KNIGHTS_PER_TEAM - countLiveTeamFollowers(team)),
+    );
+    if (needed <= 0) return;
+
+    // Candidate flanking positions right around the rival tribe's General Spawn Area
+    const offsets: Array<[number, number]> = [
+      [-2.6, 3.4],
+      [2.6, 3.4],
+      [-3.2, 0.8],
+      [3.2, 0.8],
+      [-2.4, -3.2],
+      [2.4, -3.2],
+      [0, 3.8],
+      [0, -3.6],
+    ];
+    let spawned = 0;
+    for (const [ox, oz] of offsets) {
+      if (spawned >= needed) break;
+      const sx = spawnPt.x + ox;
+      const sz = spawnPt.z + oz;
+      const s = terrain.sampleHeight(sx, sz);
+      if (!s || !s.walkable) continue;
+      spawnEnemy(sx, sz, false, false, 0, team);
+      spawned++;
+    }
+  };
+
+  const populateWorldNpcs = (
+    customEnemyGeneralPos?: { x: number; z: number } | null,
+    customTeam3GeneralPos?: { x: number; z: number } | null,
+    customTeam4GeneralPos?: { x: number; z: number } | null,
+    customWildmen?: Array<{ x: number; z: number }> | null,
+    extraTeams?: ExtraTeamsMap,
+  ) => {
+    clearNpcEntities();
+    team2HadUnits = false;
+    syncEnemySpawnPoint(enemySpawnPoint.x, enemySpawnPoint.z);
+    syncTeam3SpawnPoint(team3SpawnPoint.x, team3SpawnPoint.z);
+    syncTeam4SpawnPoint(team4SpawnPoint.x, team4SpawnPoint.z);
+    for (const tid of EXTRA_RIVAL_TEAMS) {
+      syncExtraTeamSpawnPoint(tid, extraTeams?.[tid]);
+    }
+
+    // Neutral Wildmen: use Level Editor placements if provided, otherwise default roaming spots
+    if (customWildmen && customWildmen.length > 0) {
+      for (const wp of customWildmen) {
+        spawnWildman(wp.x, wp.z);
+      }
+    } else if (!mapSuppressesDefaultWildmen) {
+      const cz = LEVEL1_CENTER_Z;
+      const sc = WORLD_LAND_SCALE;
+      const wildSpots: Array<[number, number]> = [
+        [0, cz - 41.0 * sc],
+        [0, cz + 41.0 * sc],
+        [-41.0 * sc, cz],
+        [41.0 * sc, cz],
+        [-10.5 * sc, cz - 10.5 * sc],
+        [10.5 * sc, cz + 10.5 * sc],
+        [11.0 * sc, cz - 9.5 * sc],
+        [-11.0 * sc, cz + 9.5 * sc],
+      ];
+      for (const [wx, wz] of wildSpots) {
+        spawnWildman(wx, wz);
+      }
+    }
+
+    // Team 2 General (Red Wizard) & starting Red Knights (same starting pair as Player)
+    const enemyGenX = customEnemyGeneralPos
+      ? customEnemyGeneralPos.x
+      : enemySpawnPoint.x;
+    const enemyGenZ = customEnemyGeneralPos
+      ? customEnemyGeneralPos.z
+      : enemySpawnPoint.z + 0.25;
+    spawnEnemy(enemyGenX, enemyGenZ, true, false, 0, 2);
+    spawnRivalKnightsNearSpawn(2, enemySpawnPoint, RIVAL_STARTING_KNIGHTS);
+
+    // Team 3 General (Sunlight Wizard) & starting Sunlight Knights
+    const team3GenX = customTeam3GeneralPos
+      ? customTeam3GeneralPos.x
+      : team3SpawnPoint.x;
+    const team3GenZ = customTeam3GeneralPos
+      ? customTeam3GeneralPos.z
+      : team3SpawnPoint.z + 0.25;
+    spawnEnemy(team3GenX, team3GenZ, true, false, 0, 3);
+    spawnRivalKnightsNearSpawn(3, team3SpawnPoint, RIVAL_STARTING_KNIGHTS);
+
+    // Team 4 General (Green Wizard) & starting Green Knights
+    const team4GenX = customTeam4GeneralPos
+      ? customTeam4GeneralPos.x
+      : team4SpawnPoint.x;
+    const team4GenZ = customTeam4GeneralPos
+      ? customTeam4GeneralPos.z
+      : team4SpawnPoint.z + 0.25;
+    spawnEnemy(team4GenX, team4GenZ, true, false, 0, 4);
+    spawnRivalKnightsNearSpawn(4, team4SpawnPoint, RIVAL_STARTING_KNIGHTS);
+
+    // Teams 5–8 (Solar Warlord, Jade Oracle, Iron Dreadlord, Glacier Sovereign) — spawned wherever placed!
+    for (const tid of EXTRA_RIVAL_TEAMS) {
+      const cfg = extraTeams?.[tid];
+      if (!cfg) {
+        lastTeamTotalPop[tid] = 0;
+        continue;
+      }
+      const slot = extraReincarnateBeams[tid];
+      const genX = cfg.generalPos ? cfg.generalPos.x : slot.spawnPoint.x;
+      const genZ = cfg.generalPos ? cfg.generalPos.z : slot.spawnPoint.z + 0.25;
+      spawnEnemy(genX, genZ, true, false, 0, tid);
+      spawnRivalKnightsNearSpawn(tid, slot.spawnPoint, RIVAL_STARTING_KNIGHTS);
+      lastTeamTotalPop[tid] = RIVAL_STARTING_KNIGHTS;
+    }
+  };
+
+  placeGeneralAtSpawn(spawnX, spawnZ, false, initialGeneralPos);
+  populateWorldNpcs(
+    initialEnemyGeneralPos,
+    initialTeam3GeneralPos,
+    initialTeam4GeneralPos,
+    initialCustomWildmen,
+    initialExtraTeams,
+  );
+
+  // =========================================================================
+  // 5. SPELL, WATER SPLASH, IMPACT & BLAST TRICK VFX BUILDERS
+  // =========================================================================
+  const spawnSpellVfx = (
+    kind: VfxKind,
+    pos: THREE.Vector3,
+    convertZone?: {
+      radius: number;
+      onConvertWildman?: (x: number, z: number) => void;
+    },
+    blastOwner: 'player' | 'enemy' = 'player',
+    bounceToPos?: THREE.Vector3,
+    eqOrientation: EarthquakeOrientation = 'horizontal',
+  ) => {
+    const isBlackBlast = kind === 'blast' && blastOwner === 'player';
+    const colorHex =
+      kind === 'water_splash'
+        ? 0x9ceeff
+        : kind === 'fall_impact'
+          ? 0xd6b78a
+          : kind === 'blast_trick'
+            ? 0x6ef0ff
+            : kind === 'lightning_bounce'
+              ? 0x9bf4ff
+              : kind === 'earthquake'
+                ? 0xff7e33
+                : isBlackBlast
+                  ? 0x16141d
+                  : SPELL_BY_ID[kind].colorHex;
+
+    const g = new THREE.Group();
+    const isEarthquakeVfx = kind === 'earthquake';
+    const eqSample = isEarthquakeVfx ? terrain.sampleHeight(pos.x, pos.z) : null;
+    const eqGroundY = eqSample ? eqSample.y : pos.y;
+    if (!isEarthquakeVfx) {
+      g.position.set(pos.x, pos.y + 0.1, pos.z);
+    }
+    const rings: THREE.Mesh[] = [];
+    const motes: THREE.Mesh[] = [];
+    const sprites: THREE.Sprite[] = [];
+
+    const ringGeo = new THREE.RingGeometry(0.4, 0.72, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    if (isEarthquakeVfx) {
+      ring.position.set(pos.x, eqGroundY + 0.05, pos.z);
+      ring.userData.groundHug = true;
+    } else {
+      ring.position.y = 0.08;
+    }
+    g.add(ring);
+    rings.push(ring);
+
+    if (kind === 'water_splash') {
+      const outerSplash = new THREE.Mesh(
+        ringGeo.clone(),
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      outerSplash.position.y = 0.12;
+      g.add(outerSplash);
+      rings.push(outerSplash);
+
+      for (let i = 0; i < 8; i++) {
+        const drop = new THREE.Mesh(
+          new THREE.SphereGeometry(0.15, 8, 6),
+          new THREE.MeshBasicMaterial({
+            color: i % 2 === 0 ? 0xffffff : 0x8ae8ff,
+            transparent: true,
+            opacity: 0.92,
+          }),
+        );
+        drop.userData.angle = (i / 8) * Math.PI * 2;
+        drop.userData.speed = 1.6 + (i % 3) * 0.55;
+        drop.userData.peak = 1.5 + (i % 2) * 0.8;
+        g.add(drop);
+        motes.push(drop);
+      }
+    } else if (kind === 'blast_trick') {
+      const innerRing = new THREE.Mesh(
+        ringGeo.clone(),
+        new THREE.MeshBasicMaterial({
+          color: 0xf6c959,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      innerRing.position.y = 0.25;
+      g.add(innerRing);
+      rings.push(innerRing);
+    } else if (kind === 'fall_impact') {
+      // Dusty impact burst
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 10, 8),
+        new THREE.MeshBasicMaterial({
+          color: 0xd9c29e,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+        }),
+      );
+      puff.position.y = 0.25;
+      g.add(puff);
+      motes.push(puff);
+    } else if (kind === 'convert') {
+      const def = SPELL_BY_ID.convert;
+      const innerRing = new THREE.Mesh(
+        ringGeo.clone(),
+        new THREE.MeshBasicMaterial({
+          color: 0xc2f6ff,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      innerRing.position.y = 0.14;
+      g.add(innerRing);
+      rings.push(innerRing);
+
+      // Expanded sprite circle + subtle inner ring covering the Convert cast area
+      const outerCount = 16;
+      const innerCount = 6;
+      const circleRadius = def.effectRadius * 1.0;
+      for (let i = 0; i < outerCount; i++) {
+        const baseAngle = (i / outerCount) * Math.PI * 2;
+        const sprMat = new THREE.SpriteMaterial({
+          map: convertSpriteTex,
+          color: i % 2 === 0 ? 0xffffff : 0x7eeeff,
+          transparent: true,
+          opacity: 0.96,
+          depthWrite: false,
+        });
+        const spr = new THREE.Sprite(sprMat);
+        const startR = circleRadius * 0.36;
+        spr.position.set(
+          Math.cos(baseAngle) * startR,
+          0.42,
+          Math.sin(baseAngle) * startR,
+        );
+        const baseScale = i % 2 === 0 ? 1.32 : 1.06;
+        spr.scale.set(baseScale, baseScale, 1);
+        spr.renderOrder = 6;
+        spr.userData = {
+          baseAngle,
+          circleRadius,
+          baseScale,
+          spinDir: 1,
+          phase: (i / outerCount) * Math.PI * 2,
+          originX: pos.x,
+          originY: pos.y,
+          originZ: pos.z,
+        };
+        g.add(spr);
+        sprites.push(spr);
+      }
+      for (let i = 0; i < innerCount; i++) {
+        const baseAngle = (i / innerCount) * Math.PI * 2 + 0.3;
+        const sprMat = new THREE.SpriteMaterial({
+          map: convertSpriteTex,
+          color: 0x9cf3ff,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        });
+        const spr = new THREE.Sprite(sprMat);
+        const innerRadius = circleRadius * 0.54;
+        spr.position.set(
+          Math.cos(baseAngle) * innerRadius * 0.36,
+          0.4,
+          Math.sin(baseAngle) * innerRadius * 0.36,
+        );
+        const baseScale = 1.08;
+        spr.scale.set(baseScale, baseScale, 1);
+        spr.renderOrder = 6;
+        spr.userData = {
+          baseAngle,
+          circleRadius: innerRadius,
+          baseScale,
+          spinDir: -0.8,
+          phase: (i / innerCount) * Math.PI * 2 + 1.1,
+          originX: pos.x,
+          originY: pos.y,
+          originZ: pos.z,
+        };
+        g.add(spr);
+        sprites.push(spr);
+      }
+    } else if (kind === 'blast') {
+      if (isBlackBlast) {
+        const goldRing = new THREE.Mesh(
+          ringGeo.clone(),
+          new THREE.MeshBasicMaterial({
+            color: 0xd4a442,
+            transparent: true,
+            opacity: 0.72,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        goldRing.position.y = 0.12;
+        g.add(goldRing);
+        rings.push(goldRing);
+      }
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(1.04, 16, 12),
+        new THREE.MeshBasicMaterial({
+          color: isBlackBlast ? 0x121018 : 0xff9a44,
+          transparent: true,
+          opacity: isBlackBlast ? 0.78 : 0.65,
+          depthWrite: false,
+        }),
+      );
+      dome.position.y = 0.45;
+      g.add(dome);
+      motes.push(dome);
+    } else if (kind === 'lightning') {
+      const innerRing = new THREE.Mesh(
+        ringGeo.clone(),
+        new THREE.MeshBasicMaterial({
+          color: 0xe6f8ff,
+          transparent: true,
+          opacity: 0.96,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      innerRing.position.y = 0.14;
+      g.add(innerRing);
+      rings.push(innerRing);
+
+      // Scorching splash fire ring (shows splash deflection blast radius)
+      const emberRing = new THREE.Mesh(
+        ringGeo.clone(),
+        new THREE.MeshBasicMaterial({
+          color: 0xffa84c,
+          transparent: true,
+          opacity: 0.78,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      emberRing.position.y = 0.11;
+      g.add(emberRing);
+      rings.push(emberRing);
+
+      // Jagged sky-to-ground electric bolt built from glowing core + outer cyan-violet halo segments
+      const segments = 10;
+      const topY = 20.5;
+      let prevX = 0;
+      let prevY = 0.05;
+      let prevZ = 0;
+      for (let sIdx = 1; sIdx <= segments; sIdx++) {
+        const frac = sIdx / segments;
+        const nextY = frac * topY;
+        const jitter = sIdx === segments ? 0 : 0.85 * (1 - Math.abs(frac - 0.5));
+        const nextX = (Math.random() - 0.5) * 2 * jitter;
+        const nextZ = (Math.random() - 0.5) * 2 * jitter;
+
+        const pA = new THREE.Vector3(prevX, prevY, prevZ);
+        const pB = new THREE.Vector3(nextX, nextY, nextZ);
+        const segVec = pB.clone().sub(pA);
+        const segLen = segVec.length();
+        const segDir = segVec.clone().normalize();
+        const segMid = pA.clone().addScaledVector(segVec, 0.5);
+
+        const boltSeg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.15, segLen, 6),
+          new THREE.MeshBasicMaterial({
+            color: sIdx % 2 === 0 ? 0xffffff : 0xcaf3ff,
+            transparent: true,
+            opacity: 0.99,
+            depthWrite: false,
+          }),
+        );
+        boltSeg.position.copy(segMid);
+        boltSeg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segDir);
+        boltSeg.userData.isBolt = true;
+        g.add(boltSeg);
+        motes.push(boltSeg);
+
+        const haloSeg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.34, segLen, 6),
+          new THREE.MeshBasicMaterial({
+            color: 0x5cc8ff,
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false,
+          }),
+        );
+        haloSeg.position.copy(segMid);
+        haloSeg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segDir);
+        haloSeg.userData.isBolt = true;
+        g.add(haloSeg);
+        motes.push(haloSeg);
+
+        // Secondary forked branches near mid-bolt
+        if (sIdx === 3 || sIdx === 5 || sIdx === 7) {
+          const forkEnd = new THREE.Vector3(
+            nextX + (sIdx % 2 === 1 ? 1.65 : -1.55),
+            nextY - 2.6,
+            nextZ + (sIdx === 5 ? -1.2 : 1.15),
+          );
+          const fVec = forkEnd.clone().sub(pB);
+          const forkMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.05, 0.085, fVec.length(), 5),
+            new THREE.MeshBasicMaterial({
+              color: 0x8be2ff,
+              transparent: true,
+              opacity: 0.9,
+              depthWrite: false,
+            }),
+          );
+          forkMesh.position.copy(pB).addScaledVector(fVec, 0.5);
+          forkMesh.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            fVec.clone().normalize(),
+          );
+          forkMesh.userData.isBolt = true;
+          g.add(forkMesh);
+          motes.push(forkMesh);
+        }
+
+        prevX = nextX;
+        prevY = nextY;
+        prevZ = nextZ;
+      }
+
+      // Ground electric impact flash orb
+      const impactFlash = new THREE.Mesh(
+        new THREE.SphereGeometry(1.05, 14, 10),
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.94,
+          depthWrite: false,
+        }),
+      );
+      impactFlash.position.y = 0.52;
+      impactFlash.userData.isFlash = true;
+      g.add(impactFlash);
+      motes.push(impactFlash);
+    } else if (kind === 'lightning_bounce') {
+      // Magical Shield deflection flash + arcing jagged bolt from shield to random landing spot
+      const shieldFlash = new THREE.Mesh(
+        new THREE.SphereGeometry(1.15, 16, 12),
+        new THREE.MeshBasicMaterial({
+          color: 0xaef8ff,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+        }),
+      );
+      shieldFlash.position.y = 1.05;
+      shieldFlash.userData.isFlash = true;
+      g.add(shieldFlash);
+      motes.push(shieldFlash);
+
+      if (bounceToPos) {
+        const localEnd = new THREE.Vector3(
+          bounceToPos.x - pos.x,
+          bounceToPos.y - pos.y + 0.35,
+          bounceToPos.z - pos.z,
+        );
+        const arcSegs = 7;
+        let prev = new THREE.Vector3(0, 1.15, 0);
+        for (let sIdx = 1; sIdx <= arcSegs; sIdx++) {
+          const frac = sIdx / arcSegs;
+          const archY = Math.sin(frac * Math.PI) * 2.4;
+          const jitter = sIdx === arcSegs ? 0 : 0.48;
+          const next = new THREE.Vector3(
+            localEnd.x * frac + (Math.random() - 0.5) * jitter,
+            THREE.MathUtils.lerp(1.15, localEnd.y, frac) +
+              archY +
+              (Math.random() - 0.5) * jitter * 0.5,
+            localEnd.z * frac + (Math.random() - 0.5) * jitter,
+          );
+          const segVec = next.clone().sub(prev);
+          const segLen = Math.max(0.05, segVec.length());
+          const segMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.08, 0.1, segLen, 5),
+            new THREE.MeshBasicMaterial({
+              color: sIdx % 2 === 0 ? 0xffffff : 0x7ef0ff,
+              transparent: true,
+              opacity: 0.96,
+              depthWrite: false,
+            }),
+          );
+          segMesh.position.copy(prev).addScaledVector(segVec, 0.5);
+          segMesh.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            segVec.clone().normalize(),
+          );
+          segMesh.userData.isBolt = true;
+          g.add(segMesh);
+          motes.push(segMesh);
+          prev = next;
+        }
+      }
+    } else if (kind === 'landbridge') {
+      // Glowing emerald-gold earthen upheaval ring & rising stone/soil chunks
+      const innerRing = new THREE.Mesh(
+        ringGeo.clone(),
+        new THREE.MeshBasicMaterial({
+          color: 0xa6ffbf,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      innerRing.position.y = 0.16;
+      g.add(innerRing);
+      rings.push(innerRing);
+
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + Math.random() * 0.35;
+        const clod = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.18 + (i % 3) * 0.06, 0),
+          new THREE.MeshBasicMaterial({
+            color: i % 3 === 0 ? 0x66f09e : i % 3 === 1 ? 0xc29e68 : 0x7b8a64,
+            transparent: true,
+            opacity: 0.95,
+            depthWrite: false,
+          }),
+        );
+        clod.userData = {
+          angle: ang,
+          speed: 1.0 + Math.random() * 1.4,
+          peak: 1.3 + Math.random() * 1.35,
+        };
+        g.add(clod);
+        motes.push(clod);
+      }
+    } else if (kind === 'earthquake') {
+      // Ground-hugging seismic shockwave & erupting earth boulders (lava fissures are
+      // rendered per-segment directly on the curved terrain via spawnEarthquakeLavaHazard)
+      const outerShock = new THREE.Mesh(
+        ringGeo.clone(),
+        new THREE.MeshBasicMaterial({
+          color: 0xd9a86c,
+          transparent: true,
+          opacity: 0.82,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      outerShock.position.set(pos.x, eqGroundY + 0.06, pos.z);
+      outerShock.userData.groundHug = true;
+      g.add(outerShock);
+      rings.push(outerShock);
+
+      // 14 erupting boulders & shattered earth chunks bursting straight up from the ground
+      for (let i = 0; i < 14; i++) {
+        const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
+        const alongBias =
+          eqOrientation === 'horizontal'
+            ? (Math.random() - 0.5) * 6.5
+            : (Math.random() - 0.5) * 2.2;
+        const acrossBias =
+          eqOrientation === 'horizontal'
+            ? (Math.random() - 0.5) * 2.2
+            : (Math.random() - 0.5) * 6.5;
+        const bx = pos.x + alongBias;
+        const bz = pos.z + acrossBias;
+        const bSample = terrain.sampleHeight(bx, bz);
+        const by = bSample ? bSample.y : eqGroundY;
+        const boulder = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.22 + (i % 3) * 0.1, 0),
+          new THREE.MeshBasicMaterial({
+            color: i % 3 === 0 ? 0x6f5a46 : i % 3 === 1 ? 0x3f332c : 0xb8844c,
+            transparent: true,
+            opacity: 0.96,
+            depthWrite: false,
+          }),
+        );
+        boulder.position.set(bx, by + 0.1, bz);
+        boulder.userData = {
+          isBoulder: true,
+          originX: bx,
+          originY: by,
+          originZ: bz,
+          angle: ang,
+          speed: 2.0 + Math.random() * 4.2,
+          peak: 1.8 + Math.random() * 2.4,
+        };
+        g.add(boulder);
+        motes.push(boulder);
+      }
+    }
+
+    worldGroup.add(g);
+    activeVfx.push({
+      group: g,
+      age: 0,
+      duration:
+        kind === 'convert'
+          ? 1.45
+          : kind === 'earthquake'
+            ? 1.55
+            : kind === 'lightning'
+              ? 0.68
+              : kind === 'lightning_bounce'
+                ? 0.45
+                : kind === 'landbridge'
+                  ? 0.95
+                  : kind === 'water_splash'
+                    ? 0.95
+                    : kind === 'fall_impact'
+                      ? 0.5
+                      : 0.85,
+      kind,
+      rings,
+      motes,
+      sprites,
+      convertOriginX: convertZone ? pos.x : undefined,
+      convertOriginZ: convertZone ? pos.z : undefined,
+      convertRadius: convertZone?.radius,
+      onConvertWildman: convertZone?.onConvertWildman,
+    });
+  };
+
+  const disposeLightningStrike = (strike: ActiveLightningStrike) => {
+    worldGroup.remove(strike.telegraphGroup);
+    strike.telegraphGroup.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.geometry.dispose();
+        (node.material as THREE.Material).dispose();
+      }
+    });
+  };
+
+  const queueLightningStrike = (
+    owner: 'player' | 'enemy',
+    originPos: THREE.Vector3,
+    targetPos: THREE.Vector3,
+    delaySeconds: number,
+    bounceDepth: number,
+    hooks: SpellCastHooks,
+    casterTeam: AllTeamId = owner === 'player' ? 1 : 2,
+  ) => {
+    const lockedPos = targetPos.clone();
+    const s = terrain.sampleHeight(lockedPos.x, lockedPos.z);
+    if (s) lockedPos.y = s.y;
+
+    const tg = new THREE.Group();
+    tg.position.set(lockedPos.x, lockedPos.y + 0.12, lockedPos.z);
+
+    const outerGeo = new THREE.RingGeometry(1.18, 1.45, 28);
+    outerGeo.rotateX(-Math.PI / 2);
+    const outerRing = new THREE.Mesh(
+      outerGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x74d8ff,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    tg.add(outerRing);
+
+    const innerGeo = new THREE.RingGeometry(0.28, 0.52, 24);
+    innerGeo.rotateX(-Math.PI / 2);
+    const innerRing = new THREE.Mesh(
+      innerGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xe6f9ff,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    innerRing.position.y = 0.03;
+    tg.add(innerRing);
+
+    const sparks: THREE.Mesh[] = [];
+    for (let i = 0; i < 4; i++) {
+      const spark = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xffffff : 0x74d8ff,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+        }),
+      );
+      spark.userData.angle = (i / 4) * Math.PI * 2;
+      tg.add(spark);
+      sparks.push(spark);
+    }
+
+    worldGroup.add(tg);
+    activeLightningStrikes.push({
+      owner,
+      casterTeam,
+      originPos: originPos.clone(),
+      targetPos: lockedPos,
+      timer: Math.max(0.08, delaySeconds),
+      totalDelay: Math.max(0.08, delaySeconds),
+      bounceDepth,
+      telegraphGroup: tg,
+      outerRing,
+      innerRing,
+      sparks,
+      hooks,
+    });
+  };
+
+  const spawnWaterSplash = (x: number, y: number, z: number) => {
+    spawnSpellVfx('water_splash', new THREE.Vector3(x, y, z));
+  };
+
+  const disposeFireball = (fb: ActiveFireball) => {
+    worldGroup.remove(fb.group);
+    const sharedModelNodes = new Set<THREE.Object3D>();
+    fb.visual?.group.traverse((node) => sharedModelNodes.add(node));
+    fb.group.traverse((node) => {
+      if (node instanceof THREE.Mesh && !sharedModelNodes.has(node)) {
+        node.geometry.dispose();
+        (node.material as THREE.Material).dispose();
+      }
+    });
+    fb.blastRockGeometry?.dispose();
+    fb.blastRockMaterial?.dispose();
+    fb.blastHaloMaterial?.dispose();
+    fb.blastFlameGeometry?.dispose();
+    for (const particle of fb.blastFlameParticles ?? []) {
+      (particle.mesh.material as THREE.Material).dispose();
+    }
+    for (const puff of fb.convertSmokePuffs ?? []) {
+      puff.material.dispose();
+    }
+    fb.convertSmokeTexture?.dispose();
+  };
+
+  const launchBlastFireball = (
+    owner: 'player' | 'enemy',
+    casterPos: THREE.Vector3,
+    targetPos: THREE.Vector3,
+    effectRadius: number,
+    homingTarget: BlastHomingTarget | { kind: 'general' } | null,
+    onBlastArea?: (x: number, z: number, radius: number) => void,
+    spellKind:
+      | 'blast'
+      | 'convert'
+      | 'firewarrior_blast'
+      | 'landbridge'
+      | 'earthquake' = 'blast',
+    onConvertWildman?: (x: number, z: number) => void,
+    casterTeam: AllTeamId = owner === 'player' ? 1 : 2,
+    hooks?: SpellCastHooks,
+    eqOrient?: EarthquakeOrientation,
+    dummyNoDamage = false,
+  ) => {
+    const startPos = new THREE.Vector3(
+      casterPos.x,
+      casterPos.y + 1.15,
+      casterPos.z,
+    );
+
+    const g = new THREE.Group();
+    const isEnemyCast = owner === 'enemy';
+    const isSunlightCast = isEnemyCast && casterTeam === 3;
+    const isGreenCast = isEnemyCast && casterTeam === 4;
+    const isConvert = spellKind === 'convert';
+    const isLandbridge = spellKind === 'landbridge';
+    const isEarthquake = spellKind === 'earthquake';
+    const isFirewarriorBlast = spellKind === 'firewarrior_blast';
+    const isBlackFireball =
+      !isConvert &&
+      !isLandbridge &&
+      !isEarthquake &&
+      !isFirewarriorBlast &&
+      !isEnemyCast;
+
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(
+        isFirewarriorBlast
+          ? 0.25
+          : spellKind === 'blast'
+            ? isBlackFireball
+              ? 0.42
+              : 0.38
+            : 0.3,
+        12,
+        10,
+      ),
+      new THREE.MeshBasicMaterial({
+        color: isFirewarriorBlast
+          ? 0xfff0a8
+          : isConvert
+            ? 0xe8fbff
+            : isLandbridge
+              ? 0xdcffea
+              : isEarthquake
+                ? 0xfff0b8
+                : isGreenCast
+                  ? 0xd2ffe6
+                  : isSunlightCast
+                    ? 0xfff7c2
+                    : isEnemyCast
+                      ? 0xffd0e0
+                      : 0x08080c,
+      }),
+    );
+    g.add(core);
+
+    const outer = new THREE.Mesh(
+      new THREE.SphereGeometry(
+        isFirewarriorBlast
+          ? 0.42
+          : spellKind === 'blast'
+            ? isBlackFireball
+              ? 0.66
+              : 0.62
+            : 0.5,
+        12,
+        10,
+      ),
+      new THREE.MeshBasicMaterial({
+        color: isFirewarriorBlast
+          ? 0xff6f1c
+          : isConvert
+            ? 0x38cfff
+            : isLandbridge
+              ? 0x4ae08a
+              : isEarthquake
+                ? 0xff5a26
+                : isGreenCast
+                  ? 0x2ecc71
+                  : isSunlightCast
+                    ? 0xffc83d
+                    : isEnemyCast
+                      ? 0xe62958
+                      : 0x1d1a26,
+        transparent: true,
+        opacity: isBlackFireball ? 0.72 : 0.82,
+        depthWrite: false,
+      }),
+    );
+    g.add(outer);
+
+    const groundGlowGeo = new THREE.CircleGeometry(
+      isFirewarriorBlast ? 0.54 : 0.68,
+      18,
+    );
+    groundGlowGeo.rotateX(-Math.PI / 2);
+    const groundGlow = new THREE.Mesh(
+      groundGlowGeo,
+      new THREE.MeshBasicMaterial({
+        color: isFirewarriorBlast
+          ? 0xff8c2b
+          : isConvert
+            ? 0x52d6ff
+            : isLandbridge
+              ? 0x52e08a
+              : isEarthquake
+                ? 0xff6a2b
+                : isGreenCast
+                  ? 0x4ef289
+                  : isSunlightCast
+                    ? 0xffd23f
+                    : isEnemyCast
+                      ? 0xff3d6e
+                      : 0x121018,
+        transparent: true,
+        opacity: isBlackFireball ? 0.52 : 0.44,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    g.add(groundGlow);
+
+    const visual =
+      spellKind === 'blast' && isBlackFireball
+        ? createFireball3DModel(0.52)
+        : undefined;
+    const convertSmokeTexture = isConvert
+      ? createSpellAuraSmokeTexture()
+      : undefined;
+    const convertSmokePuffs: ConvertSmokePuff[] = [];
+    if (convertSmokeTexture) {
+      for (let p = 0; p < 6; p++) {
+        const material = new THREE.SpriteMaterial({
+          map: convertSmokeTexture,
+          color: 0x9288b8,
+          transparent: true,
+          opacity: 0.32,
+          depthWrite: false,
+          blending: THREE.NormalBlending,
+        });
+        const sprite = new THREE.Sprite(material);
+        const baseScale = 1.0 + (p % 3) * 0.18;
+        sprite.position.copy(startPos);
+        sprite.scale.set(baseScale, baseScale, 1);
+        g.add(sprite);
+        convertSmokePuffs.push({ sprite, material, baseScale });
+      }
+    }
+    let blastRockGeometry: THREE.BufferGeometry | undefined;
+    let blastRockMaterial: THREE.Material | undefined;
+    let blastHaloMaterial: THREE.SpriteMaterial | undefined;
+    let blastFlameGeometry: THREE.BufferGeometry | undefined;
+    const blastFlameParticles: BlastFlameParticle[] = [];
+    if (visual) {
+      g.add(visual.group);
+      visual.group.position.copy(startPos);
+      // Keep the fireball's flame plume horizontal to the ground plane; the
+      // vertical terrain offset should not tip the model upright.
+      visual.group.rotation.y = Math.atan2(
+        targetPos.x - startPos.x,
+        targetPos.z - startPos.z,
+      );
+      // Replace the bright core/crown with a rough charcoal rock. The firestorm
+      // tail and ember shards remain to carry the flame trail.
+      blastRockGeometry = new THREE.DodecahedronGeometry(0.94, 0);
+      const rockPositions = blastRockGeometry.getAttribute('position');
+      for (let v = 0; v < rockPositions.count; v++) {
+        const x = rockPositions.getX(v);
+        const y = rockPositions.getY(v);
+        const z = rockPositions.getZ(v);
+        const roughness = 0.86 + (Math.sin(v * 12.9898) + 1) * 0.08;
+        rockPositions.setXYZ(v, x * roughness, y * roughness, z * roughness);
+      }
+      blastRockGeometry.computeVertexNormals();
+      blastRockMaterial = new THREE.MeshStandardMaterial({
+        color: 0x393343,
+        emissive: 0x32125f,
+        emissiveIntensity: 0.58,
+        roughness: 0.96,
+        metalness: 0.04,
+        flatShading: true,
+      });
+      visual.coreMesh.geometry = blastRockGeometry;
+      visual.coreMesh.material = blastRockMaterial;
+      visual.coreMesh.position.set(0, 0, 0.08);
+      blastHaloMaterial = (visual.haloSprite.material as THREE.SpriteMaterial).clone();
+      blastHaloMaterial.color.setHex(0x9c70ff);
+      blastHaloMaterial.opacity = 0.68;
+      visual.haloSprite.material = blastHaloMaterial;
+      visual.haloSprite.visible = true;
+      visual.crownGroup.visible = false;
+      visual.tailGroup.visible = false;
+      for (const shard of visual.shards) shard.mesh.visible = false;
+
+      // Arcane flame tongues trail behind the rock like magical motes.
+      blastFlameGeometry = new THREE.ConeGeometry(0.17, 0.52, 5, 1);
+      blastFlameGeometry.rotateX(-Math.PI / 2);
+      const flameColors = [0xc5a0ff, 0x8a55ff, 0x58dfff, 0xe0caff, 0x7440df, 0x83cfff, 0xb27cff];
+      for (let p = 0; p < flameColors.length; p++) {
+        const particle = new THREE.Mesh(
+          blastFlameGeometry,
+          new THREE.MeshBasicMaterial({
+            color: flameColors[p],
+            transparent: true,
+            opacity: 0.8,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          }),
+        );
+        const phase = (p / flameColors.length) * Math.PI * 2;
+        const baseZ = -0.38 - (p % 4) * 0.22;
+        particle.position.set(Math.cos(phase) * 0.16, Math.sin(phase) * 0.14, baseZ);
+        particle.scale.setScalar(0.55 + (p % 3) * 0.16);
+        visual.group.add(particle);
+        blastFlameParticles.push({ mesh: particle, phase, baseZ });
+      }
+      core.visible = false;
+      outer.visible = false;
+      groundGlow.visible = false;
+    }
+
+    const trail: THREE.Mesh[] = [];
+    const trailHistory: THREE.Vector3[] = [];
+    for (let i = 0; i < 6; i++) {
+      const r = (isFirewarriorBlast ? 0.2 : 0.26) * (1 - i * 0.13);
+      const ember = new THREE.Mesh(
+        new THREE.SphereGeometry(r, 8, 6),
+        new THREE.MeshBasicMaterial({
+          color: isFirewarriorBlast
+            ? i < 2
+              ? 0xffc64b
+              : 0xe64a19
+            : isConvert
+              ? i < 2
+                ? 0x9cf3ff
+                : 0x2688ff
+              : isLandbridge
+                ? i < 2
+                  ? 0xa4ffd0
+                  : 0x2bbf6b
+                : isEarthquake
+                  ? i < 2
+                    ? 0xffc857
+                    : 0xd94816
+                  : isGreenCast
+                    ? i < 2
+                      ? 0x6bffa8
+                      : 0x148c44
+                    : isSunlightCast
+                      ? i < 2
+                        ? 0xffe066
+                        : 0xd98a0b
+                      : isEnemyCast
+                        ? i < 2
+                          ? 0xff547c
+                          : 0xaa1a42
+                        : i < 2
+                          ? 0x121018
+                          : i < 4
+                            ? 0x262230
+                            : 0x473d34,
+          transparent: true,
+          opacity: (isBlackFireball ? 0.82 : 0.74) - i * 0.11,
+          depthWrite: false,
+        }),
+      );
+      ember.position.copy(startPos);
+      if (visual) ember.visible = false;
+      if (isConvert) ember.visible = false;
+      g.add(ember);
+      trail.push(ember);
+      trailHistory.push(startPos.clone());
+    }
+
+    core.position.copy(startPos);
+    outer.position.copy(startPos);
+    groundGlow.userData.groundHug = true;
+    const targetGroundS = terrain.sampleHeight(targetPos.x, targetPos.z);
+    if (isEarthquake) {
+      // Show subtle ground seismic tremor glow right where Earthquake will hit during cast wind-up
+      groundGlow.position.set(
+        targetPos.x,
+        (targetGroundS ? targetGroundS.y : targetPos.y) + 0.06,
+        targetPos.z,
+      );
+      groundGlow.scale.setScalar(1.4);
+    } else {
+      groundGlow.position.set(startPos.x, casterPos.y + 0.06, startPos.z);
+    }
+
+    worldGroup.add(g);
+    const fireball: ActiveFireball = {
+      spellKind,
+      owner,
+      casterTeam,
+      group: g,
+      visual,
+      blastRockGeometry,
+      blastRockMaterial,
+      blastHaloMaterial,
+      blastFlameGeometry,
+      blastFlameParticles,
+      convertSmokeTexture,
+      convertSmokePuffs,
+      core,
+      outer,
+      groundGlow,
+      trail,
+      trailHistory,
+      casterOrigin: casterPos.clone(),
+      currentPos: startPos.clone(),
+      targetPos: new THREE.Vector3(
+        targetPos.x,
+        targetGroundS ? targetGroundS.y : targetPos.y,
+        targetPos.z,
+      ),
+      homingTarget,
+      age: 0,
+      maxLifetime: 4.5,
+      effectRadius,
+      onBlastArea,
+      onConvertWildman,
+      hooks,
+      earthquakeOrientation: eqOrient,
+      dummyNoDamage,
+      castDelay: isEarthquake ? 0.34 : 0,
+    };
+    activeFireballs.push(fireball);
+    return fireball;
+  };
+
+  const launchFirewarriorBlast = (
+    casterTeam: AllTeamId,
+    origin: THREE.Vector3,
+    targetPos: THREE.Vector3,
+    dummyNoDamage = false,
+  ) => {
+    launchBlastFireball(
+      casterTeam === 1 ? 'player' : 'enemy',
+      origin,
+      targetPos,
+      FIREWARRIOR_BLAST_AOE_RADIUS,
+      null,
+      undefined,
+      'firewarrior_blast',
+      undefined,
+      casterTeam,
+      undefined,
+      undefined,
+      dummyNoDamage,
+    );
+  };
+
+  const pushEnemy = (
+    enemyId: string,
+    dirX: number,
+    dirZ: number,
+    pushForce: number,
+  ) => {
+    const enemy = enemies.get(enemyId);
+    if (!enemy || !enemy.alive || enemy.airborne.active) return;
+    const len = Math.max(0.001, Math.hypot(dirX, dirZ));
+    const nx = enemy.root.position.x + (dirX / len) * pushForce;
+    const nz = enemy.root.position.z + (dirZ / len) * pushForce;
+    const s = terrain.sampleHeight(nx, nz);
+    const seaWord = terrain.getLevelMap().seaLevelWord;
+    if (!s || s.word <= seaWord + 2) {
+      // Shoved straight into water -> splash & drown!
+      const waterY = terrain.getLevelMap().waterY;
+      enemy.root.position.set(nx, waterY, nz);
+      spawnWaterSplash(nx, waterY, nz);
+      damageEnemy(enemy.id, 999, 1);
+      return;
+    }
+    enemy.root.position.set(nx, s.y, nz);
+    enemy.aiWaypoints = [];
+  };
+
+  // =========================================================================
+  // 6. CORE INTERACTION API
+  // =========================================================================
+  const syncEarthquakeCursorOrientation = () => {
+    eqCursorGroup.rotation.y =
+      earthquakeOrientation === 'horizontal' ? 0 : Math.PI / 2;
+  };
+
+  const getSpellCursorColor = (spellId: SpellId): number =>
+    spellId === 'swarm' ? SWARM_CURSOR_COLOR : SPELL_BY_ID[spellId].colorHex;
+
+  const toggleEarthquakeOrientation = (): EarthquakeOrientation => {
+    earthquakeOrientation =
+      earthquakeOrientation === 'horizontal' ? 'vertical' : 'horizontal';
+    syncEarthquakeCursorOrientation();
+    return earthquakeOrientation;
+  };
+
+  const selectSpell = (spellId: SpellId | null): boolean => {
+    if (spellId === null) {
+      activeSpell = null;
+      spellCursorGroup.visible = false;
+      eqCursorGroup.visible = false;
+      eqCursorIconSprite.visible = false;
+      return true;
+    }
+    if (status !== 'alive' || gameOver) {
+      return false;
+    }
+    activeSpell = activeSpell === spellId ? null : spellId;
+    if (activeSpell) {
+      const def = SPELL_BY_ID[activeSpell];
+      auraDiscMat.color.setHex(0x08080c);
+      auraOuterMat.color.setHex(0x08080c);
+      auraInnerMat.color.setHex(0x08080c);
+      auraMoteMat.color.setHex(0x08080c);
+      cursorRingMat.color.setHex(getSpellCursorColor(activeSpell));
+      cursorRing.scale.setScalar(def.effectRadius * 0.42);
+      cursorRing.visible = activeSpell !== 'earthquake';
+      eqCursorGroup.visible = activeSpell === 'earthquake';
+      eqCursorIconSprite.visible = activeSpell === 'earthquake';
+      syncEarthquakeCursorOrientation();
+      auraGroup.visible = true;
+    } else {
+      spellCursorGroup.visible = false;
+      eqCursorGroup.visible = false;
+      eqCursorIconSprite.visible = false;
+    }
+    return true;
+  };
+
+  const getEffectiveSpellRange = (spellId: SpellId): number => {
+    const base = SPELL_BY_ID[spellId].range;
+    return garrisonedTowerId && garrisonedBuildingKind === 'guard_tower'
+      ? base + GENERAL_TOWER_SPELL_RANGE_BONUS
+      : base;
+  };
+
+  const exitGuardTower = (
+    doorPosOverride?: THREE.Vector3,
+    silent = false,
+  ): boolean => {
+    if (!garrisonedTowerId) return false;
+    const prevId = garrisonedTowerId;
+    const prevKind = garrisonedBuildingKind;
+    garrisonedTowerId = null;
+    garrisonedBuildingKind = null;
+    pendingEnterTower = null;
+    generalSprite.visible = true;
+    generalShadow.visible = true;
+    generalHitMesh.position.y = 1.25;
+    const exitSpot = doorPosOverride ?? garrisonedTowerDoorPos;
+    const s = terrain.sampleHeight(exitSpot.x, exitSpot.z);
+    generalRoot.position.set(
+      exitSpot.x,
+      s ? s.y : exitSpot.y,
+      exitSpot.z,
+    );
+    syncGeneralSample();
+    lastExitGuardTowerCallback?.(prevId);
+    if (!silent) {
+      lastNoticeCallback?.(
+        prevKind === 'hut'
+          ? 'Black Wizard exited the Hut.'
+          : 'Black Wizard exited the Guard Tower.',
+      );
+    }
+    return true;
+  };
+
+  const commandEnterGuardTower = (tower: {
+    id: string;
+    kind?: 'guard_tower' | 'hut';
+    position: THREE.Vector3;
+    doorPosition: THREE.Vector3;
+  }): boolean => {
+    if (status !== 'alive' || gameOver) return false;
+    if (garrisonedTowerId === tower.id) return true;
+    if (garrisonedTowerId) {
+      exitGuardTower(undefined, true);
+    }
+    pendingSpellOrder = null;
+    pendingSpellRing.visible = false;
+    pendingEnterTower = {
+      id: tower.id,
+      kind: tower.kind ?? 'guard_tower',
+      position: tower.position.clone(),
+      doorPosition: tower.doorPosition.clone(),
+    };
+    const path = terrain.buildPath(generalRoot.position, tower.doorPosition);
+    if (path.length > 0) {
+      waypoints = path;
+      return true;
+    }
+    if (generalRoot.position.distanceTo(tower.doorPosition) <= 4.0) {
+      waypoints = [tower.doorPosition.clone()];
+      return true;
+    }
+    pendingEnterTower = null;
+    return false;
+  };
+
+  const isPointWithinSpellRange = (
+    spellId: SpellId,
+    point: THREE.Vector3,
+  ): boolean => {
+    if (status !== 'alive') return false;
+    const dist = Math.hypot(
+      point.x - generalRoot.position.x,
+      point.z - generalRoot.position.z,
+    );
+    return dist <= getEffectiveSpellRange(spellId) + 0.25;
+  };
+
+  const isPointInSpellRange = (point: THREE.Vector3): boolean => {
+    if (!activeSpell || status !== 'alive') return false;
+    return isPointWithinSpellRange(activeSpell, point);
+  };
+
+  const updateSpellCursor = (
+    point: THREE.Vector3 | null,
+    isHomingLock = false,
+  ): boolean => {
+    if (!activeSpell || !point || status !== 'alive') {
+      spellCursorGroup.visible = false;
+      return false;
+    }
+    const def = SPELL_BY_ID[activeSpell];
+    const inRange = isPointInSpellRange(point);
+    const s = terrain.sampleHeight(point.x, point.z);
+    const waterSurfaceY = terrain.getLevelMap().waterY + 0.08;
+    const cursorY =
+      activeSpell === 'landbridge'
+        ? Math.max(s ? s.y : point.y, waterSurfaceY)
+        : s
+          ? s.y
+          : point.y;
+    spellCursorGroup.visible = true;
+    spellCursorGroup.position.set(point.x, cursorY, point.z);
+    if (activeSpell === 'earthquake') {
+      cursorRing.visible = false;
+      eqCursorGroup.visible = true;
+      eqCursorIconSprite.visible = true;
+      syncEarthquakeCursorOrientation();
+      eqCursorBarMat.color.setHex(inRange ? 0xffffff : 0xffc8c8);
+      eqCursorBarMat.opacity = inRange ? 0.36 : 0.18;
+      eqCursorIconMat.opacity = inRange ? 0.96 : 0.6;
+    } else if (
+      isHomingLock &&
+      (activeSpell === 'blast' || activeSpell === 'convert')
+    ) {
+      cursorRing.visible = true;
+      eqCursorGroup.visible = false;
+      eqCursorIconSprite.visible = false;
+      cursorRing.scale.setScalar(inRange ? 1.2 : 1.05);
+      cursorRingMat.color.setHex(
+        inRange
+          ? activeSpell === 'convert'
+            ? 0xaef6ff
+            : 0xffe066
+          : 0xef5b5b,
+      );
+      cursorRingMat.opacity = inRange ? 0.96 : 0.6;
+    } else {
+      cursorRing.visible = true;
+      eqCursorGroup.visible = false;
+      eqCursorIconSprite.visible = false;
+      cursorRing.scale.setScalar(def.effectRadius * 0.42);
+      cursorRingMat.color.setHex(inRange ? getSpellCursorColor(activeSpell) : 0xef5b5b);
+      cursorRingMat.opacity = inRange
+        ? activeSpell === 'swarm' ? 0.82 : 0.9
+        : 0.55;
+    }
+    return inRange;
+  };
+
+  const commandMoveTo = (
+    targetPoint: THREE.Vector3,
+    keepPendingSpell = false,
+  ): boolean => {
+    if (status !== 'alive' || gameOver) return false;
+    generalPatrolActive = false;
+    generalPatrolAreas.length = 0;
+    generalPatrolLoop.length = 0;
+    if (!keepPendingSpell) {
+      pendingSpellOrder = null;
+      pendingSpellRing.visible = false;
+      pendingEnterTower = null;
+    }
+    if (garrisonedTowerId) {
+      exitGuardTower(undefined, true);
+    }
+    const path = terrain.buildPath(generalRoot.position, targetPoint);
+    if (path.length === 0) return false;
+    waypoints = path;
+    return true;
+  };
+
+  const queueCirclePatrolArea = (
+    center: THREE.Vector3,
+  ): 'added' | 'full' | 'unreachable' => {
+    if (status !== 'alive' || gameOver) return 'unreachable';
+    if (generalPatrolAreas.length >= 6) return 'full';
+    const circle: THREE.Vector3[] = [];
+    const radius = 5.0;
+    for (let i = 0; i < 8; i += 1) {
+      const angle = (i / 8) * Math.PI * 2;
+      const x = center.x + Math.cos(angle) * radius;
+      const z = center.z + Math.sin(angle) * radius;
+      const sample = terrain.sampleHeight(x, z);
+      if (sample?.walkable) circle.push(new THREE.Vector3(x, sample.y, z));
+    }
+    if (circle.length < 4) return 'unreachable';
+    if (!generalPatrolActive) {
+      const initialIndex = circle.findIndex((point) =>
+        terrain.buildPath(generalRoot.position, point).length > 0,
+      );
+      if (initialIndex < 0) return 'unreachable';
+      generalPatrolLoop.push(...circle);
+      generalPatrolCursor = initialIndex;
+      waypoints = terrain.buildPath(generalRoot.position, circle[initialIndex]);
+      generalPatrolActive = true;
+    } else {
+      generalPatrolLoop.push(...circle);
+    }
+    generalPatrolAreas.push(center.clone());
+    return 'added';
+  };
+
+  const advanceGeneralPatrol = (): void => {
+    if (!generalPatrolActive || generalPatrolLoop.length === 0) return;
+    for (let i = 0; i < generalPatrolLoop.length; i += 1) {
+      generalPatrolCursor = (generalPatrolCursor + 1) % generalPatrolLoop.length;
+      const path = terrain.buildPath(
+        generalRoot.position,
+        generalPatrolLoop[generalPatrolCursor],
+      );
+      if (path.length > 0) {
+        waypoints = path;
+        return;
+      }
+    }
+    generalPatrolActive = false;
+    generalPatrolAreas.length = 0;
+    generalPatrolLoop.length = 0;
+  };
+
+  const commandWalkTowardSpellTarget = (
+    spellId: SpellId,
+    targetPoint: THREE.Vector3,
+  ): boolean => {
+    if (status !== 'alive' || gameOver) return false;
+    generalPatrolActive = false;
+    generalPatrolAreas.length = 0;
+    generalPatrolLoop.length = 0;
+    pendingEnterTower = null;
+    if (garrisonedTowerId) {
+      exitGuardTower(undefined, true);
+    }
+    // Try direct path to the target point first
+    const direct = terrain.buildPath(generalRoot.position, targetPoint);
+    if (direct.length > 0) {
+      waypoints = direct;
+      return true;
+    }
+    // If targetPoint is on water/cliff, find a reachable walkable spot stepping back toward General within spell range
+    const effRange = getEffectiveSpellRange(spellId);
+    const toGenX = generalRoot.position.x - targetPoint.x;
+    const toGenZ = generalRoot.position.z - targetPoint.z;
+    const totalDist = Math.max(0.01, Math.hypot(toGenX, toGenZ));
+    const ux = toGenX / totalDist;
+    const uz = toGenZ / totalDist;
+    const candidate = new THREE.Vector3();
+
+    const stepDists = [
+      Math.min(effRange * 0.55, totalDist * 0.5),
+      Math.min(effRange * 0.82, totalDist * 0.7),
+      Math.min(effRange * 0.95, totalDist * 0.85),
+    ];
+    for (const backDist of stepDists) {
+      for (const angleOffset of [0, 0.35, -0.35, 0.75, -0.75]) {
+        const cosA = Math.cos(angleOffset);
+        const sinA = Math.sin(angleOffset);
+        const rx = ux * cosA - uz * sinA;
+        const rz = ux * sinA + uz * cosA;
+        const cx = targetPoint.x + rx * backDist;
+        const cz = targetPoint.z + rz * backDist;
+        const s = terrain.sampleHeight(cx, cz);
+        if (!s || !s.walkable) continue;
+        candidate.set(cx, s.y, cz);
+        const path = terrain.buildPath(generalRoot.position, candidate);
+        if (path.length > 0) {
+          waypoints = path;
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const executeSpellCast = (
+    spellId: SpellId,
+    targetPoint: THREE.Vector3,
+    hooks: SpellCastHooks,
+    homingTarget: BlastHomingTarget | null = null,
+    castEqOrientation: EarthquakeOrientation = earthquakeOrientation,
+  ) => {
+    const def = SPELL_BY_ID[spellId];
+    const castPos = targetPoint.clone();
+    const s = terrain.sampleHeight(castPos.x, castPos.z);
+    if (s) castPos.y = s.y;
+
+    // Spend 1 stored charge!
+    spellCharges[spellId] = Math.max(0, spellCharges[spellId] - 1);
+    spellCooldowns[spellId] = def.cooldown;
+
+    // BLAST TRICK (Fall Damage Cancel): Casting ANY spell mid-air cancels incoming 700 fall damage!
+    let blastTrickTriggered = false;
+    if (
+      generalAirborne.active &&
+      generalAirborne.pendingFallDamage > 0 &&
+      !generalAirborne.fallDamageCancelled
+    ) {
+      generalAirborne.fallDamageCancelled = true;
+      blastTrickTriggered = true;
+      spawnSpellVfx(
+        'blast_trick',
+        new THREE.Vector3(
+          generalRoot.position.x,
+          generalAirborne.worldY,
+          generalRoot.position.z,
+        ),
+      );
+      spawnIncantationLabel(
+        'FALL CANCELLED!',
+        new THREE.Vector3(
+          generalRoot.position.x,
+          generalAirborne.worldY,
+          generalRoot.position.z,
+        ),
+        '#7ef6ff',
+        2.5,
+      );
+      hooks.onPlayBlastTrick?.();
+    }
+
+    const castOriginY = generalAirborne.active
+      ? generalAirborne.worldY
+      : generalRoot.position.y +
+        (garrisonedTowerId
+          ? garrisonedBuildingKind === 'hut'
+            ? 2.6
+            : 4.3
+          : 0);
+
+    // Chant the spell incantation above the General (e.g. "Ta-ka!" for Blast)
+    spawnIncantationLabel(
+      `"${def.incantation}!"`,
+      new THREE.Vector3(
+        generalRoot.position.x,
+        castOriginY,
+        generalRoot.position.z,
+      ),
+      def.accentColor,
+      blastTrickTriggered ? 3.5 : garrisonedTowerId ? 2.1 : 2.9,
+    );
+
+    // Face toward cast location & play cast animation (same fast timing for Convert & Blast)
+    const dx = castPos.x - generalRoot.position.x;
+    const dz = castPos.z - generalRoot.position.z;
+    setGeneralFacingToward(dx, dz);
+    castAnimTimer = 0.85;
+    blastArcaneCastTimer = spellId === 'blast' ? 0.85 : 0;
+    if (spellId === 'blast' || spellId === 'lightning') {
+      generalCombatHpTimer = 2.4;
+    }
+
+    let notice = `Black Wizard chanted "${def.incantation}!"`;
+
+    const launchOrigin = new THREE.Vector3(
+      generalRoot.position.x,
+      castOriginY,
+      generalRoot.position.z,
+    );
+
+    if (spellId === 'convert') {
+      const fireball = launchBlastFireball(
+        'player',
+        launchOrigin,
+        castPos,
+        def.effectRadius,
+        homingTarget,
+        undefined,
+        'convert',
+        hooks.onConvertWildman,
+      );
+      if (homingTarget) {
+        fireball.homingRange = getEffectiveSpellRange(spellId);
+      }
+      notice = homingTarget
+        ? `"Tsunama!" Convert orb locked onto Wildman!`
+        : `"Tsunama!" Convert orb launched!`;
+    } else if (spellId === 'blast') {
+      const fireball = launchBlastFireball(
+        'player',
+        launchOrigin,
+        castPos,
+        def.effectRadius,
+        homingTarget,
+        hooks.onBlastArea,
+        'blast',
+      );
+      if (homingTarget) {
+        fireball.homingRange = getEffectiveSpellRange(spellId);
+      }
+      notice = homingTarget
+        ? `"Ta-ka!" Homing Blast locked onto target!`
+        : `"Ta-ka!" Splash Blast launched!`;
+    } else if (spellId === 'lightning') {
+      // Lightning uses the same crisp travel delay timing as Blast
+      const castDist = Math.hypot(
+        castPos.x - generalRoot.position.x,
+        castPos.z - generalRoot.position.z,
+      );
+      const strikeDelay = Math.max(0.16, castDist / BLAST_FIREBALL_SPEED);
+      queueLightningStrike(
+        'player',
+        launchOrigin,
+        castPos,
+        strikeDelay,
+        0,
+        hooks,
+      );
+      notice = `"Shoka!" Lightning called down (${strikeDelay.toFixed(2)}s strike delay)!`;
+    } else if (spellId === 'landbridge') {
+      launchBlastFireball(
+        'player',
+        launchOrigin,
+        castPos,
+        def.effectRadius,
+        null,
+        undefined,
+        'landbridge',
+        undefined,
+        1,
+        hooks,
+      );
+      notice = `"Tuscatsi!" Landbridge surging toward target!`;
+    } else if (spellId === 'ghost_army') {
+      spawnSpellVfx('convert', castPos);
+      const spawnedMsg = hooks.onSpawnGhostArmy?.(castPos.x, castPos.z);
+      notice =
+        spawnedMsg ||
+        `"Tusa!" Ghost Army summoned — 6 spectral Knights materialize!`;
+    } else if (spellId === 'tornado') {
+      spawnTornadoCyclone(castPos, dx, dz, 1, hooks);
+      notice = `"Joo-wai!" Roaming Tornado unleashed — sweeping up structures along its path!`;
+    } else if (spellId === 'swarm') {
+      spawnSpellVfx('convert', castPos);
+      spawnSwarmCloud(castPos, def.effectRadius, 1, hooks);
+      notice = `"Vunaga!" Swarm unleashed — flushing enemies out of Huts and scattering defenders!`;
+    } else if (spellId === 'erode') {
+      const erodeRes = terrain.castErode(castPos.x, castPos.z, def.effectRadius);
+      spawnSpellVfx('water_splash', castPos);
+      syncGeneralSample();
+      hooks.onLandbridgeComplete?.();
+      notice = erodeRes.sunkToWater
+        ? `"Erode!" Land washed into the sea — sinking coastal foundations!`
+        : erodeRes.modified
+          ? `"Erode!" Earth collapsed downward toward sea level!`
+          : `"Erode!" Terrain is already below sea level.`;
+    } else if (spellId === 'flatten') {
+      const flatRes = terrain.castFlatten(castPos.x, castPos.z, def.effectRadius);
+      spawnSpellVfx('landbridge', castPos);
+      syncGeneralSample();
+      hooks.onLandbridgeComplete?.();
+      notice = flatRes.raisedShore
+        ? `"Tusa!" Shoreline raised and flattened into buildable ground!`
+        : flatRes.modified
+          ? `"Tusa!" Terrain flattened into buildable ground!`
+          : `"Tusa!" Ground is already flat (or cast near a shoreline to raise land).`;
+    } else if (spellId === 'firestorm') {
+      spawnSpellVfx('blast', castPos);
+      activeFirestormBarrages.push({
+        center: castPos.clone(),
+        radius: def.effectRadius,
+        age: 0,
+        duration: 6.0,
+        nextMeteorAt: 0.05,
+        casterTeam: 1,
+        hooks,
+      });
+      notice = `"Firo!" Blazing Firestorm meteor barrage raining from the sky!`;
+    } else if (spellId === 'volcano') {
+      spawnSpellVfx('earthquake', castPos);
+      spawnVolcanoEruption(castPos, 1, hooks);
+      notice = `"Vol-ka!" Cataclysmic Volcano erupted!`;
+    } else if (spellId === 'earthquake') {
+      launchBlastFireball(
+        'player',
+        launchOrigin,
+        castPos,
+        def.effectRadius,
+        null,
+        undefined,
+        'earthquake',
+        undefined,
+        1,
+        hooks,
+        castEqOrientation,
+      );
+      const axisLabel =
+        castEqOrientation === 'horizontal' ? 'Horizontal' : 'Vertical';
+      notice = `"Lakaii!" ${axisLabel} Earthquake unleashed!`;
+    }
+
+    if (blastTrickTriggered) {
+      notice = `Blast Trick! Mid-air ${def.name} cancelled ${BLAST_FALL_DAMAGE_DISPLAY} fall damage!`;
+    }
+
+    return {
+      casted: true,
+      spellId,
+      blastTrickTriggered,
+      notice,
+    };
+  };
+
+  const tryCastActiveSpellAt = (
+    targetPoint: THREE.Vector3,
+    hooks: SpellCastHooks,
+    homingTarget: BlastHomingTarget | null = null,
+  ) => {
+    if (!activeSpell || status !== 'alive' || gameOver) {
+      return { casted: false };
+    }
+    const def = SPELL_BY_ID[activeSpell];
+
+    if (activeSpell === 'earthquake') {
+      const sample = terrain.sampleHeight(targetPoint.x, targetPoint.z);
+      if (!sample || sample.word <= terrain.getLevelMap().seaLevelWord + 14) {
+        return {
+          casted: false,
+          notice: `Earthquake ("Lakaii") only affects land — cannot be cast on open water.`,
+        };
+      }
+    }
+
+    if (spellCharges[activeSpell] <= 0) {
+      spellChargingEnabled[activeSpell] = true;
+      const pct = Math.round((spellChargeMana[activeSpell] / def.manaCost) * 100);
+      return {
+        casted: false,
+        noCharges: true,
+        notice: `${def.name} has 0/${def.maxCharges} charges (${pct}% of ${def.displayManaCost.toLocaleString()} Mana).`,
+      };
+    }
+
+    if (!isPointWithinSpellRange(activeSpell, targetPoint)) {
+      pendingSpellOrder = {
+        spellId: activeSpell,
+        targetPoint: targetPoint.clone(),
+        hooks,
+        homingTarget,
+        repathTimer: 0.45,
+        earthquakeOrientation:
+          activeSpell === 'earthquake' ? earthquakeOrientation : undefined,
+      };
+      if (!generalAirborne.active) {
+        const hasPath = commandWalkTowardSpellTarget(activeSpell, targetPoint);
+        if (!hasPath) {
+          pendingSpellOrder = null;
+          pendingSpellRing.visible = false;
+          return {
+            casted: false,
+            outOfRange: true,
+            notice: `Cannot reach target for ${def.name} — path blocked.`,
+          };
+        }
+      }
+      return {
+        casted: false,
+        outOfRange: true,
+        notice: `Target outside ${def.name} Range ${def.rangeDisplay} — Black Wizard moving into range to cast.`,
+      };
+    }
+
+    if (spellCooldowns[activeSpell] > 0.05) {
+      return {
+        casted: false,
+        onCooldown: true,
+        notice: `${def.name} is recharging (${spellCooldowns[activeSpell].toFixed(1)}s).`,
+      };
+    }
+
+    pendingSpellOrder = null;
+    pendingSpellRing.visible = false;
+    return executeSpellCast(activeSpell, targetPoint, hooks, homingTarget);
+  };
+
+  const getEnemyGeneralTitle = (team: RivalTeamId): string =>
+    RIVAL_TEAM_NAMES[team].genLabel;
+
+  const getKillingTeamTitle = (team: AllTeamId): string =>
+    team === 1 ? 'Your Tribe' : `${RIVAL_TEAM_NAMES[team].prefix} Tribe`;
+
+  const awardEnemyGeneralManaToKiller = (
+    deadGeneral: EnemyEntity,
+    killerTeam: AllTeamId | null,
+  ) => {
+    if (!deadGeneral.isGeneral) return;
+    if (!killerTeam || killerTeam === deadGeneral.team) return;
+
+    // Killing an enemy General transfers 25% of her partially charged spell mana to the killing tribe!
+    const partialSpellMana =
+      deadGeneral.aiSpellProgress.blast +
+      deadGeneral.aiSpellProgress.lightning +
+      deadGeneral.aiSpellProgress.earthquake +
+      deadGeneral.aiManaPool;
+    const claimedMana = Math.max(
+      25,
+      Math.round(partialSpellMana * GENERAL_DEATH_MANA_LOSS_RATIO),
+    );
+    const displayClaimed = Math.round(claimedMana * MANA_DISPLAY_MULTIPLIER);
+    const victimName = getEnemyGeneralTitle(deadGeneral.team);
+    const deathPos = deadGeneral.root.position.clone();
+
+    if (killerTeam === 1) {
+      const consumedDirectly =
+        status === 'alive' ? allocateSpellMana(claimedMana) : 0;
+      const overflowMana = Math.max(0, claimedMana - consumedDirectly);
+      if (overflowMana > 0) {
+        lastGainManaCallback?.(overflowMana);
+      }
+      spawnIncantationLabel(
+        `+${displayClaimed.toLocaleString()} MANA!`,
+        deathPos,
+        '#ffe47a',
+        3.4,
+      );
+      lastNoticeCallback?.(
+        `Your tribe slew the ${victimName} and claimed 25% (${displayClaimed.toLocaleString()} Mana) of her spell charge!`,
+      );
+    } else {
+      let killerGen: EnemyEntity | null = null;
+      for (const candidate of enemies.values()) {
+        if (candidate.alive && candidate.isGeneral && candidate.team === killerTeam) {
+          killerGen = candidate;
+          break;
+        }
+      }
+      if (killerGen) {
+        killerGen.aiManaPool += claimedMana;
+      } else {
+        pendingReincarnateBonusMana[killerTeam] += claimedMana;
+      }
+      const accent =
+        killerTeam === 4
+          ? '#6ef09c'
+          : killerTeam === 3
+            ? '#ffe066'
+            : '#ff7070';
+      spawnIncantationLabel(
+        `+${displayClaimed.toLocaleString()} MANA!`,
+        deathPos,
+        accent,
+        3.3,
+      );
+      lastNoticeCallback?.(
+        `${getKillingTeamTitle(killerTeam)} slew the ${victimName} and claimed ${displayClaimed.toLocaleString()} Mana!`,
+      );
+    }
+  };
+
+  const damageEnemy = (
+    enemyId: string,
+    amount: number,
+    attackerTeam?: AllTeamId,
+  ): boolean => {
+    const enemy = enemies.get(enemyId);
+    if (!enemy || !enemy.alive) return false;
+    if (attackerTeam && attackerTeam !== enemy.team) {
+      enemy.lastAttackerTeam = attackerTeam;
+    }
+    enemy.hp = Math.max(0, enemy.hp - amount);
+    enemy.combatHpTimer = 2.4;
+    const pct = enemy.hp / enemy.maxHp;
+    enemy.hpBarFill.scale.x = Math.max(0.001, pct);
+    const halfWidth = enemy.isGeneral ? 0.64 : 0.54;
+    enemy.hpBarFill.position.x = -(1 - pct) * halfWidth;
+
+    if (enemy.isGeneral && enemy.hp > 0 && amount > 0) {
+      triggerGeneralScream(false);
+    }
+
+    if (enemy.hp <= 0) {
+      const wasGeneral = enemy.isGeneral;
+      const enemyTeam = enemy.team;
+      const killerTeam = attackerTeam ?? enemy.lastAttackerTeam;
+      enemy.alive = false;
+      if (selectedEnemyId === enemyId) selectedEnemyId = null;
+      if (hoveredEnemyId === enemyId) hoveredEnemyId = null;
+      if (wasGeneral) {
+        awardEnemyGeneralManaToKiller(enemy, killerTeam);
+      }
+      disposeEnemyEntity(enemy);
+      enemies.delete(enemyId);
+      if (wasGeneral) {
+        if (enemyTeam >= 5) {
+          triggerExtraTeamGeneralReincarnation(enemyTeam as ExtraRivalTeamId);
+        } else if (enemyTeam === 4) {
+          triggerTeam4GeneralReincarnation();
+        } else if (enemyTeam === 3) {
+          triggerTeam3GeneralReincarnation();
+        } else {
+          triggerEnemyGeneralReincarnation();
+        }
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const damageWildman = (wildmanId: string, amount: number): boolean => {
+    const w = wildmen.get(wildmanId);
+    if (!w) return false;
+    w.hp = Math.max(0, w.hp - amount);
+    if (w.hp <= 0) {
+      disposeWildmanEntity(w);
+      wildmen.delete(wildmanId);
+      return true;
+    }
+    return false;
+  };
+
+  const findSafeFleePoint = (
+    fromPos: THREE.Vector3,
+    hazardX: number,
+    hazardZ: number,
+    fleeDist = 12.5,
+  ): THREE.Vector3 | null => {
+    let awayX = fromPos.x - hazardX;
+    let awayZ = fromPos.z - hazardZ;
+    const len = Math.hypot(awayX, awayZ);
+    if (len < 0.05) {
+      const randAngle = Math.random() * Math.PI * 2;
+      awayX = Math.cos(randAngle);
+      awayZ = Math.sin(randAngle);
+    } else {
+      awayX /= len;
+      awayZ /= len;
+    }
+    const baseAngle = Math.atan2(awayZ, awayX);
+    const angleOffsets = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, Math.PI];
+    const dists = [fleeDist, fleeDist * 0.72, fleeDist * 1.25];
+    for (const d of dists) {
+      for (const offset of angleOffsets) {
+        const a = baseAngle + offset;
+        const tx = fromPos.x + Math.cos(a) * d;
+        const tz = fromPos.z + Math.sin(a) * d;
+        const s = terrain.sampleHeight(tx, tz);
+        if (s && s.walkable) {
+          return new THREE.Vector3(tx, s.y, tz);
+        }
+      }
+    }
+    return null;
+  };
+
+  const warnGeneralsOfIncomingFirestorm = (
+    worldX: number,
+    worldZ: number,
+    warnRadius: number,
+  ): boolean => {
+    let playerGeneralFled = false;
+
+    // 1. Player Black Wizard instinctively runs away from incoming Firestorm fireball
+    if (status === 'alive' && !gameOver) {
+      const dist = Math.hypot(
+        generalRoot.position.x - worldX,
+        generalRoot.position.z - worldZ,
+      );
+      if (dist <= warnRadius) {
+        const safe = findSafeFleePoint(generalRoot.position, worldX, worldZ, 13.0);
+        if (safe) {
+          commandMoveTo(safe, false);
+          playerGeneralFled = true;
+        }
+      }
+    }
+
+    // 2. AI Generals (Teams 2, 3, 4) also bolt away from incoming Firestorm fireballs
+    for (const enemy of enemies.values()) {
+      if (!enemy.alive || !enemy.isGeneral) continue;
+      const dist = Math.hypot(
+        enemy.root.position.x - worldX,
+        enemy.root.position.z - worldZ,
+      );
+      if (dist <= warnRadius) {
+        const safe = findSafeFleePoint(enemy.root.position, worldX, worldZ, 13.0);
+        if (safe) {
+          enemy.patrolTarget.copy(safe);
+          enemy.aiWaypoints = terrain.buildPath(enemy.root.position, safe);
+          enemy.waitTimer = 0;
+        }
+      }
+    }
+
+    return playerGeneralFled;
+  };
+
+  const handleFirestormImpact = (
+    worldX: number,
+    worldZ: number,
+    blastRadius: number,
+    fleeRadius: number,
+  ): {
+    enemyFollowersKilled: number;
+    wildmenKilled: number;
+    playerGeneralFled: boolean;
+  } => {
+    let enemyFollowersKilled = 0;
+    let wildmenKilled = 0;
+
+    // Kill all rival followers (non-Generals) caught inside the Firestorm impact zone
+    const enemyIdsToKill: string[] = [];
+    for (const enemy of enemies.values()) {
+      if (!enemy.alive || enemy.isGeneral) continue;
+      const dist = Math.hypot(
+        enemy.root.position.x - worldX,
+        enemy.root.position.z - worldZ,
+      );
+      if (dist <= blastRadius) {
+        enemyIdsToKill.push(enemy.id);
+      }
+    }
+    for (const id of enemyIdsToKill) {
+      if (damageEnemy(id, 999)) {
+        enemyFollowersKilled++;
+      }
+    }
+
+    // Kill all Wildmen caught inside the Firestorm impact zone
+    const wildmanIdsToKill: string[] = [];
+    for (const w of wildmen.values()) {
+      const dist = Math.hypot(
+        w.root.position.x - worldX,
+        w.root.position.z - worldZ,
+      );
+      if (dist <= blastRadius) {
+        wildmanIdsToKill.push(w.id);
+      }
+    }
+    for (const id of wildmanIdsToKill) {
+      if (damageWildman(id, 999)) {
+        wildmenKilled++;
+      }
+    }
+
+    // Any General near the impact sprints away cleanly
+    const playerGeneralFled = warnGeneralsOfIncomingFirestorm(
+      worldX,
+      worldZ,
+      fleeRadius,
+    );
+
+    return { enemyFollowersKilled, wildmenKilled, playerGeneralFled };
+  };
+
+  const getTeamLabel = (team: RivalTeamId): string =>
+    `Team ${team}'s ${RIVAL_TEAM_NAMES[team].genLabel}`;
+
+  /**
+   * Jörmungandr coastal fire-breath sweep: kills followers and Wildmen caught on
+   * the burning shoreline and scorches / kills Generals standing in the fire.
+   */
+  const handleJormungandFireImpact = (
+    worldX: number,
+    worldZ: number,
+    fireRadius: number,
+  ): {
+    enemyFollowersKilled: number;
+    wildmenKilled: number;
+    generalsKilled: number;
+    playerGeneralKilled: boolean;
+  } => {
+    let enemyFollowersKilled = 0;
+    let wildmenKilled = 0;
+    let generalsKilled = 0;
+    let playerGeneralKilled = false;
+
+    // 1. Player General caught in Jörmungandr's dragonfire on the shore
+    if (status === 'alive') {
+      const dx = generalRoot.position.x - worldX;
+      const dz = generalRoot.position.z - worldZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= fireRadius) {
+        hp = Math.max(0, hp - 10.5);
+        generalCombatHpTimer = 2.6;
+        if (hp <= 0) {
+          playerGeneralKilled = true;
+          generalsKilled++;
+          status = 'reincarnating';
+          reincarnateTimer = GENERAL_REINCARNATION_SECONDS;
+          activeSpell = null;
+          pendingSpellOrder = null;
+          pendingSpellRing.visible = false;
+          waypoints = [];
+          auraGroup.visible = false;
+          spellCursorGroup.visible = false;
+          generalRoot.visible = false;
+          reincarnateBeamGroup.visible = true;
+          lastPlayDeathCallback?.();
+          lastNoticeCallback?.(
+            'Jörmungandr’s sky fire incinerated your Black Wizard!',
+          );
+        } else {
+          triggerGeneralScream(true);
+          waypoints = [];
+          launchAirborne(
+            generalAirborne,
+            generalRoot.position.y,
+            dist > 0.1 ? dx : Math.random() - 0.5,
+            dist > 0.1 ? dz : Math.random() - 0.5,
+            9.2,
+            9.4,
+            3.2,
+            true,
+          );
+        }
+      }
+    }
+
+    // 2. Rival followers & Generals caught on the burning bank
+    const enemyTargets: EnemyEntity[] = [];
+    for (const enemy of enemies.values()) {
+      if (!enemy.alive) continue;
+      const dist = Math.hypot(
+        enemy.root.position.x - worldX,
+        enemy.root.position.z - worldZ,
+      );
+      if (dist <= fireRadius) {
+        enemyTargets.push(enemy);
+      }
+    }
+    for (const enemy of enemyTargets) {
+      const dmg = enemy.isGeneral ? 10.5 : 999;
+      const died = damageEnemy(enemy.id, dmg);
+      if (died) {
+        if (enemy.isGeneral) {
+          generalsKilled++;
+          lastNoticeCallback?.(
+            `Jörmungandr’s sky fire slew the ${getTeamLabel(enemy.team)}!`,
+          );
+        } else {
+          enemyFollowersKilled++;
+        }
+      } else if (enemy.isGeneral) {
+        const dx = enemy.root.position.x - worldX;
+        const dz = enemy.root.position.z - worldZ;
+        const dist = Math.hypot(dx, dz);
+        launchAirborne(
+          enemy.airborne,
+          enemy.root.position.y,
+          dist > 0.1 ? dx : Math.random() - 0.5,
+          dist > 0.1 ? dz : Math.random() - 0.5,
+          9.0,
+          9.2,
+          3.2,
+          true,
+        );
+      }
+    }
+
+    // 3. Nature Wildmen caught on the burning bank
+    const wildmanIdsToKill: string[] = [];
+    for (const w of wildmen.values()) {
+      const dist = Math.hypot(
+        w.root.position.x - worldX,
+        w.root.position.z - worldZ,
+      );
+      if (dist <= fireRadius) {
+        wildmanIdsToKill.push(w.id);
+      }
+    }
+    for (const id of wildmanIdsToKill) {
+      if (damageWildman(id, 999)) {
+        wildmenKilled++;
+      }
+    }
+
+    return {
+      enemyFollowersKilled,
+      wildmenKilled,
+      generalsKilled,
+      playerGeneralKilled,
+    };
+  };
+
+  /**
+   * Colossal Fire Giant greatsword smash: crushes followers and launches/wounds
+   * the rival General of the target enemy tribe.
+   */
+  const handleFireGiantSmash = (
+    worldX: number,
+    worldZ: number,
+    smashRadius: number,
+    targetTeam: RivalTeamId,
+  ): { enemyFollowersKilled: number; generalsKilled: number } => {
+    let enemyFollowersKilled = 0;
+    let generalsKilled = 0;
+    const targets: EnemyEntity[] = [];
+    for (const enemy of enemies.values()) {
+      if (!enemy.alive || enemy.team !== targetTeam) continue;
+      const dist = Math.hypot(
+        enemy.root.position.x - worldX,
+        enemy.root.position.z - worldZ,
+      );
+      if (dist <= smashRadius) {
+        targets.push(enemy);
+      }
+    }
+    for (const enemy of targets) {
+      const dmg = enemy.isGeneral ? 8.5 : 999;
+      const died = damageEnemy(enemy.id, dmg);
+      if (died) {
+        if (enemy.isGeneral) {
+          generalsKilled++;
+          lastNoticeCallback?.(
+            `A colossal Fire Giant crushed the ${getTeamLabel(enemy.team)}!`,
+          );
+        } else {
+          enemyFollowersKilled++;
+        }
+      } else if (enemy.isGeneral) {
+        const dx = enemy.root.position.x - worldX;
+        const dz = enemy.root.position.z - worldZ;
+        const dist = Math.hypot(dx, dz);
+        launchAirborne(
+          enemy.airborne,
+          enemy.root.position.y,
+          dist > 0.1 ? dx : Math.random() - 0.5,
+          dist > 0.1 ? dz : Math.random() - 0.5,
+          10.5,
+          10.2,
+          3.4,
+          true,
+        );
+      }
+    }
+    return { enemyFollowersKilled, generalsKilled };
+  };
+
+  const launchAirborne = (
+    airborne: AirborneState,
+    currentGroundY: number,
+    dirX: number,
+    dirZ: number,
+    horizontalSpeed: number,
+    verticalSpeed: number,
+    fallDamage: number,
+    fromHostileBlast: boolean,
+  ) => {
+    if (airborne === generalAirborne && garrisonedTowerId) {
+      exitGuardTower(undefined, true);
+    }
+    const len = Math.max(0.001, Math.hypot(dirX, dirZ));
+    airborne.active = true;
+    airborne.vx = (dirX / len) * horizontalSpeed;
+    airborne.vz = (dirZ / len) * horizontalSpeed;
+    airborne.vy = verticalSpeed;
+    airborne.worldY = currentGroundY + 0.08;
+    airborne.pendingFallDamage = fallDamage;
+    airborne.fallDamageCancelled = false;
+    airborne.fromHostileBlast = fromHostileBlast;
+  };
+
+  const handleGeneralKilled = (
+    context: GeneralUpdateContext,
+    cause?: string,
+  ) => {
+    pendingEnterTower = null;
+    if (garrisonedTowerId) {
+      exitGuardTower(undefined, true);
+    }
+    hp = 0;
+    waypoints = [];
+    activeSpell = null;
+    pendingSpellOrder = null;
+    pendingSpellRing.visible = false;
+    auraGroup.visible = false;
+    spellCursorGroup.visible = false;
+    generalRoot.visible = false;
+    resetGeneralAirborneVisuals();
+    context.onPlayDeath();
+
+    // When a General dies, a quarter (25%) of her Mana is taken by the killing tribe!
+    const takenSpellMana = loseQuarterStoredSpellMana();
+    const takenTribeMana = context.onLoseQuarterMana();
+    const takenMana = Math.max(takenSpellMana, takenTribeMana);
+    rivalTribeStolenMana += takenMana;
+
+    const fallPrefix = cause ?? 'The Black Wizard fell!';
+    if (context.followerCount > 0) {
+      status = 'reincarnating';
+      reincarnateTimer = GENERAL_REINCARNATION_SECONDS;
+      reincarnateBeamGroup.visible = true;
+      context.onNotice(
+        `${fallPrefix} Rival Tribe claimed ${takenMana.toLocaleString()} Mana (25%). Reincarnating...`,
+      );
+    } else {
+      endGameForTeam('team1');
+      context.onNotice(
+        `${fallPrefix} All Team 1 Knights and the Black Wizard are gone — Game Over.`,
+      );
+    }
+  };
+
+  // =========================================================================
+  // 7. PER-FRAME UPDATE LOOP
+  // =========================================================================
+  const update = (
+    delta: number,
+    elapsed: number,
+    camera: THREE.Camera,
+    context: GeneralUpdateContext,
+  ) => {
+    lastNoticeCallback = context.onNotice;
+    lastPlayDeathCallback = context.onPlayDeath;
+    lastPlayGeneralScreamCallback = context.onPlayGeneralScream ?? null;
+    lastGainManaCallback = context.onGainMana ?? null;
+    lastExitGuardTowerCallback = context.onGeneralExitGuardTower ?? null;
+    const dt = Math.min(delta, 0.08);
+    generalScreamCooldown = Math.max(0, generalScreamCooldown - dt);
+    generalCloseEncounterScreamCooldown = Math.max(
+      0,
+      generalCloseEncounterScreamCooldown - dt,
+    );
+    rivalGeneralScreamCooldown = Math.max(0, rivalGeneralScreamCooldown - dt);
+    const prevPlayerGeneralHp = hp;
+    const wasPlayerGeneralAirborne = generalAirborne.active;
+    const emitSpatialPunch = (worldPos: THREE.Vector3) => {
+      if (!context.onPlayPunch) return;
+      const screenPos = worldPos.clone().project(camera);
+      if (
+        Math.abs(screenPos.x) > 1.1 ||
+        Math.abs(screenPos.y) > 1.1 ||
+        screenPos.z < -1 ||
+        screenPos.z > 1
+      ) {
+        return;
+      }
+      const dist = worldPos.distanceTo(camera.position);
+      const vol = THREE.MathUtils.clamp(1.08 - dist / 65, 0.35, 0.92);
+      context.onPlayPunch(vol);
+    };
+    if (!gameOver) {
+      matchElapsed += dt;
+    }
+    const levelMap = terrain.getLevelMap();
+    const waterY = levelMap.waterY;
+    const seaLevelWord = levelMap.seaLevelWord;
+
+    // Two-Step Mana Allocation with Population & Spell-Cost Scaling:
+    // General alive grants 66.6 mana/min + followers grant their per-minute rates.
+    // Step 1: 50/50 split between charging Spells and active Training Huts (100% if only one active; wasted if neither).
+    // Step 2: Divided across all charging spells, slowing down when charging too many spells
+    //         at once or when high-cost spells exceed low-population mana capacity.
+    const generalAlive = status === 'alive';
+    const generalManaThisFrame = generalAlive ? GENERAL_MANA_PER_SECOND * dt : 0;
+    const totalGeneratedThisFrame =
+      context.manaGeneratedThisFrame + generalManaThisFrame;
+    lastGeneralManaPerMinute = generalAlive ? GENERAL_MANA_PER_MINUTE : 0;
+    lastFollowerManaPerMinute = context.followerManaRatePerMinute;
+    lastManaPerMinute = lastGeneralManaPerMinute + lastFollowerManaPerMinute;
+
+    const activeChargingSpells = generalAlive ? getChargingSpellIds() : [];
+    const hasSpellDemand = activeChargingSpells.length > 0;
+    const hasTrainingDemand = context.activeTrainingHutCount > 0;
+
+    for (const def of SPELL_DEFINITIONS) {
+      lastSpellChargeRatesPerMinute[def.id] = 0;
+    }
+
+    if (hasSpellDemand || hasTrainingDemand) {
+      const fromInitialReserve = context.drainInitialMana(
+        INITIAL_MANA_DISCHARGE_PER_SECOND * dt,
+      );
+      const availableMana = totalGeneratedThisFrame + fromInitialReserve;
+      let spellManaShare = 0;
+      let trainingManaShare = 0;
+      if (hasSpellDemand && hasTrainingDemand) {
+        spellManaShare = availableMana * 0.5;
+        trainingManaShare = availableMana * 0.5;
+        lastSpellManaSharePct = 50;
+        lastTrainingManaSharePct = 50;
+      } else if (hasSpellDemand) {
+        spellManaShare = availableMana;
+        lastSpellManaSharePct = 100;
+        lastTrainingManaSharePct = 0;
+      } else {
+        trainingManaShare = availableMana;
+        lastSpellManaSharePct = 0;
+        lastTrainingManaSharePct = 100;
+      }
+      if (spellManaShare > 0) {
+        allocateSpellMana(spellManaShare, lastManaPerMinute);
+      }
+      if (trainingManaShare > 0) {
+        context.onAllocateTrainingMana(trainingManaShare);
+      }
+
+      // Exact Even Sub-Division across active charging spells & active training huts
+      const spellPoolPerMin =
+        lastManaPerMinute * (lastSpellManaSharePct / 100);
+      const trainingPoolPerMin =
+        lastManaPerMinute * (lastTrainingManaSharePct / 100);
+      let effectiveSpellFlowPerMin = 0;
+      if (activeChargingSpells.length > 0) {
+        const equalSharePerMin = spellPoolPerMin / activeChargingSpells.length;
+        for (const sid of activeChargingSpells) {
+          lastSpellChargeRatesPerMinute[sid] = equalSharePerMin;
+          effectiveSpellFlowPerMin += equalSharePerMin;
+        }
+      }
+      lastSpellManaUsedPerMinute = effectiveSpellFlowPerMin;
+      lastTrainingManaUsedPerMinute = hasTrainingDemand ? trainingPoolPerMin : 0;
+      lastManaUsedPerMinute =
+        lastSpellManaUsedPerMinute + lastTrainingManaUsedPerMinute;
+      lastManaStrainRatio = 0;
+      lastManaWasted = false;
+    } else {
+      // Neither spells nor training huts are active -> mana is wasted
+      lastSpellManaSharePct = 0;
+      lastTrainingManaSharePct = 0;
+      lastSpellManaUsedPerMinute = 0;
+      lastTrainingManaUsedPerMinute = 0;
+      lastManaUsedPerMinute = 0;
+      lastManaStrainRatio = 0;
+      lastManaWasted = true;
+    }
+
+    // Tick spell cooldowns & animation timers
+    for (const def of SPELL_DEFINITIONS) {
+      if (spellCooldowns[def.id] > 0) {
+        spellCooldowns[def.id] = Math.max(0, spellCooldowns[def.id] - dt);
+      }
+    }
+    castAnimTimer = Math.max(0, castAnimTimer - dt);
+    blastArcaneCastTimer = Math.max(0, blastArcaneCastTimer - dt);
+    attackAnimTimer = Math.max(0, attackAnimTimer - dt);
+    generalCombatHpTimer = Math.max(0, generalCombatHpTimer - dt);
+    generalLavaFleeCooldown = Math.max(0, generalLavaFleeCooldown - dt);
+    generalLavaScreamCooldown = Math.max(0, generalLavaScreamCooldown - dt);
+    reincarnateAnimTimer = Math.max(0, reincarnateAnimTimer - dt);
+
+    // Reincarnation countdown at the Reincarnation Site
+    if (status === 'reincarnating') {
+      lastGeneralAnimState = 'reincarnate';
+      if (context.followerCount <= 0) {
+        endGameForTeam('team1', context.onNotice);
+      } else {
+        reincarnateTimer -= dt;
+        reincarnateBeamGroup.rotation.y = elapsed * 2.2;
+        const pulse = 0.85 + Math.sin(elapsed * 8) * 0.2;
+        beamCyl.scale.set(pulse, 1, pulse);
+        if (reincarnateTimer <= 0) {
+          placeGeneralAtSpawn(spawnPoint.x, spawnPoint.z, true);
+          context.onPlayReincarnate();
+          context.onNotice(
+            'The Black Wizard has reincarnated at the Reincarnation Site!',
+          );
+        }
+      }
+    } else if (status === 'dead' && context.followerCount <= 0 && !gameOver) {
+      endGameForTeam('team1', context.onNotice);
+    }
+
+    if (gameOver) {
+      return;
+    }
+
+    // General movement, airborne Blast Trick physics, 8-way sprite animation, HP bar & mystical spell range aura
+    if (status === 'alive') {
+      if (generalAirborne.active) {
+        const nx = THREE.MathUtils.clamp(
+          generalRoot.position.x + generalAirborne.vx * dt,
+          -(WORLD_HALF - 1.2),
+          WORLD_HALF - 1.2,
+        );
+        const nz = THREE.MathUtils.clamp(
+          generalRoot.position.z + generalAirborne.vz * dt,
+          WORLD_MIN_Z + 1.2,
+          WORLD_MAX_Z - 1.2,
+        );
+        generalAirborne.vy -= BLAST_GRAVITY * dt;
+        generalAirborne.worldY += generalAirborne.vy * dt;
+
+        const sample = terrain.sampleHeight(nx, nz);
+        const overWater = !sample || sample.word <= seaLevelWord + 8;
+
+        if (overWater) {
+          generalRoot.position.set(nx, waterY, nz);
+          const hAbove = Math.max(0, generalAirborne.worldY - waterY);
+          generalSprite.position.y = 0.03 + hAbove;
+          generalHitMesh.position.y = 1.25 + hAbove;
+          generalHpBg.position.y = 2.95 + hAbove;
+          generalShadow.scale.setScalar(Math.max(0.35, 1 - hAbove * 0.08));
+          generalSpriteMat.rotation = 0;
+
+          if (generalAirborne.worldY <= waterY && generalAirborne.vy <= 0) {
+            spawnWaterSplash(nx, waterY, nz);
+            context.onPlayWaterSplash?.({ x: nx, z: nz });
+            handleGeneralKilled(
+              context,
+              'The Black Wizard was blasted into the water and drowned!',
+            );
+          }
+        } else {
+          generalRoot.position.set(nx, sample.y, nz);
+          const hAbove = Math.max(0, generalAirborne.worldY - sample.y);
+          generalSprite.position.y = 0.03 + hAbove;
+          generalHitMesh.position.y = 1.25 + hAbove;
+          generalHpBg.position.y = 2.95 + hAbove;
+          generalShadow.scale.setScalar(Math.max(0.4, 1 - hAbove * 0.08));
+          generalSpriteMat.rotation = 0;
+
+          if (generalAirborne.worldY <= sample.y && generalAirborne.vy <= 0) {
+            const pendingDmg = generalAirborne.fallDamageCancelled
+              ? 0
+              : generalAirborne.pendingFallDamage;
+            const wasCancelled = generalAirborne.fallDamageCancelled;
+            resetGeneralAirborneVisuals();
+            syncGeneralSample();
+
+            if (pendingDmg > 0) {
+              spawnSpellVfx('fall_impact', generalRoot.position);
+              hp = Math.max(0, hp - pendingDmg);
+              if (hp <= 0) {
+                handleGeneralKilled(
+                  context,
+                  `The Black Wizard took ${BLAST_FALL_DAMAGE_DISPLAY} fall damage and fell!`,
+                );
+              } else {
+                context.onNotice(
+                  `Black Wizard took ${BLAST_FALL_DAMAGE_DISPLAY} fall damage on impact! (Cast any spell mid-air to cancel)`,
+                );
+              }
+            } else if (wasCancelled) {
+              context.onNotice('Blast Trick landed safely — 0 fall damage!');
+            }
+          }
+        }
+
+        if (status === 'alive' && generalAirborne.active) {
+          setGeneralFacingToward(generalAirborne.vx, generalAirborne.vz);
+          const { dir, flipX } = computeCameraRelativeFacing(camera);
+          const animState: GeneralAnimState =
+            castAnimTimer > 0 ? 'cast' : 'airborne';
+          lastGeneralAnimState = animState;
+          lastGeneralAnimDir = dir;
+          lastGeneralAnimFlipX = flipX;
+          const frameCount = generalAtlas.getFrameCount(animState, dir);
+          const frameIdx =
+            animState === 'cast'
+              ? Math.min(
+                  frameCount - 1,
+                  Math.max(
+                    0,
+                    Math.floor(((0.85 - castAnimTimer) / 0.85) * frameCount),
+                  ),
+                )
+              : Math.floor(elapsed * 9.5) % frameCount;
+          generalAtlas.applyFrame(animState, dir, frameIdx, flipX);
+        }
+      } else {
+        if (waypoints.length === 0 && generalPatrolActive) {
+          advanceGeneralPatrol();
+        }
+        const isMoving = waypoints.length > 0;
+        if (isMoving) {
+          const target = waypoints[0];
+          const dx = target.x - generalRoot.position.x;
+          const dz = target.z - generalRoot.position.z;
+          const dist = Math.hypot(dx, dz);
+
+          if (dist > 0.02) {
+            setGeneralFacingToward(dx, dz);
+          }
+
+          const step = GENERAL_MOVE_SPEED * dt;
+          const nextX =
+            dist <= step
+              ? target.x
+              : generalRoot.position.x + (dx / dist) * step;
+          const nextZ =
+            dist <= step
+              ? target.z
+              : generalRoot.position.z + (dz / dist) * step;
+          if (context.isBlockedByWall(nextX, nextZ)) {
+            waypoints = [];
+          } else if (dist <= step) {
+            generalRoot.position.x = target.x;
+            generalRoot.position.z = target.z;
+            waypoints.shift();
+          } else {
+            generalRoot.position.x = nextX;
+            generalRoot.position.z = nextZ;
+          }
+          syncGeneralSample();
+        }
+
+        // Complete pending Guard Tower or Hut garrison entry when Black Wizard arrives at door
+        if (pendingEnterTower && !garrisonedTowerId) {
+          const matchedBuilding = context.buildings?.find(
+            (b) =>
+              b.id === pendingEnterTower!.id &&
+              b.team === 1 &&
+              (b.kind === 'guard_tower' || b.kind === 'hut') &&
+              b.stage > 0,
+          );
+          const towerStillValid = !context.buildings || Boolean(matchedBuilding);
+          if (!towerStillValid) {
+            pendingEnterTower = null;
+          } else {
+            const distDoor = Math.hypot(
+              generalRoot.position.x - pendingEnterTower.doorPosition.x,
+              generalRoot.position.z - pendingEnterTower.doorPosition.z,
+            );
+            const distCenter = Math.hypot(
+              generalRoot.position.x - pendingEnterTower.position.x,
+              generalRoot.position.z - pendingEnterTower.position.z,
+            );
+            if (distDoor <= 2.35 || distCenter <= 3.15) {
+              const entered = context.onGeneralEnterGuardTower
+                ? context.onGeneralEnterGuardTower(pendingEnterTower.id)
+                : false;
+              if (entered) {
+                const enteredKind: 'guard_tower' | 'hut' =
+                  matchedBuilding?.kind === 'hut'
+                    ? 'hut'
+                    : pendingEnterTower.kind;
+                garrisonedTowerId = pendingEnterTower.id;
+                garrisonedBuildingKind = enteredKind;
+                garrisonedTowerPos.copy(pendingEnterTower.position);
+                garrisonedTowerDoorPos.copy(pendingEnterTower.doorPosition);
+                pendingEnterTower = null;
+                waypoints = [];
+                generalRoot.position.copy(garrisonedTowerPos);
+                generalSprite.visible = false;
+                generalShadow.visible = false;
+                generalHitMesh.position.y = enteredKind === 'hut' ? 2.6 : 4.35;
+                syncGeneralSample();
+                context.onNotice(
+                  enteredKind === 'hut'
+                    ? 'Black Wizard entered Hut — casting spells safely from cover!'
+                    : 'Black Wizard entered Guard Tower — spell casting range increased!',
+                );
+              } else {
+                pendingEnterTower = null;
+                waypoints = [];
+              }
+            }
+          }
+        }
+
+        // If garrisoned inside a Guard Tower or Hut, validate it still stands & check for Hut swarming
+        if (garrisonedTowerId) {
+          const towerInfo = context.buildings?.find(
+            (b) =>
+              b.id === garrisonedTowerId &&
+              b.team === 1 &&
+              (b.kind === 'guard_tower' || b.kind === 'hut') &&
+              b.stage > 0,
+          );
+          if (context.buildings && !towerInfo) {
+            exitGuardTower(undefined, true);
+          } else if (garrisonedBuildingKind === 'hut') {
+            let swarmCount = 0;
+            for (const enemy of enemies.values()) {
+              if (!enemy.alive || areTeamsAllied(enemy.team, 1)) continue;
+              if (
+                enemy.root.position.distanceTo(garrisonedTowerPos) <=
+                HUT_SWARM_RADIUS
+              ) {
+                swarmCount++;
+              }
+            }
+            if (swarmCount >= HUT_SWARM_ENEMY_COUNT) {
+              exitGuardTower(undefined, true);
+              context.onNotice(
+                'Enemies swarmed your Hut — Black Wizard forced out into the open!',
+              );
+            } else {
+              generalRoot.position.copy(garrisonedTowerPos);
+              generalSprite.visible = false;
+              generalShadow.visible = false;
+            }
+          } else {
+            generalRoot.position.set(
+              garrisonedTowerPos.x,
+              garrisonedTowerPos.y + 3.66,
+              garrisonedTowerPos.z,
+            );
+            generalSprite.visible = true;
+            generalSprite.quaternion.copy(camera.quaternion);
+            generalShadow.visible = false;
+          }
+        }
+
+        // Auto-cast queued out-of-range spell the instant General walks into range!
+        if (pendingSpellOrder) {
+          const order = pendingSpellOrder;
+          const def = SPELL_BY_ID[order.spellId];
+
+          // Track moving homing target while walking toward it
+          if (order.homingTarget?.kind === 'enemy') {
+            const e = enemies.get(order.homingTarget.id);
+            if (e && e.alive) {
+              order.targetPoint.copy(e.root.position);
+            } else {
+              order.homingTarget = null;
+            }
+          } else if (order.homingTarget?.kind === 'wildman') {
+            const w = wildmen.get(order.homingTarget.id);
+            if (w) {
+              order.targetPoint.copy(w.root.position);
+            } else {
+              order.homingTarget = null;
+            }
+          }
+
+          // Update pulsing target marker on the ground
+          const ts = terrain.sampleHeight(order.targetPoint.x, order.targetPoint.z);
+          pendingSpellRing.visible = true;
+          pendingSpellRing.position.set(
+            order.targetPoint.x,
+            (ts ? ts.y : order.targetPoint.y) + 0.08,
+            order.targetPoint.z,
+          );
+          pendingSpellRingMat.color.setHex(def.colorHex);
+          const pulse = 0.92 + Math.sin(elapsed * 7.5) * 0.14;
+          pendingSpellRing.scale.setScalar(pulse);
+
+          if (isPointWithinSpellRange(order.spellId, order.targetPoint)) {
+            waypoints = [];
+            if (spellCharges[order.spellId] <= 0) {
+              pendingSpellOrder = null;
+              pendingSpellRing.visible = false;
+            } else if (spellCooldowns[order.spellId] <= 0.05) {
+              pendingSpellOrder = null;
+              pendingSpellRing.visible = false;
+              const res = executeSpellCast(
+                order.spellId,
+                order.targetPoint,
+                order.hooks,
+                order.homingTarget,
+                order.earthquakeOrientation ?? earthquakeOrientation,
+              );
+              if (order.spellId === 'lightning') {
+                context.onPlayLightningCharge?.();
+              } else {
+                context.onPlaySpellCast?.(order.spellId, order.targetPoint);
+              }
+              if (res.notice) context.onNotice(res.notice);
+            }
+          } else {
+            order.repathTimer -= dt;
+            if (waypoints.length === 0) {
+              // Retry once in case moving target shifted; otherwise cancel if unreachable
+              if (!commandWalkTowardSpellTarget(order.spellId, order.targetPoint)) {
+                pendingSpellOrder = null;
+                pendingSpellRing.visible = false;
+                context.onNotice(
+                  `Target is unreachable — outside ${def.name} Range ${def.rangeDisplay}.`,
+                );
+              }
+            } else if (order.homingTarget && order.repathTimer <= 0) {
+              order.repathTimer = 0.5;
+              commandWalkTowardSpellTarget(order.spellId, order.targetPoint);
+            }
+          }
+        } else {
+          pendingSpellRing.visible = false;
+        }
+
+        // General melee self-defense strike against foes & Nature Wildmen closing in (only when outside a Guard Tower)
+        generalAttackCooldown = Math.max(0, generalAttackCooldown - dt);
+        if (generalAttackCooldown <= 0 && !garrisonedTowerId) {
+          let struckMelee = false;
+          for (const enemy of enemies.values()) {
+            if (!enemy.alive || enemy.airborne.active || allyTeams[enemy.team]) continue;
+            if (enemy.root.position.distanceTo(generalRoot.position) <= 1.85) {
+              generalAttackCooldown = GENERAL_ATTACK_COOLDOWN;
+              setGeneralFacingToward(
+                enemy.root.position.x - generalRoot.position.x,
+                enemy.root.position.z - generalRoot.position.z,
+              );
+              attackAnimTimer = 0.42;
+              generalCombatHpTimer = 2.4;
+              const genDmg = computeCombatDamage(
+                GENERAL_STRENGTH,
+                ENEMY_WEAK_SCALE,
+                1,
+              );
+              damageEnemy(enemy.id, genDmg, 1);
+              emitSpatialPunch(generalRoot.position);
+              struckMelee = true;
+              break;
+            }
+          }
+          if (!struckMelee) {
+            for (const w of Array.from(wildmen.values())) {
+              if (w.airborne.active) continue;
+              if (w.root.position.distanceTo(generalRoot.position) <= 1.85) {
+                generalAttackCooldown = GENERAL_ATTACK_COOLDOWN;
+                setGeneralFacingToward(
+                  w.root.position.x - generalRoot.position.x,
+                  w.root.position.z - generalRoot.position.z,
+                );
+                attackAnimTimer = 0.42;
+                generalCombatHpTimer = 2.4;
+                const genDmg = computeCombatDamage(
+                  GENERAL_STRENGTH,
+                  KNIGHT_WEAK_SCALE,
+                  1,
+                );
+                damageWildman(w.id, genDmg);
+                emitSpatialPunch(generalRoot.position);
+                break;
+              }
+            }
+          }
+        }
+
+        // Pick 8-directional sprite frame based on current General action
+        const { dir, flipX } = computeCameraRelativeFacing(camera);
+        lastGeneralAnimDir = dir;
+        lastGeneralAnimFlipX = flipX;
+        generalSpriteMat.color.setHex(
+          blastArcaneCastTimer > 0 ? 0xd6c2ff : 0xffffff,
+        );
+        if (reincarnateAnimTimer > 0) {
+          lastGeneralAnimState = 'reincarnate';
+          const count = generalAtlas.getFrameCount('reincarnate', dir);
+          const idx = Math.min(
+            count - 1,
+            Math.max(
+              0,
+              Math.floor(((0.65 - reincarnateAnimTimer) / 0.65) * count),
+            ),
+          );
+          generalAtlas.applyFrame('reincarnate', dir, idx, false);
+        } else if (castAnimTimer > 0) {
+          lastGeneralAnimState = 'cast';
+          const count = generalAtlas.getFrameCount('cast', dir);
+          const idx = Math.min(
+            count - 1,
+            Math.max(0, Math.floor(((0.85 - castAnimTimer) / 0.85) * count)),
+          );
+          generalAtlas.applyFrame('cast', dir, idx, flipX);
+        } else if (attackAnimTimer > 0) {
+          lastGeneralAnimState = 'attack';
+          const count = generalAtlas.getFrameCount('attack', dir);
+          const idx = Math.min(
+            count - 1,
+            Math.max(
+              0,
+              Math.floor(((0.42 - attackAnimTimer) / 0.42) * count),
+            ),
+          );
+          generalAtlas.applyFrame('attack', dir, idx, flipX);
+        } else if (isMoving || waypoints.length > 0) {
+          lastGeneralAnimState = 'walk';
+          const count = generalAtlas.getFrameCount('walk', dir);
+          const walkStep = Math.floor(elapsed * 11.0) % count;
+          generalAtlas.applyFrame('walk', dir, walkStep, flipX);
+        } else {
+          lastGeneralAnimState = 'idle';
+          const count = generalAtlas.getFrameCount('idle', dir);
+          const idleStep = Math.floor(elapsed * 2.4) % count;
+          generalAtlas.applyFrame('idle', dir, idleStep, flipX);
+        }
+      }
+
+      if (status === 'alive') {
+        // Passive gentle regeneration when out of danger
+        if (hp > 0 && hp < GENERAL_MAX_HP) {
+          hp = Math.min(GENERAL_MAX_HP, hp + 0.35 * dt);
+        }
+
+        // Show billboard HP bar only while actively attacking or in combat
+        generalHpBg.visible = generalCombatHpTimer > 0 || attackAnimTimer > 0;
+        if (generalHpBg.visible) {
+          generalHpBg.quaternion.copy(camera.quaternion);
+          const pct = hp / GENERAL_MAX_HP;
+          generalHpFill.scale.x = Math.max(0.001, pct);
+          generalHpFill.position.x = -(1 - pct) * 0.66;
+          generalHpFillMat.color.setHex(
+            pct > 0.5 ? 0x5ae69f : pct > 0.25 ? 0xf6c959 : 0xef5350,
+          );
+        }
+
+        // Selection / hover rings & Team 1 Black glow aura around the Black Wizard
+        selectAnim = THREE.MathUtils.damp(selectAnim, selected ? 1 : 0, 14, dt);
+        if (selectAnim > 0.01 && !garrisonedTowerId) {
+          const isGeneralActive =
+            waypoints.length > 0 ||
+            castAnimTimer > 0 ||
+            attackAnimTimer > 0 ||
+            activeSpell !== null ||
+            generalAirborne.active;
+          selectRing.visible = true;
+          selectPulseRing.visible = true;
+          generalSelectGlowSprite.visible = true;
+          const phase = elapsed * (isGeneralActive ? 6.0 : 3.2);
+          const wave = 0.5 + 0.5 * Math.sin(phase);
+          const breath = selected
+            ? 1 + Math.sin(phase) * (isGeneralActive ? 0.055 : 0.03)
+            : 1;
+          const ringOpacity = isGeneralActive
+            ? 0.54 + 0.42 * wave
+            : 0.74 + 0.22 * wave;
+          selectRing.scale.setScalar(selectAnim * breath);
+          selectRingMat.opacity = ringOpacity * selectAnim;
+
+          const pulseT = (elapsed * (isGeneralActive ? 1.5 : 0.78)) % 1;
+          selectPulseRing.scale.setScalar(
+            selectAnim * (0.94 + pulseT * (isGeneralActive ? 0.44 : 0.24)),
+          );
+          selectPulseMat.opacity =
+            (1 - pulseT) * (isGeneralActive ? 0.62 : 0.34) * selectAnim;
+
+          const glowBreath = 1 + Math.sin(phase) * (isGeneralActive ? 0.075 : 0.045);
+          generalSelectGlowSprite.position.y = generalSprite.position.y + 1.25;
+          generalSelectGlowSprite.scale.set(
+            2.95 * selectAnim * glowBreath,
+            3.25 * selectAnim * glowBreath,
+            1,
+          );
+          generalSelectGlowMat.opacity = (0.8 + 0.18 * wave) * selectAnim;
+        } else {
+          selectRing.visible = false;
+          selectPulseRing.visible = false;
+          generalSelectGlowSprite.visible = false;
+          generalSelectGlowMat.opacity = 0;
+        }
+        hoverRing.visible = hovered && !selected && !garrisonedTowerId;
+
+        // Mystical Force Spell Range Aura around the General (expands inside a Guard Tower!)
+        if (activeSpell) {
+          auraGroup.visible = true;
+          auraCurrentRadius = THREE.MathUtils.damp(
+            auraCurrentRadius,
+            getEffectiveSpellRange(activeSpell),
+            10,
+            dt,
+          );
+          auraDisc.scale.setScalar(auraCurrentRadius);
+          auraOuter.scale.setScalar(auraCurrentRadius);
+          auraInner.scale.setScalar(auraCurrentRadius);
+          auraDiscMat.opacity = 0;
+          auraOuterMat.opacity = 0.32 + Math.sin(elapsed * 4.2) * 0.08;
+
+          for (let i = 0; i < auraMotes.length; i++) {
+            const angle = elapsed * 0.55 + (i / auraMotes.length) * Math.PI * 2;
+            const r = auraCurrentRadius;
+            auraMotes[i].position.set(
+              Math.cos(angle) * r,
+              0.32 + Math.sin(elapsed * 3.2 + i) * 0.14,
+              Math.sin(angle) * r,
+            );
+            auraMotes[i].rotation.y = elapsed * 2 + i;
+          }
+          for (let i = 0; i < auraSmokeWisps.length; i++) {
+            const phase = elapsed * 0.16 + (i / auraSmokeWisps.length) * Math.PI * 2;
+            const wobble = Math.sin(elapsed * 0.8 + i * 1.7);
+            const r = auraCurrentRadius * (0.88 + Math.sin(phase * 1.4) * 0.035);
+            const wisp = auraSmokeWisps[i];
+            wisp.visible = true;
+            wisp.position.set(
+              Math.cos(phase) * r,
+              0.22 + (wobble + 1) * 0.36,
+              Math.sin(phase) * r,
+            );
+            wisp.rotation.y = -phase * 0.7;
+            const size = 5.5 + (wobble + 1) * 1.2;
+            wisp.scale.set(size, 1, size * 0.72);
+          }
+        } else {
+          auraGroup.visible = false;
+          auraCurrentRadius = 0.5;
+        }
+      }
+    }
+
+    // Wildmen: airborne knockback/drowning/700 fall dmg, Strength 2 aggro, or tree foraging
+    for (const w of Array.from(wildmen.values())) {
+      w.attackCooldown = Math.max(0, w.attackCooldown - dt);
+      if (w.magicalShieldTimer > 0) {
+        w.magicalShieldTimer = Math.max(0, w.magicalShieldTimer - dt);
+      }
+      w.shieldMesh.visible = w.magicalShieldTimer > 0;
+      if (w.shieldMesh.visible) {
+        w.shieldMesh.scale.setScalar(
+          0.95 + Math.sin(elapsed * 5 + w.animSeed) * 0.06,
+        );
+      }
+
+      if (w.airborne.active) {
+        const nx = THREE.MathUtils.clamp(
+          w.root.position.x + w.airborne.vx * dt,
+          -(WORLD_HALF - 1.2),
+          WORLD_HALF - 1.2,
+        );
+        const nz = THREE.MathUtils.clamp(
+          w.root.position.z + w.airborne.vz * dt,
+          WORLD_MIN_Z + 1.2,
+          WORLD_MAX_Z - 1.2,
+        );
+        w.airborne.vy -= BLAST_GRAVITY * dt;
+        w.airborne.worldY += w.airborne.vy * dt;
+
+        const sample = terrain.sampleHeight(nx, nz);
+        const overWater = !sample || sample.word <= seaLevelWord + 8;
+
+        if (overWater) {
+          w.root.position.set(nx, waterY, nz);
+          const hAbove = Math.max(0, w.airborne.worldY - waterY);
+          w.sprite.position.y = 0.02 + hAbove;
+          w.hitMesh.position.y = 1.0 + hAbove;
+          w.shadowMesh.scale.setScalar(Math.max(0.3, 0.8 - hAbove * 0.07));
+          setWildmanFacingToward(w, w.airborne.vx, w.airborne.vz);
+          const { dir, flipX } = computeWildmanCameraFacing(w, camera);
+          const count = wildmanAtlas.getFrameCount('flail', dir);
+          const frameIdx = Math.floor((elapsed + w.animSeed) * 10) % count;
+          wildmanAtlas.applyFrameToGeometry(
+            w.spriteGeo,
+            w.spriteCache,
+            'flail',
+            dir,
+            frameIdx,
+            flipX,
+          );
+
+          if (w.airborne.worldY <= waterY && w.airborne.vy <= 0) {
+            spawnWaterSplash(nx, waterY, nz);
+            context.onPlayWaterSplash?.({ x: nx, z: nz });
+            context.onNotice('Wildman was launched into the water and drowned!');
+            disposeWildmanEntity(w);
+            wildmen.delete(w.id);
+            continue;
+          }
+        } else {
+          w.root.position.set(nx, sample.y, nz);
+          const hAbove = Math.max(0, w.airborne.worldY - sample.y);
+          w.sprite.position.y = 0.02 + hAbove;
+          w.hitMesh.position.y = 1.0 + hAbove;
+          w.shadowMesh.scale.setScalar(Math.max(0.35, 0.8 - hAbove * 0.07));
+          setWildmanFacingToward(w, w.airborne.vx, w.airborne.vz);
+          const { dir, flipX } = computeWildmanCameraFacing(w, camera);
+          const count = wildmanAtlas.getFrameCount('airborne', dir);
+          const frameIdx = Math.floor((elapsed + w.animSeed) * 12) % count;
+          wildmanAtlas.applyFrameToGeometry(
+            w.spriteGeo,
+            w.spriteCache,
+            'airborne',
+            dir,
+            frameIdx,
+            flipX,
+          );
+
+          if (w.airborne.worldY <= sample.y && w.airborne.vy <= 0) {
+            w.airborne.active = false;
+            w.sprite.position.y = 0.02;
+            w.hitMesh.position.y = 1.0;
+            w.shadowMesh.scale.setScalar(0.8);
+            spawnSpellVfx('fall_impact', w.root.position);
+            if (w.airborne.pendingFallDamage > 0) {
+              const died = damageWildman(w.id, w.airborne.pendingFallDamage);
+              if (died) {
+                context.onNotice(
+                  `Wildman killed on impact (${BLAST_FALL_DAMAGE_DISPLAY} fall damage)!`,
+                );
+                continue;
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      // "Nature" Team Wildmen: hostile toward ALL followers AND ALL Generals from every tribe!
+      let aggroPos: THREE.Vector3 | null = null;
+      let aggroKind: 'general' | 'knight' | 'enemy' | null = null;
+      let aggroKnightId: string | null = null;
+      let aggroEnemyId: string | null = null;
+      let bestAggroDist = WILDMAN_AGGRO_RADIUS;
+
+      if (w.root.position.distanceTo(w.home) <= WILDMAN_LEASH_RADIUS) {
+        if (status === 'alive' && !generalAirborne.active && !garrisonedTowerId) {
+          const dg = w.root.position.distanceTo(generalRoot.position);
+          if (dg < bestAggroDist) {
+            bestAggroDist = dg;
+            aggroPos = generalRoot.position;
+            aggroKind = 'general';
+          }
+        }
+        for (const k of context.outdoorKnights) {
+          const dk = w.root.position.distanceTo(k.position);
+          if (dk < bestAggroDist) {
+            bestAggroDist = dk;
+            aggroPos = k.position;
+            aggroKind = 'knight';
+            aggroKnightId = k.id;
+            aggroEnemyId = null;
+          }
+        }
+        for (const enemy of enemies.values()) {
+          if (!enemy.alive || enemy.airborne.active) continue;
+          const de = w.root.position.distanceTo(enemy.root.position);
+          if (de < bestAggroDist) {
+            bestAggroDist = de;
+            aggroPos = enemy.root.position;
+            aggroKind = 'enemy';
+            aggroEnemyId = enemy.id;
+            aggroKnightId = null;
+          }
+        }
+      }
+
+      if (aggroPos && aggroKind) {
+        const dx = aggroPos.x - w.root.position.x;
+        const dz = aggroPos.z - w.root.position.z;
+        const distToTarget = Math.hypot(dx, dz);
+        setWildmanFacingToward(w, dx, dz);
+        const { dir, flipX } = computeWildmanCameraFacing(w, camera);
+
+        if (distToTarget > 1.48) {
+          w.sprite.position.y = 0.02;
+          const step = 3.55 * dt;
+          const nx = w.root.position.x + (dx / distToTarget) * step;
+          const nz = w.root.position.z + (dz / distToTarget) * step;
+          const s = terrain.sampleHeight(nx, nz);
+          if (s && s.walkable && !context.isBlockedByWall(nx, nz)) {
+            w.root.position.set(nx, s.y, nz);
+          }
+          const count = wildmanAtlas.getFrameCount('walk', dir);
+          const walkStep = Math.floor((elapsed + w.animSeed) * 10) % count;
+          wildmanAtlas.applyFrameToGeometry(
+            w.spriteGeo,
+            w.spriteCache,
+            'walk',
+            dir,
+            walkStep,
+            flipX,
+          );
+        } else {
+          const count = wildmanAtlas.getFrameCount('attack', dir);
+          const strikeStep = Math.floor((elapsed + w.animSeed) * 7.5) % count;
+          wildmanAtlas.applyFrameToGeometry(
+            w.spriteGeo,
+            w.spriteCache,
+            'attack',
+            dir,
+            strikeStep,
+            flipX,
+          );
+          w.sprite.position.y = 0.02;
+
+          if (w.attackCooldown <= 0) {
+            w.attackCooldown = WILDMAN_ATTACK_COOLDOWN;
+            emitSpatialPunch(w.root.position);
+            if (aggroKind === 'general' && status === 'alive') {
+              const dmg = computeCombatDamage(
+                WILDMAN_STRENGTH,
+                GENERAL_WEAK_SCALE,
+                1,
+              );
+              hp = Math.max(0, hp - dmg);
+              generalCombatHpTimer = 2.4;
+              if (hp <= 0) {
+                handleGeneralKilled(
+                  context,
+                  `${WILDMAN_TEAM_NAME} Wildmen overwhelmed your Black Wizard!`,
+                );
+              }
+            } else if (aggroKind === 'knight' && aggroKnightId) {
+              const dmg = computeCombatDamage(
+                WILDMAN_STRENGTH,
+                KNIGHT_WEAK_SCALE,
+                1,
+              );
+              context.onDamageKnight(aggroKnightId, dmg, {
+                kind: 'wildman',
+                id: w.id,
+              });
+            } else if (aggroKind === 'enemy' && aggroEnemyId) {
+              const targetEnemy = enemies.get(aggroEnemyId);
+              if (targetEnemy && targetEnemy.alive) {
+                const targetWeakScale = targetEnemy.isGeneral
+                  ? GENERAL_WEAK_SCALE
+                  : targetEnemy.role === 'warrior'
+                    ? WARRIOR_WEAK_SCALE
+                    : targetEnemy.role === 'firewarrior'
+                      ? FIREWARRIOR_WEAK_SCALE
+                      : ENEMY_WEAK_SCALE;
+                const dmg = computeCombatDamage(
+                  WILDMAN_STRENGTH,
+                  targetWeakScale,
+                  1,
+                );
+                const killed = damageEnemy(targetEnemy.id, dmg);
+                if (killed && targetEnemy.isGeneral) {
+                  context.onNotice(
+                    `${WILDMAN_TEAM_NAME} Wildmen slew the ${getTeamLabel(targetEnemy.team)}!`,
+                  );
+                }
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      const dist = w.root.position.distanceTo(w.target);
+      if (dist < 0.28) {
+        w.waitTimer -= dt;
+        const nearbyTree = context.findNearestStandingTree(w.root.position, 2.55);
+        if (nearbyTree) {
+          setWildmanFacingToward(
+            w,
+            nearbyTree.position.x - w.root.position.x,
+            nearbyTree.position.z - w.root.position.z,
+          );
+          const { dir, flipX } = computeWildmanCameraFacing(w, camera);
+          const count = wildmanAtlas.getFrameCount('forage', dir);
+          const eatFrame = Math.floor((elapsed + w.animSeed) * 4.5) % count;
+          wildmanAtlas.applyFrameToGeometry(
+            w.spriteGeo,
+            w.spriteCache,
+            'forage',
+            dir,
+            eatFrame,
+            flipX,
+          );
+          w.sprite.position.y = 0.02;
+
+          w.eatNudgeTimer -= dt;
+          if (w.eatNudgeTimer <= 0) {
+            w.eatNudgeTimer = 1.15 + Math.random() * 0.65;
+            context.onRustleTree(nearbyTree.id);
+            const screenPos = w.root.position.clone().project(camera);
+            if (
+              Math.abs(screenPos.x) <= 1.05 &&
+              Math.abs(screenPos.y) <= 1.05 &&
+              screenPos.z >= -1 &&
+              screenPos.z <= 1
+            ) {
+              const dist = w.root.position.distanceTo(camera.position);
+              const vol = THREE.MathUtils.clamp(1.08 - dist / 65, 0.35, 0.88);
+              context.onPlayWildmanEat?.(vol, w.root.position);
+            }
+          }
+        } else {
+          w.sprite.position.y = 0.02;
+          const { dir, flipX } = computeWildmanCameraFacing(w, camera);
+          wildmanAtlas.applyFrameToGeometry(
+            w.spriteGeo,
+            w.spriteCache,
+            'stand',
+            dir,
+            0,
+            flipX,
+          );
+        }
+
+        if (w.waitTimer <= 0) {
+          const forageTree =
+            Math.random() < 0.68
+              ? context.findNearestStandingTree(w.home, 8.5)
+              : null;
+          let tx = w.home.x;
+          let tz = w.home.z;
+          if (forageTree) {
+            const ang = Math.random() * Math.PI * 2;
+            const standDist = 1.35 + Math.random() * 0.45;
+            tx = forageTree.position.x + Math.cos(ang) * standDist;
+            tz = forageTree.position.z + Math.sin(ang) * standDist;
+          } else {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 1.5 + Math.random() * 3.8;
+            tx = w.home.x + Math.cos(ang) * rad;
+            tz = w.home.z + Math.sin(ang) * rad;
+          }
+          const s = terrain.sampleHeight(tx, tz);
+          if (s && s.walkable) {
+            w.target.set(tx, s.y, tz);
+          }
+          w.waitTimer = forageTree
+            ? 3.8 + Math.random() * 2.8
+            : 1.8 + Math.random() * 2.2;
+        }
+      } else {
+        w.sprite.position.y = 0.02;
+        const dx = w.target.x - w.root.position.x;
+        const dz = w.target.z - w.root.position.z;
+        const step = 2.1 * dt;
+        w.root.position.x += (dx / dist) * step;
+        w.root.position.z += (dz / dist) * step;
+        const s = terrain.sampleHeight(w.root.position.x, w.root.position.z);
+        if (s) w.root.position.y = s.y;
+        setWildmanFacingToward(w, dx, dz);
+        const { dir, flipX } = computeWildmanCameraFacing(w, camera);
+        const count = wildmanAtlas.getFrameCount('walk', dir);
+        const walkStep = Math.floor((elapsed + w.animSeed) * 7.5) % count;
+        wildmanAtlas.applyFrameToGeometry(
+          w.spriteGeo,
+          w.spriteCache,
+          'walk',
+          dir,
+          walkStep,
+          flipX,
+        );
+      }
+    }
+
+    // Team 2 Red Wizard Reincarnation & Elimination Check
+    if (enemyGeneralReincarnating) {
+      if (countLiveTeam2Followers() <= 0) {
+        endGameForTeam('team2', context.onNotice);
+      } else {
+        enemyReincarnateTimer -= dt;
+        enemyReincarnateBeamGroup.rotation.y = -elapsed * 2.2;
+        enemyBeamMat.opacity = 0.35 + Math.sin(elapsed * 8) * 0.14;
+        if (enemyReincarnateTimer <= 0) {
+          enemyGeneralReincarnating = false;
+          enemyReincarnateTimer = 0;
+          enemyReincarnateBeamGroup.visible = false;
+          spawnEnemy(enemySpawnPoint.x, enemySpawnPoint.z + 0.25, true, true, 0, 2);
+          context.onNotice(
+            "Team 2's Red Wizard has reincarnated at her Spawn Point!",
+          );
+        }
+      }
+    } else if (
+      !gameOver &&
+      team2HadUnits &&
+      !hasLiveTeamGeneral(2) &&
+      countLiveTeam2Followers() <= 0
+    ) {
+      endGameForTeam('team2', context.onNotice);
+    }
+
+    // Team 3 Sunlight Wizard Reincarnation at Team 3's General Spawn Area
+    if (team3GeneralReincarnating) {
+      team3ReincarnateTimer -= dt;
+      team3ReincarnateBeamGroup.rotation.y = elapsed * 2.2;
+      team3BeamMat.opacity = 0.35 + Math.sin(elapsed * 8) * 0.14;
+      if (team3ReincarnateTimer <= 0) {
+        team3GeneralReincarnating = false;
+        team3ReincarnateTimer = 0;
+        team3ReincarnateBeamGroup.visible = false;
+        spawnEnemy(team3SpawnPoint.x, team3SpawnPoint.z + 0.25, true, true, 0, 3);
+        context.onNotice(
+          "Team 3's Sunlight Wizard has reincarnated at their Spawn Area!",
+        );
+      }
+    }
+
+    // Team 4 Green Wizard Reincarnation at Team 4's General Spawn Area
+    if (team4GeneralReincarnating) {
+      team4ReincarnateTimer -= dt;
+      team4ReincarnateBeamGroup.rotation.y = elapsed * 2.2;
+      team4BeamMat.opacity = 0.35 + Math.sin(elapsed * 8) * 0.14;
+      if (team4ReincarnateTimer <= 0) {
+        team4GeneralReincarnating = false;
+        team4ReincarnateTimer = 0;
+        team4ReincarnateBeamGroup.visible = false;
+        spawnEnemy(team4SpawnPoint.x, team4SpawnPoint.z + 0.25, true, true, 0, 4);
+        context.onNotice(
+          "Team 4's Green Wizard has reincarnated at their Spawn Area!",
+        );
+      }
+    }
+
+    // Teams 5–8 General Reincarnation at each active tribe's Spawn Area
+    for (const tid of EXTRA_RIVAL_TEAMS) {
+      const slot = extraReincarnateBeams[tid];
+      if (!slot.active || !slot.reincarnating) continue;
+      slot.timer -= dt;
+      slot.group.rotation.y = elapsed * 2.2;
+      slot.mat.opacity = 0.35 + Math.sin(elapsed * 8) * 0.14;
+      if (slot.timer <= 0) {
+        slot.reincarnating = false;
+        slot.timer = 0;
+        slot.group.visible = false;
+        spawnEnemy(slot.spawnPoint.x, slot.spawnPoint.z + 0.25, true, true, 0, tid);
+        context.onNotice(
+          `Team ${tid}'s ${RIVAL_TEAM_NAMES[tid].genLabel} has reincarnated at their Spawn Area!`,
+        );
+      }
+    }
+
+    // Helper functions for smart AI tribe spawns, Hut site rings, and strategic lane Guard Tower sites
+    const getTribeSpawnPoint = (team: AllTeamId): THREE.Vector3 => {
+      if (team === 1) return spawnPoint;
+      if (team === 2) return enemySpawnPoint;
+      if (team === 3) return team3SpawnPoint;
+      if (team === 4) return team4SpawnPoint;
+      return extraReincarnateBeams[team as ExtraRivalTeamId].spawnPoint;
+    };
+
+    const getTeamAccentColor = (team: RivalTeamId): string =>
+      RIVAL_TEAM_NAMES[team].accent;
+
+    const allBuildings = context.buildings ?? [];
+    const advancedAiBuildingIdsThisFrame = new Set<string>();
+    const getTeamBuildingCounts = (team: RivalTeamId) => {
+      let hutsTotal = 0;
+      let completedHuts = 0;
+      let hutStageSum = 0;
+      let housedOccupants = 0;
+      let towersTotal = 0;
+      let warriorHutsTotal = 0;
+      let completedWarriorHuts = 0;
+      let firewarriorHutsTotal = 0;
+      let completedFirewarriorHuts = 0;
+      const unfinished: AiBuildingInfo[] = [];
+      const upgradeableHuts: AiBuildingInfo[] = [];
+      for (const b of allBuildings) {
+        if (b.team !== team) continue;
+        if (b.kind === 'hut') {
+          hutsTotal++;
+          if (b.stage > 0) {
+            completedHuts++;
+            hutStageSum += b.stage;
+            housedOccupants += b.enemyOccupants ?? 1;
+            if (
+              b.stage < HUT_MAX_LEVEL &&
+              (b.frontWoodCount ?? 0) < HUT_UPGRADE_WOOD_COST &&
+              !b.doorBlockedByTree
+            ) {
+              upgradeableHuts.push(b);
+            }
+          } else {
+            unfinished.push(b);
+          }
+        } else if (b.kind === 'guard_tower') {
+          towersTotal++;
+          if (b.stage === 0) unfinished.push(b);
+        } else if (b.kind === 'warrior_hut') {
+          warriorHutsTotal++;
+          if (b.stage > 0) completedWarriorHuts++;
+          else unfinished.push(b);
+        } else if (b.kind === 'firewarrior_hut') {
+          firewarriorHutsTotal++;
+          if (b.stage > 0) completedFirewarriorHuts++;
+          else unfinished.push(b);
+        }
+      }
+      return {
+        hutsTotal,
+        completedHuts,
+        hutStageSum,
+        housedOccupants,
+        towersTotal,
+        warriorHutsTotal,
+        completedWarriorHuts,
+        firewarriorHutsTotal,
+        completedFirewarriorHuts,
+        unfinished,
+        upgradeableHuts,
+      };
+    };
+
+    const getTeamTotalPopulation = (team: RivalTeamId): number => {
+      const stats = getTeamBuildingCounts(team);
+      return Math.min(
+        MAX_TRIBE_POPULATION,
+        countLiveTeamFollowers(team) + stats.housedOccupants,
+      );
+    };
+
+    // Refresh total capped team populations (outdoor followers + housed hut occupants, max 199)
+    for (const tid of ALL_RIVAL_TEAMS) {
+      if (tid >= 5 && !extraReincarnateBeams[tid as ExtraRivalTeamId].active) {
+        lastTeamTotalPop[tid] = 0;
+      } else {
+        lastTeamTotalPop[tid] = getTeamTotalPopulation(tid);
+      }
+    }
+
+    const promoteAiFollowerRole = (
+      e: EnemyEntity,
+      role: 'warrior' | 'firewarrior',
+    ) => {
+      if (e.isGeneral || e.role === role) return;
+      const atlas = aiSpecialistAtlases[e.team][role];
+      const mat = aiSpecialistMats[e.team][role];
+      if (e.spriteGeo) e.spriteGeo.dispose();
+      const newGeo = atlas.createSpriteGeometry();
+      e.spriteGeo = newGeo;
+      e.sprite.geometry = newGeo;
+      e.sprite.material = mat;
+      e.sprite.center.set(0.5, atlas.spriteCenterY);
+      e.sprite.scale.set(atlas.spriteScale, atlas.spriteScale, 1);
+      e.specialistCache.lastSlot = -1;
+      e.specialistCache.lastFlip = false;
+      atlas.applyFrameToGeometry(e.spriteGeo, e.specialistCache, 'stand', 0, false);
+
+      e.role = role;
+      const teamPrefix = RIVAL_TEAM_NAMES[e.team].prefix;
+      e.label = `${teamPrefix} ${role === 'warrior' ? 'Warrior' : 'Firewarrior'}`;
+      e.maxHp = role === 'warrior' ? WARRIOR_MAX_HP : FIREWARRIOR_MAX_HP;
+      e.hp = e.maxHp;
+      e.aiTask = 'idle';
+      e.aiTargetBuildingId = null;
+      e.aiBuildTargetPos = null;
+      e.aiWaypoints = [];
+    };
+
+    const hasBuildingNear = (x: number, z: number, minDist: number): boolean => {
+      for (const b of allBuildings) {
+        if (Math.hypot(b.position.x - x, b.position.z - z) < minDist) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const pickHomeHutCandidate = (
+      team: RivalTeamId,
+      cursor: number,
+    ): THREE.Vector3 | null => {
+      const home = getTribeSpawnPoint(team);
+      // Dense multi-ring expansion grid across each tribe's enlarged plateau & shoulders (supports 40+ huts for 199 pop!)
+      const offsets: Array<[number, number]> = [];
+      const ringCoords = [
+        -48, -42, -36, -30, -24, -18, -12, -6, 0, 6, 12, 18, 24, 30, 36, 42, 48,
+      ];
+      for (const ox of ringCoords) {
+        for (const oz of ringCoords) {
+          const dist = Math.hypot(ox, oz);
+          if (dist < 6.4 || dist > 54) continue;
+          offsets.push([ox, oz]);
+        }
+      }
+      offsets.sort(
+        (a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]),
+      );
+
+      for (let i = 0; i < offsets.length; i++) {
+        const [ox, oz] = offsets[(i + cursor) % offsets.length];
+        const tx = home.x + ox;
+        const tz = home.z + oz;
+        const s = terrain.sampleHeight(tx, tz);
+        if (!s || !s.walkable) continue;
+        if (hasBuildingNear(tx, tz, 5.9)) continue;
+        return new THREE.Vector3(tx, s.y, tz);
+      }
+
+      // If home plateau fills up late-game, keep expanding huts around built Guard Towers & forward huts!
+      const anchorBuildings = allBuildings.filter(
+        (b) =>
+          b.team === team &&
+          b.stage > 0 &&
+          (b.kind === 'guard_tower' || b.kind === 'hut'),
+      );
+      const localRing: Array<[number, number]> = [
+        [7, 0],
+        [-7, 0],
+        [0, 7],
+        [0, -7],
+        [7, 7],
+        [-7, 7],
+        [7, -7],
+        [-7, -7],
+        [13, 0],
+        [-13, 0],
+        [0, 13],
+        [0, -13],
+      ];
+      for (let a = 0; a < anchorBuildings.length; a++) {
+        const anchor = anchorBuildings[(a + cursor) % anchorBuildings.length];
+        for (const [ox, oz] of localRing) {
+          const tx = anchor.position.x + ox;
+          const tz = anchor.position.z + oz;
+          const s = terrain.sampleHeight(tx, tz);
+          if (!s || !s.walkable) continue;
+          if (hasBuildingNear(tx, tz, 5.9)) continue;
+          return new THREE.Vector3(tx, s.y, tz);
+        }
+      }
+      return null;
+    };
+
+    const pickLaneGuardTowerCandidate = (
+      team: RivalTeamId,
+      cursor: number,
+    ): THREE.Vector3 | null => {
+      const home = getTribeSpawnPoint(team);
+      const centerTarget = new THREE.Vector3(
+        LEVEL1_CENTER_X,
+        home.y,
+        LEVEL1_CENTER_Z,
+      );
+
+      // 1. Prioritize the MIDDLE LANE straight from our base toward map center first!
+      const dxMid = centerTarget.x - home.x;
+      const dzMid = centerTarget.z - home.z;
+      const midLen = Math.max(0.01, Math.hypot(dxMid, dzMid));
+      const perpX = -dzMid / midLen;
+      const perpZ = dxMid / midLen;
+
+      const midCandidates: Array<{ x: number; z: number }> = [];
+      const midFracs = [0.16, 0.27, 0.38, 0.49, 0.60, 0.72, 0.84, 0.94];
+      const lateralOffsets = [0, 3.6, -3.6, 6.4, -6.4];
+      for (const frac of midFracs) {
+        const bx = THREE.MathUtils.lerp(home.x, centerTarget.x, frac);
+        const bz = THREE.MathUtils.lerp(home.z, centerTarget.z, frac);
+        for (const lat of lateralOffsets) {
+          midCandidates.push({
+            x: bx + perpX * lat,
+            z: bz + perpZ * lat,
+          });
+        }
+      }
+
+      for (const c of midCandidates) {
+        const s = terrain.sampleHeight(c.x, c.z);
+        if (!s || !s.walkable) continue;
+        if (Math.hypot(c.x - home.x, c.z - home.z) < 9.5) continue;
+        if (hasBuildingNear(c.x, c.z, 6.8)) continue;
+        const testPos = new THREE.Vector3(c.x, s.y, c.z);
+        if (terrain.buildPath(home, testPos).length > 0) {
+          return testPos;
+        }
+      }
+
+      // 2. Fallback to the two closest side bridge lanes only after middle-lane spots are filled
+      const sideTargets: THREE.Vector3[] = [];
+      for (const t of [1, 2, 3, 4] as const) {
+        if (t !== team) sideTargets.push(getTribeSpawnPoint(t));
+      }
+      sideTargets.sort(
+        (a, b) => a.distanceTo(home) - b.distanceTo(home),
+      );
+
+      const sideCandidates: Array<{ x: number; z: number }> = [];
+      const sideFracs = [0.22, 0.36, 0.50, 0.66, 0.80];
+      for (const frac of sideFracs) {
+        for (const tgt of sideTargets.slice(0, 2)) {
+          const lx = THREE.MathUtils.lerp(home.x, tgt.x, frac);
+          const lz = THREE.MathUtils.lerp(home.z, tgt.z, frac);
+          sideCandidates.push({ x: lx, z: lz });
+          sideCandidates.push({ x: lx + 4.0, z: lz });
+          sideCandidates.push({ x: lx - 4.0, z: lz });
+          sideCandidates.push({ x: lx, z: lz + 4.0 });
+          sideCandidates.push({ x: lx, z: lz - 4.0 });
+        }
+      }
+
+      const startIdx =
+        cursor > 0 ? cursor % Math.max(1, sideCandidates.length) : 0;
+      for (let i = 0; i < sideCandidates.length; i++) {
+        const c = sideCandidates[(startIdx + i) % sideCandidates.length];
+        const s = terrain.sampleHeight(c.x, c.z);
+        if (!s || !s.walkable) continue;
+        if (Math.hypot(c.x - home.x, c.z - home.z) < 11) continue;
+        if (hasBuildingNear(c.x, c.z, 7.0)) continue;
+        return new THREE.Vector3(c.x, s.y, c.z);
+      }
+      return null;
+    };
+
+    const executeEnemyEarthquake = (
+      casterTeam: RivalTeamId,
+      impactCenter: THREE.Vector3,
+      aiOri: EarthquakeOrientation,
+    ) => {
+      const center = impactCenter.clone();
+      const s = terrain.sampleHeight(center.x, center.z);
+      if (!s || s.word <= seaLevelWord + 14) return;
+      center.y = s.y;
+
+      spawnSpellVfx('earthquake', center, undefined, 'enemy', undefined, aiOri);
+      context.onPlaySpellCast?.('earthquake', center);
+      // Stage 0 initial crack at center; stages 1 & 2 progressively tear open the fault!
+      context.onEarthquakeImpact?.(
+        center.x,
+        center.z,
+        EARTHQUAKE_RADIUS,
+        casterTeam,
+        aiOri,
+        0,
+        0.34,
+        0.48,
+      );
+      spawnEarthquakeLavaHazard(
+        center,
+        'enemy',
+        casterTeam,
+        aiOri,
+        (stage, intensityScale, reachScale) => {
+          context.onEarthquakeImpact?.(
+            center.x,
+            center.z,
+            EARTHQUAKE_RADIUS,
+            casterTeam,
+            aiOri,
+            stage,
+            intensityScale,
+            reachScale,
+          );
+        },
+      );
+
+      // Heavy structural damage to 2-3 hostile huts/towers aligned along the quake row
+      const bldgRes =
+        context.onDamageBuildingsInLine?.(
+          center.x,
+          center.z,
+          EARTHQUAKE_LINE_HALF_LENGTH,
+          EARTHQUAKE_LINE_HALF_WIDTH,
+          aiOri,
+          EARTHQUAKE_BUILDING_WOOD_DAMAGE,
+          true,
+          casterTeam,
+          EARTHQUAKE_MAX_ROW_HUTS,
+        ) ??
+        context.onDamageBuildingsInRadius?.(
+          center.x,
+          center.z,
+          EARTHQUAKE_RADIUS,
+          EARTHQUAKE_BUILDING_WOOD_DAMAGE,
+          true,
+          casterTeam,
+        ) ?? { hitCount: 0, destroyedCount: 0 };
+
+      const casterLabel = getTeamLabel(casterTeam);
+      let playerAffected = false;
+
+      // 1. Player General (skip if allied with caster)
+      if (status === 'alive' && !areTeamsAllied(casterTeam, 1)) {
+        const dx = generalRoot.position.x - center.x;
+        const dz = generalRoot.position.z - center.z;
+        const d = Math.hypot(dx, dz);
+        if (d <= EARTHQUAKE_RADIUS) {
+          playerAffected = true;
+          const falloff = THREE.MathUtils.lerp(1.0, 0.55, d / EARTHQUAKE_RADIUS);
+          hp = Math.max(0, hp - EARTHQUAKE_UNIT_DAMAGE * falloff);
+          generalCombatHpTimer = 2.6;
+          if (hp <= 0) {
+            handleGeneralKilled(
+              context,
+              `${casterLabel}'s Earthquake shattered your Black Wizard!`,
+            );
+          } else {
+            const dirX = Math.hypot(dx, dz) > 0.1 ? dx : Math.random() - 0.5;
+            const dirZ = Math.hypot(dx, dz) > 0.1 ? dz : Math.random() - 0.5;
+            waypoints = [];
+            launchAirborne(
+              generalAirborne,
+              generalRoot.position.y,
+              dirX,
+              dirZ,
+              EARTHQUAKE_KNOCKBACK_SPEED * falloff,
+              EARTHQUAKE_LAUNCH_VY * falloff,
+              EARTHQUAKE_FALL_DAMAGE * falloff,
+              true,
+            );
+          }
+        }
+      }
+
+      // 2. Player Knights (skip if allied with caster)
+      if (!areTeamsAllied(casterTeam, 1)) {
+        for (const k of context.outdoorKnights) {
+          const dx = k.position.x - center.x;
+          const dz = k.position.z - center.z;
+          const d = Math.hypot(dx, dz);
+          if (d > EARTHQUAKE_RADIUS) continue;
+          playerAffected = true;
+          const falloff = THREE.MathUtils.lerp(1.0, 0.5, d / EARTHQUAKE_RADIUS);
+          const dirX = Math.hypot(dx, dz) > 0.1 ? dx : Math.random() - 0.5;
+          const dirZ = Math.hypot(dx, dz) > 0.1 ? dz : Math.random() - 0.5;
+          context.onLaunchKnightByBlast(
+            k.id,
+            dirX,
+            dirZ,
+            EARTHQUAKE_KNOCKBACK_SPEED * falloff,
+            EARTHQUAKE_LAUNCH_VY * falloff,
+            EARTHQUAKE_UNIT_DAMAGE * falloff,
+            EARTHQUAKE_FALL_DAMAGE * falloff,
+            false,
+          );
+        }
+      }
+
+      // 3. Rival AI tribes (hostile teams only)
+      for (const other of Array.from(enemies.values())) {
+        if (!other.alive || areTeamsAllied(casterTeam, other.team)) continue;
+        const dx = other.root.position.x - center.x;
+        const dz = other.root.position.z - center.z;
+        const d = Math.hypot(dx, dz);
+        if (d > EARTHQUAKE_RADIUS) continue;
+        const falloff = THREE.MathUtils.lerp(1.0, 0.5, d / EARTHQUAKE_RADIUS);
+        other.lastAttackerTeam = casterTeam;
+        const died = damageEnemy(
+          other.id,
+          EARTHQUAKE_UNIT_DAMAGE * falloff,
+          casterTeam,
+        );
+        if (!died) {
+          const dirX = Math.hypot(dx, dz) > 0.1 ? dx : Math.random() - 0.5;
+          const dirZ = Math.hypot(dx, dz) > 0.1 ? dz : Math.random() - 0.5;
+          launchAirborne(
+            other.airborne,
+            other.root.position.y,
+            dirX,
+            dirZ,
+            EARTHQUAKE_KNOCKBACK_SPEED * falloff,
+            EARTHQUAKE_LAUNCH_VY * falloff,
+            EARTHQUAKE_FALL_DAMAGE * falloff,
+            true,
+          );
+        }
+      }
+
+      if (playerAffected || bldgRes.destroyedCount > 0 || bldgRes.hitCount > 0) {
+        const suffix =
+          bldgRes.destroyedCount > 0
+            ? ` collapsing ${bldgRes.destroyedCount} structure${bldgRes.destroyedCount > 1 ? 's' : ''}!`
+            : bldgRes.hitCount > 0
+              ? ` shaking ${bldgRes.hitCount} structure${bldgRes.hitCount > 1 ? 's' : ''}!`
+              : '!';
+        context.onNotice(`${casterLabel} unleashed an Earthquake${suffix}`);
+      }
+    };
+
+    const advanceAlongWaypoints = (
+      e: EnemyEntity,
+      speed: number,
+    ): boolean => {
+      if (e.aiWaypoints.length === 0) return false;
+      const wp = e.aiWaypoints[0];
+      const dx = wp.x - e.root.position.x;
+      const dz = wp.z - e.root.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 0.35) {
+        e.aiWaypoints.shift();
+        return e.aiWaypoints.length > 0;
+      }
+      const step = Math.min(dist, speed * dt);
+      const nx = e.root.position.x + (dx / dist) * step;
+      const nz = e.root.position.z + (dz / dist) * step;
+      const s = terrain.sampleHeight(nx, nz);
+      if (s && s.walkable && !context.isBlockedByWall(nx, nz)) {
+        e.root.position.set(nx, s.y, nz);
+        setEnemyFacingToward(e, dx, dz);
+        return true;
+      }
+      // Re-path if blocked
+      e.aiWaypoints = [];
+      return false;
+    };
+
+    // Team 2 (Red Wizard & Red Knights) + Team 3 (Sunlight Wizard) + Team 4 (Green Wizard) AI + Blast Airborne/Drowning/Fall Damage
+    for (const e of Array.from(enemies.values())) {
+      if (!e.alive) continue;
+      e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+      e.blastCooldown = Math.max(0, e.blastCooldown - dt);
+      e.convertCooldown = Math.max(0, e.convertCooldown - dt);
+      e.lightningCooldown = Math.max(0, e.lightningCooldown - dt);
+      e.earthquakeCooldown = Math.max(0, e.earthquakeCooldown - dt);
+      e.aiThinkTimer = Math.max(0, e.aiThinkTimer - dt);
+      e.magicalShieldTimer = 0;
+      e.castAnimTimer = Math.max(0, e.castAnimTimer - dt);
+      e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt);
+      e.workAnimTimer = Math.max(0, e.workAnimTimer - dt);
+      e.combatHpTimer = Math.max(0, e.combatHpTimer - dt);
+      e.reincarnateAnimTimer = Math.max(0, e.reincarnateAnimTimer - dt);
+      e.hpBg.visible = e.combatHpTimer > 0 || e.attackAnimTimer > 0;
+      if (e.hpBg.visible) {
+        e.hpBg.quaternion.copy(camera.quaternion);
+      }
+      e.shieldMesh.visible = false;
+
+      // Team-colored selection glow aura & rings for Rival Generals and Knights
+      // Team 2 = Red, Team 3 = Yellow, Team 4 = Green
+      const isEnemySelected = selectedEnemyId === e.id;
+      const isEnemyHovered = hoveredEnemyId === e.id;
+      e.selectAnim = THREE.MathUtils.damp(
+        e.selectAnim,
+        isEnemySelected ? 1 : 0,
+        14,
+        dt,
+      );
+      if (e.selectAnim > 0.01) {
+        const ringBase = e.isGeneral ? 1.0 : 0.8;
+        const phase = elapsed * 3.8;
+        const wave = 0.5 + 0.5 * Math.sin(phase);
+        const breath = 1 + Math.sin(phase) * 0.04;
+        e.selectRing.visible = true;
+        e.selectPulseRing.visible = true;
+        e.selectGlowSprite.visible = true;
+        e.selectRing.scale.setScalar(e.selectAnim * ringBase * breath);
+        e.selectRingMat.opacity = (0.68 + 0.28 * wave) * e.selectAnim;
+        const pulseT = (elapsed * 0.95) % 1;
+        e.selectPulseRing.scale.setScalar(
+          e.selectAnim * ringBase * (0.94 + pulseT * 0.34),
+        );
+        e.selectPulseMat.opacity = (1 - pulseT) * 0.45 * e.selectAnim;
+        const glowW = (e.isGeneral ? 2.95 : 2.55) * e.selectAnim * breath;
+        const glowH = (e.isGeneral ? 3.25 : 2.75) * e.selectAnim * breath;
+        e.selectGlowSprite.position.y =
+          e.sprite.position.y + (e.isGeneral ? 1.25 : 1.06);
+        e.selectGlowSprite.scale.set(glowW, glowH, 1);
+        e.selectGlowMat.opacity = (0.78 + 0.2 * wave) * e.selectAnim;
+      } else {
+        e.selectRing.visible = false;
+        e.selectPulseRing.visible = false;
+        e.selectGlowSprite.visible = false;
+        e.selectGlowMat.opacity = 0;
+      }
+      e.hoverRing.visible = isEnemyHovered && !isEnemySelected;
+
+      // AI General passive regeneration & EXACT 1.0x Populous Mana Formula (identical to Player!)
+      if (e.isGeneral) {
+        if (e.hp > 0 && e.hp < e.maxHp) {
+          e.hp = Math.min(e.maxHp, e.hp + 0.28 * dt);
+        }
+        const teamStats = getTeamBuildingCounts(e.team);
+        let workingKnights = 0;
+        let movingSpecialists = 0;
+        let idleKnights = 0;
+        for (const mate of enemies.values()) {
+          if (!mate.alive || mate.isGeneral || mate.team !== e.team) continue;
+          const active =
+            mate.aiTask === 'build_hut' ||
+            mate.aiTask === 'build_tower' ||
+            mate.aiTask === 'build_warrior_hut' ||
+            mate.aiTask === 'build_firewarrior_hut' ||
+            mate.aiTask === 'upgrade_hut' ||
+            mate.aiWaypoints.length > 0;
+          if (mate.role === 'warrior' || mate.role === 'firewarrior') {
+            if (active) movingSpecialists++;
+            else idleKnights++;
+          } else if (active) {
+            workingKnights++;
+          } else {
+            idleKnights++;
+          }
+        }
+        // Cap total mana-generating tribe population at 199 (identical to Populous max population)
+        const activeKnights = Math.min(
+          MAX_TRIBE_POPULATION,
+          workingKnights + teamStats.housedOccupants,
+        );
+        const remAfterKnights = Math.max(0, MAX_TRIBE_POPULATION - activeKnights);
+        const countedSpecialists = Math.min(remAfterKnights, movingSpecialists);
+        const remainingPopSlots = Math.max(
+          0,
+          remAfterKnights - countedSpecialists,
+        );
+        const countedIdle = Math.min(remainingPopSlots, idleKnights);
+
+        // Exact Populous rates: 66.6/min General + 34.6/min working Knight + 11.3/min Warrior/FW + 9.1/min idle
+        const manaGenRate =
+          GENERAL_MANA_PER_SECOND +
+          activeKnights * KNIGHT_ACTIVE_MANA_RATE +
+          countedSpecialists * WARRIOR_ACTIVE_MANA_RATE +
+          countedIdle * FOLLOWER_IDLE_MANA_RATE;
+        const reserveFlow = Math.min(
+          e.aiManaPool,
+          INITIAL_MANA_DISCHARGE_PER_SECOND * dt,
+        );
+        e.aiManaPool -= reserveFlow;
+        const chargeBudget = manaGenRate * dt + reserveFlow;
+
+        // Equal queue division across unfull spells (Convert + Blast + Lightning + Earthquake)
+        const chargeTargets: Array<{
+          key: 'convert' | 'blast' | 'lightning' | 'earthquake';
+          cost: number;
+          cap: number;
+        }> = [
+          ...(wildmen.size > 0
+            ? [
+                {
+                  key: 'convert' as const,
+                  cost: SPELL_BY_ID.convert.manaCost,
+                  cap: SPELL_BY_ID.convert.maxCharges,
+                },
+              ]
+            : []),
+          {
+            key: 'blast',
+            cost: SPELL_BY_ID.blast.manaCost,
+            cap: SPELL_BY_ID.blast.maxCharges,
+          },
+          {
+            key: 'lightning',
+            cost: SPELL_BY_ID.lightning.manaCost,
+            cap: SPELL_BY_ID.lightning.maxCharges,
+          },
+          {
+            key: 'earthquake',
+            cost: EARTHQUAKE_MANA_COST,
+            cap: SPELL_BY_ID.earthquake.maxCharges,
+          },
+        ];
+        const openSpells = chargeTargets.filter(
+          (sp) => e.aiSpellCharges[sp.key] < sp.cap,
+        );
+        if (openSpells.length > 0 && chargeBudget > 0) {
+          const share = chargeBudget / openSpells.length;
+          for (const sp of openSpells) {
+            e.aiSpellProgress[sp.key] += share;
+            while (
+              e.aiSpellProgress[sp.key] >= sp.cost &&
+              e.aiSpellCharges[sp.key] < sp.cap
+            ) {
+              e.aiSpellProgress[sp.key] -= sp.cost;
+              e.aiSpellCharges[sp.key]++;
+            }
+            if (e.aiSpellCharges[sp.key] >= sp.cap) {
+              e.aiSpellProgress[sp.key] = 0;
+            }
+          }
+        }
+      }
+
+      // Rival General actively Converts Wildmen into their tribe's Knights (respecting 199 pop cap!)
+      if (
+        e.isGeneral &&
+        !e.airborne.active &&
+        e.convertCooldown <= 0 &&
+        e.aiSpellCharges.convert > 0 &&
+        e.allowedSpells.includes('convert') &&
+        wildmen.size > 0
+      ) {
+        const canRecruitKnight =
+          getTeamTotalPopulation(e.team) < MAX_TRIBE_POPULATION &&
+          countLiveTeamFollowers(e.team) < RIVAL_MAX_KNIGHTS_PER_TEAM;
+        if (canRecruitKnight) {
+          let bestWild: WildmanEntity | null = null;
+          let bestScore = -1;
+          for (const w of wildmen.values()) {
+            const d = w.root.position.distanceTo(e.root.position);
+            if (d > SPELL_BY_ID.convert.range) continue;
+            // Prefer clusters of wildmen so 1 Convert spell converts multiple wildmen at once!
+            let cluster = 0;
+            for (const otherW of wildmen.values()) {
+              if (
+                otherW.root.position.distanceTo(w.root.position) <=
+                SPELL_BY_ID.convert.effectRadius * 1.15
+              ) {
+                cluster++;
+              }
+            }
+            const score = cluster * 10 - d * 0.25;
+            if (score > bestScore) {
+              bestScore = score;
+              bestWild = w;
+            }
+          }
+          if (bestWild) {
+            const casterTeam = e.team;
+            e.aiSpellCharges.convert = Math.max(0, e.aiSpellCharges.convert - 1);
+            e.convertCooldown = SPELL_BY_ID.convert.cooldown + 0.5;
+            e.castAnimTimer = 0.85;
+            setEnemyFacingToward(
+              e,
+              bestWild.root.position.x - e.root.position.x,
+              bestWild.root.position.z - e.root.position.z,
+            );
+            spawnIncantationLabel(
+              '"Tsunama!"',
+              e.root.position,
+              getTeamAccentColor(casterTeam),
+              3.1,
+            );
+            launchBlastFireball(
+              'enemy',
+              e.root.position,
+              bestWild.root.position,
+              SPELL_BY_ID.convert.effectRadius,
+              null,
+              undefined,
+              'convert',
+              (wx, wz) => {
+                if (
+                  getTeamTotalPopulation(casterTeam) < MAX_TRIBE_POPULATION &&
+                  countLiveTeamFollowers(casterTeam) < RIVAL_MAX_KNIGHTS_PER_TEAM
+                ) {
+                  spawnEnemy(wx, wz, false, false, 0, casterTeam);
+                }
+              },
+              casterTeam,
+            );
+          } else {
+            e.convertCooldown = 0.75;
+          }
+        } else {
+          e.convertCooldown = 3.0;
+        }
+      }
+
+      if (e.airborne.active) {
+        const nx = THREE.MathUtils.clamp(
+          e.root.position.x + e.airborne.vx * dt,
+          -(WORLD_HALF - 1.2),
+          WORLD_HALF - 1.2,
+        );
+        const nz = THREE.MathUtils.clamp(
+          e.root.position.z + e.airborne.vz * dt,
+          WORLD_MIN_Z + 1.2,
+          WORLD_MAX_Z - 1.2,
+        );
+        e.airborne.vy -= BLAST_GRAVITY * dt;
+        e.airborne.worldY += e.airborne.vy * dt;
+
+        const sample = terrain.sampleHeight(nx, nz);
+        const overWater = !sample || sample.word <= seaLevelWord + 8;
+        const baseShadow = e.isGeneral ? 1.0 : 0.88;
+        const baseHitY = e.isGeneral ? 1.3 : 1.15;
+        const baseHpY = e.isGeneral ? 2.95 : 2.65;
+        const baseSpriteY = e.isGeneral ? 0.03 : 0.02;
+
+        if (overWater) {
+          e.root.position.set(nx, waterY, nz);
+          const hAbove = Math.max(0, e.airborne.worldY - waterY);
+          e.sprite.position.y = baseSpriteY + hAbove;
+          e.hitMesh.position.y = baseHitY + hAbove;
+          e.hpBg.position.y = baseHpY + hAbove;
+          e.shadowMesh.scale.setScalar(
+            Math.max(0.35, baseShadow - hAbove * 0.07),
+          );
+
+          if (e.airborne.worldY <= waterY && e.airborne.vy <= 0) {
+            spawnWaterSplash(nx, waterY, nz);
+            context.onPlayWaterSplash?.({ x: nx, z: nz });
+            const wasGeneral = e.isGeneral;
+            const enemyTeam = e.team;
+            const killerTeam = e.lastAttackerTeam;
+            if (wasGeneral && killerTeam && killerTeam !== enemyTeam) {
+              awardEnemyGeneralManaToKiller(e, killerTeam);
+            } else {
+              context.onNotice(
+                e.isGeneral
+                  ? `${getTeamLabel(e.team)} was launched into the sea and drowned!`
+                  : `${e.label} was launched into the sea and drowned!`,
+              );
+            }
+            e.alive = false;
+            if (selectedEnemyId === e.id) selectedEnemyId = null;
+            if (hoveredEnemyId === e.id) hoveredEnemyId = null;
+            disposeEnemyEntity(e);
+            enemies.delete(e.id);
+            if (wasGeneral) {
+              if (enemyTeam === 4) {
+                triggerTeam4GeneralReincarnation();
+              } else if (enemyTeam === 3) {
+                triggerTeam3GeneralReincarnation();
+              } else {
+                triggerEnemyGeneralReincarnation();
+              }
+            }
+            continue;
+          }
+        } else {
+          e.root.position.set(nx, sample.y, nz);
+          const hAbove = Math.max(0, e.airborne.worldY - sample.y);
+          e.sprite.position.y = baseSpriteY + hAbove;
+          e.hitMesh.position.y = baseHitY + hAbove;
+          e.hpBg.position.y = baseHpY + hAbove;
+          e.shadowMesh.scale.setScalar(
+            Math.max(0.4, baseShadow - hAbove * 0.07),
+          );
+
+          if (e.airborne.worldY <= sample.y && e.airborne.vy <= 0) {
+            e.airborne.active = false;
+            e.sprite.position.y = baseSpriteY;
+            e.hitMesh.position.y = baseHitY;
+            e.hpBg.position.y = baseHpY;
+            e.shadowMesh.scale.setScalar(baseShadow);
+            spawnSpellVfx('fall_impact', e.root.position);
+
+            if (e.airborne.pendingFallDamage > 0) {
+              const died = damageEnemy(
+                e.id,
+                e.airborne.pendingFallDamage,
+                e.lastAttackerTeam ?? undefined,
+              );
+              if (died) {
+                if (!e.isGeneral) {
+                  context.onNotice(
+                    `${e.label} defeated by ${BLAST_FALL_DAMAGE_DISPLAY} fall damage!`,
+                  );
+                }
+                continue;
+              }
+            }
+          }
+        }
+
+        if (e.alive && e.airborne.active && e.spriteGeo && e.spriteCache) {
+          setEnemyFacingToward(e, e.airborne.vx, e.airborne.vz);
+          const { dir, flipX } = computeEnemyCameraFacing(e, camera);
+          if (e.isGeneral) {
+            const genAtlas = getRivalGeneralAtlas(e.team);
+            const animState: GeneralAnimState =
+              e.castAnimTimer > 0 ? 'cast' : 'airborne';
+            const count = genAtlas.getFrameCount(animState, dir);
+            const frameIdx =
+              animState === 'cast'
+                ? Math.min(
+                    count - 1,
+                    Math.max(
+                      0,
+                      Math.floor(((0.85 - e.castAnimTimer) / 0.85) * count),
+                    ),
+                  )
+                : Math.floor((elapsed + e.animSeed) * 9.5) % count;
+            genAtlas.applyFrameToGeometry(
+              e.spriteGeo,
+              e.spriteCache,
+              animState,
+              dir,
+              frameIdx,
+              flipX,
+            );
+          } else if (e.role === 'warrior' || e.role === 'firewarrior') {
+            const specAtlas = aiSpecialistAtlases[e.team][e.role];
+            const frameIdx = Math.floor(elapsed * 9.5) % 4;
+            specAtlas.applyFrameToGeometry(
+              e.spriteGeo,
+              e.specialistCache,
+              'airborne',
+              frameIdx,
+              flipX,
+              dir,
+            );
+          } else {
+            const kAtlas = getEnemyKnightAtlas(e.team);
+            const count = kAtlas.getFrameCount('airborne', dir);
+            const frameIdx = Math.floor(elapsed * 9.5) % count;
+            kAtlas.applyFrameToGeometry(
+              e.spriteGeo,
+              e.spriteCache,
+              'airborne',
+              dir,
+              frameIdx,
+              flipX,
+            );
+          }
+        }
+        continue;
+      }
+
+      // Scan ALL hostile targets (Team 1 Player, rival AI teams, and close-range Nature Wildmen!)
+      let targetPos: THREE.Vector3 | null = null;
+      let targetKind: 'general' | 'knight' | 'rival' | 'wildman' | null = null;
+      let targetKnightId: string | null = null;
+      let targetRivalId: string | null = null;
+      let targetWildmanId: string | null = null;
+      const detectRadius = e.isGeneral ? 18.5 : 8.5;
+      let bestDist = detectRadius;
+
+      const hostileToPlayer = !areTeamsAllied(e.team, 1);
+
+      if (
+        hostileToPlayer &&
+        status === 'alive' &&
+        garrisonedBuildingKind !== 'hut' &&
+        (!garrisonedTowerId || e.isGeneral || e.role === 'firewarrior')
+      ) {
+        const dg = e.root.position.distanceTo(generalRoot.position);
+        if (dg < bestDist) {
+          bestDist = dg;
+          targetPos = generalRoot.position;
+          targetKind = 'general';
+        }
+      }
+
+      if (hostileToPlayer) {
+        for (const k of context.outdoorKnights) {
+          const dk = e.root.position.distanceTo(k.position);
+          if (dk < bestDist) {
+            bestDist = dk;
+            targetPos = k.position;
+            targetKind = 'knight';
+            targetKnightId = k.id;
+          }
+        }
+      }
+
+      for (const other of enemies.values()) {
+        if (!other.alive || areTeamsAllied(e.team, other.team)) continue;
+        const dr = e.root.position.distanceTo(other.root.position);
+        if (dr < bestDist) {
+          bestDist = dr;
+          targetPos = other.root.position;
+          targetKind = 'rival';
+          targetRivalId = other.id;
+        }
+      }
+
+      // Rival units defend themselves against close-range attacking Nature Wildmen
+      for (const w of wildmen.values()) {
+        if (w.airborne.active) continue;
+        const dw = e.root.position.distanceTo(w.root.position);
+        if (dw < Math.min(bestDist, 3.6)) {
+          bestDist = dw;
+          targetPos = w.root.position;
+          targetKind = 'wildman';
+          targetWildmanId = w.id;
+        }
+      }
+
+      let isWalking = false;
+
+      if (e.isGeneral) {
+        // =================================================================
+        // SMART AI GENERAL BRAIN: 3-Minute Build-Up Truce + Exact Mana Spells + Base Defense & Raids
+        // =================================================================
+        const accentColor = getTeamAccentColor(e.team);
+        const homeSpawn = getTribeSpawnPoint(e.team);
+        const inEarlyPeaceTruce = matchElapsed < AI_PEACE_DURATION_SECONDS;
+
+        // During the first 3 minutes, AI Generals do NOT attack unless an intruder walks right into their base!
+        const targetInvadingHome = Boolean(
+          targetPos && targetPos.distanceTo(homeSpawn) <= 20,
+        );
+        const canAttackNow = !inEarlyPeaceTruce || targetInvadingHome;
+
+        // Smart Earthquake Target Selection:
+        // Put Earthquakes INSIDE enemy bases (clusters of Huts / Training Huts),
+        // NOT on isolated Guard Towers — unless there are many Guard Towers garrisoned with Firewarriors!
+        let bestEarthquakeBldg: AiBuildingInfo | null = null;
+        let bestEarthquakeScore = 0;
+        let nearHostileBldg: AiBuildingInfo | null = null;
+        let nearHostileBldgDist = SPELL_BY_ID.lightning.range;
+
+        if (!inEarlyPeaceTruce) {
+          for (const b of allBuildings) {
+            if (areTeamsAllied(e.team, b.team) || b.stage === 0) continue;
+            const db = Math.hypot(
+              b.position.x - e.root.position.x,
+              b.position.z - e.root.position.z,
+            );
+            if (db < nearHostileBldgDist) {
+              nearHostileBldgDist = db;
+              nearHostileBldg = b;
+            }
+            if (db > EARTHQUAKE_RANGE) continue;
+
+            let baseBuildingsInQuake = 0;
+            let towersInQuake = 0;
+            let firewarriorTowersInQuake = 0;
+            for (const otherB of allBuildings) {
+              if (areTeamsAllied(e.team, otherB.team) || otherB.stage === 0) continue;
+              const dQuake = Math.hypot(
+                otherB.position.x - b.position.x,
+                otherB.position.z - b.position.z,
+              );
+              if (dQuake > EARTHQUAKE_RADIUS * 0.95) continue;
+              if (
+                otherB.kind === 'hut' ||
+                otherB.kind === 'warrior_hut' ||
+                otherB.kind === 'firewarrior_hut'
+              ) {
+                baseBuildingsInQuake++;
+              } else if (otherB.kind === 'guard_tower') {
+                towersInQuake++;
+                if (otherB.garrisonRole === 'firewarrior') {
+                  firewarriorTowersInQuake++;
+                }
+              }
+            }
+
+            // Valid Earthquake target:
+            // (A) Inside enemy base hitting at least 1 Hut/Training Hut (strongly preferring dense base clusters), OR
+            // (B) A large cluster of >= 3 Guard Towers with >= 2 Firewarrior garrisons!
+            let score = 0;
+            if (baseBuildingsInQuake >= 1) {
+              score = baseBuildingsInQuake * 10 + towersInQuake * 1.5;
+            } else if (towersInQuake >= 3 && firewarriorTowersInQuake >= 2) {
+              score = 8 + firewarriorTowersInQuake * 4 + towersInQuake;
+            }
+            if (score > bestEarthquakeScore) {
+              bestEarthquakeScore = score;
+              bestEarthquakeBldg = b;
+            }
+          }
+        }
+
+        // Count hostile units clustered near targetPos for smart AoE Earthquake / Lightning decisions
+        let clusterCount = 0;
+        if (targetPos && canAttackNow) {
+          if (
+            status === 'alive' &&
+            generalRoot.position.distanceTo(targetPos) <= EARTHQUAKE_RADIUS * 0.85
+          ) {
+            clusterCount++;
+          }
+          for (const k of context.outdoorKnights) {
+            if (k.position.distanceTo(targetPos) <= EARTHQUAKE_RADIUS * 0.85) {
+              clusterCount++;
+            }
+          }
+          for (const other of enemies.values()) {
+            if (
+              other.alive &&
+              !areTeamsAllied(e.team, other.team) &&
+              other.root.position.distanceTo(targetPos) <= EARTHQUAKE_RADIUS * 0.85
+            ) {
+              clusterCount++;
+            }
+          }
+        }
+
+        // 1. EARTHQUAKE ("Lakaii!") — cast inside enemy bases (Huts/Training Huts) or dense Firewarrior tower nests!
+        const hasBaseQuakeTarget = Boolean(bestEarthquakeBldg);
+        const hasDenseArmyTarget = Boolean(
+          targetPos &&
+            bestDist <= EARTHQUAKE_RANGE &&
+            (clusterCount >= 4 || (targetKind === 'general' && clusterCount >= 2)),
+        );
+        if (
+          canAttackNow &&
+          e.aiSpellCharges.earthquake >= 1 &&
+          e.earthquakeCooldown <= 0 &&
+          (hasBaseQuakeTarget || hasDenseArmyTarget)
+        ) {
+          const quakeTarget = bestEarthquakeBldg
+            ? bestEarthquakeBldg.position
+            : targetPos!;
+          e.aiSpellCharges.earthquake -= 1;
+          e.earthquakeCooldown = 14.5;
+          e.lightningCooldown = Math.max(e.lightningCooldown, 2.2);
+          e.blastCooldown = Math.max(e.blastCooldown, 1.8);
+          e.castAnimTimer = 0.85;
+          e.combatHpTimer = 2.6;
+          setEnemyFacingToward(
+            e,
+            quakeTarget.x - e.root.position.x,
+            quakeTarget.z - e.root.position.z,
+          );
+          spawnIncantationLabel('"Lakaii!"', e.root.position, accentColor, 3.25);
+          const aiEqOri: EarthquakeOrientation =
+            Math.random() < 0.5 ? 'horizontal' : 'vertical';
+          launchBlastFireball(
+            'enemy',
+            e.root.position,
+            quakeTarget,
+            EARTHQUAKE_RADIUS,
+            null,
+            undefined,
+            'earthquake',
+            undefined,
+            e.team,
+            undefined,
+            aiEqOri,
+          );
+        } else if (
+          // 2. LIGHTNING ("Shoka!") — long-range strike on enemy General, troops, or buildings!
+          canAttackNow &&
+          e.aiSpellCharges.lightning >= 1 &&
+          e.lightningCooldown <= 0 &&
+          ((targetPos && bestDist <= SPELL_BY_ID.lightning.range && bestDist > 3.6) ||
+            (nearHostileBldg && nearHostileBldgDist <= SPELL_BY_ID.lightning.range))
+        ) {
+          const boltTarget =
+            targetPos && bestDist <= SPELL_BY_ID.lightning.range
+              ? targetPos
+              : nearHostileBldg!.position;
+          const boltDist = Math.hypot(
+            boltTarget.x - e.root.position.x,
+            boltTarget.z - e.root.position.z,
+          );
+          e.aiSpellCharges.lightning -= 1;
+          e.lightningCooldown = 7.5;
+          e.blastCooldown = Math.max(e.blastCooldown, 1.6);
+          e.castAnimTimer = 0.85;
+          e.combatHpTimer = 2.4;
+          setEnemyFacingToward(
+            e,
+            boltTarget.x - e.root.position.x,
+            boltTarget.z - e.root.position.z,
+          );
+          spawnIncantationLabel('"Shoka!"', e.root.position, accentColor, 3.1);
+          const casterTeamForBolt = e.team;
+          queueLightningStrike(
+            'enemy',
+            e.root.position,
+            boltTarget,
+            LIGHTNING_DELAY_BASE + boltDist * LIGHTNING_DELAY_PER_UNIT,
+            0,
+            {
+              onConvertWildman: () => {},
+              onLightningBuildings: (bx, bz, br) =>
+                context.onDamageBuildingsInRadius?.(
+                  bx,
+                  bz,
+                  br,
+                  LIGHTNING_BUILDING_WOOD_DAMAGE,
+                  true,
+                  casterTeamForBolt,
+                ) ?? { hitCount: 0, destroyedCount: 0 },
+            },
+            e.team,
+          );
+        } else if (
+          // 3. BLAST ("Ta-ka!") — fast tactical fireball to knock foes back or drown them!
+          canAttackNow &&
+          e.aiSpellCharges.blast >= 1 &&
+          e.blastCooldown <= 0 &&
+          targetPos &&
+          bestDist <= SPELL_BY_ID.blast.range
+        ) {
+          const canBlastTarget =
+            (targetKind === 'general' && !generalAirborne.active) ||
+            (targetKind === 'knight' && Boolean(targetKnightId)) ||
+            (targetKind === 'rival' && Boolean(targetRivalId));
+          if (canBlastTarget) {
+            e.aiSpellCharges.blast -= 1;
+            e.blastCooldown = Math.max(2.6, ENEMY_GENERAL_BLAST_COOLDOWN * 0.65);
+            e.castAnimTimer = 0.85;
+            e.combatHpTimer = 2.4;
+            setEnemyFacingToward(
+              e,
+              targetPos.x - e.root.position.x,
+              targetPos.z - e.root.position.z,
+            );
+            spawnIncantationLabel('"Ta-ka!"', e.root.position, accentColor, 3.1);
+            context.onPlayEnemyBlast?.(e.root.position);
+            launchBlastFireball(
+              'enemy',
+              e.root.position,
+              targetPos,
+              SPELL_BY_ID.blast.effectRadius,
+              targetKind === 'general'
+                ? { kind: 'general' }
+                : targetKind === 'knight'
+                  ? { kind: 'knight', id: targetKnightId! }
+                  : { kind: 'enemy', id: targetRivalId! },
+              undefined,
+              'blast',
+              undefined,
+              e.team,
+            );
+          }
+        }
+
+        // Tactical movement & melee combat: stand and fight attackers at close range (including Ghost Army)
+        // instead of moonwalking backwards, and always face the direction of travel if retreating on low HP!
+        if (targetPos && targetKind && canAttackNow) {
+          const dx = targetPos.x - e.root.position.x;
+          const dz = targetPos.z - e.root.position.z;
+          const dist = Math.hypot(dx, dz);
+
+          const lowHpRetreat = e.hp < e.maxHp * 0.36 && dist > 2.6 && dist < 10.0;
+          const hasReadyRangedSpell =
+            (e.aiSpellCharges.blast > 0 && e.blastCooldown <= 0) ||
+            (e.aiSpellCharges.lightning > 0 && e.lightningCooldown <= 0) ||
+            (e.aiSpellCharges.earthquake > 0 && e.earthquakeCooldown <= 0);
+
+          if (dist <= 2.45) {
+            // Close-quarters melee combat: face attacker and strike back directly!
+            setEnemyFacingToward(e, dx, dz);
+            if (e.attackCooldown <= 0) {
+              e.attackCooldown = ENEMY_ATTACK_COOLDOWN;
+              e.attackAnimTimer = 0.42;
+              e.combatHpTimer = 2.4;
+              emitSpatialPunch(e.root.position);
+              if (targetKind === 'general' && status === 'alive') {
+                const dmg = computeCombatDamage(ENEMY_STRENGTH, GENERAL_WEAK_SCALE, 1);
+                hp = Math.max(0, hp - dmg);
+                generalCombatHpTimer = 2.4;
+                if (hp <= 0) handleGeneralKilled(context);
+              } else if (targetKind === 'knight' && targetKnightId) {
+                const dmg = computeCombatDamage(ENEMY_STRENGTH, KNIGHT_WEAK_SCALE, 1);
+                context.onDamageKnight(targetKnightId, dmg, {
+                  kind: 'enemy',
+                  id: e.id,
+                });
+              } else if (targetKind === 'rival' && targetRivalId) {
+                const dmg = computeCombatDamage(ENEMY_STRENGTH, ENEMY_WEAK_SCALE, 1);
+                damageEnemy(targetRivalId, dmg, e.team);
+              }
+            }
+          } else if (lowHpRetreat) {
+            // Turn and run forward away from danger (never walk backwards!)
+            const rx = e.root.position.x - targetPos.x;
+            const rz = e.root.position.z - targetPos.z;
+            const rLen = Math.max(0.01, Math.hypot(rx, rz));
+            setEnemyFacingToward(e, rx, rz);
+            const step = 4.6 * dt;
+            const nx = e.root.position.x + (rx / rLen) * step;
+            const nz = e.root.position.z + (rz / rLen) * step;
+            const s = terrain.sampleHeight(nx, nz);
+            if (s && s.walkable && !context.isBlockedByWall(nx, nz)) {
+              e.root.position.set(nx, s.y, nz);
+              isWalking = true;
+            }
+          } else if (dist > 8.2 || !hasReadyRangedSpell) {
+            // Advance toward the attacker to engage in melee or enter spell range
+            setEnemyFacingToward(e, dx, dz);
+            const step = 4.6 * dt;
+            const nx = e.root.position.x + (dx / dist) * step;
+            const nz = e.root.position.z + (dz / dist) * step;
+            const s = terrain.sampleHeight(nx, nz);
+            if (s && s.walkable && !context.isBlockedByWall(nx, nz)) {
+              e.root.position.set(nx, s.y, nz);
+              isWalking = true;
+            } else if (e.aiThinkTimer <= 0) {
+              e.aiThinkTimer = 1.2;
+              e.aiWaypoints = terrain.buildPath(e.root.position, targetPos);
+            }
+          } else {
+            setEnemyFacingToward(e, dx, dz);
+          }
+        } else if (nearHostileBldg && !inEarlyPeaceTruce) {
+          setEnemyFacingToward(
+            e,
+            nearHostileBldg.position.x - e.root.position.x,
+            nearHostileBldg.position.z - e.root.position.z,
+          );
+          if (nearHostileBldgDist > 11.0) {
+            const dx = nearHostileBldg.position.x - e.root.position.x;
+            const dz = nearHostileBldg.position.z - e.root.position.z;
+            const step = 4.4 * dt;
+            const nx = e.root.position.x + (dx / nearHostileBldgDist) * step;
+            const nz = e.root.position.z + (dz / nearHostileBldgDist) * step;
+            const s = terrain.sampleHeight(nx, nz);
+            if (s && s.walkable && !context.isBlockedByWall(nx, nz)) {
+              e.root.position.set(nx, s.y, nz);
+              isWalking = true;
+            }
+          }
+        } else {
+          if (e.aiWaypoints.length > 0) {
+            isWalking = advanceAlongWaypoints(e, 4.9);
+          }
+
+          if (e.aiThinkTimer <= 0) {
+            e.aiThinkTimer = 1.4 + Math.random() * 0.7;
+
+            // Check if any hostile unit is actually invading our own base!
+            const defenseRadius = inEarlyPeaceTruce ? 20 : 26;
+            let baseThreat: THREE.Vector3 | null = null;
+            if (
+              hostileToPlayer &&
+              status === 'alive' &&
+              generalRoot.position.distanceTo(homeSpawn) < defenseRadius
+            ) {
+              baseThreat = generalRoot.position;
+            }
+            if (!baseThreat && hostileToPlayer) {
+              for (const k of context.outdoorKnights) {
+                if (k.position.distanceTo(homeSpawn) < defenseRadius) {
+                  baseThreat = k.position;
+                  break;
+                }
+              }
+            }
+            if (!baseThreat) {
+              for (const other of enemies.values()) {
+                if (
+                  other.alive &&
+                  !areTeamsAllied(e.team, other.team) &&
+                  other.root.position.distanceTo(homeSpawn) < defenseRadius
+                ) {
+                  baseThreat = other.root.position;
+                  break;
+                }
+              }
+            }
+
+            const totalCharges =
+              e.aiSpellCharges.blast +
+              e.aiSpellCharges.lightning +
+              e.aiSpellCharges.earthquake;
+            const teamStats = getTeamBuildingCounts(e.team);
+
+            if (baseThreat) {
+              e.aiTask = 'defend_base';
+              const path = terrain.buildPath(e.root.position, baseThreat);
+              if (path.length > 0) e.aiWaypoints = path;
+            } else if (
+              e.hp < e.maxHp * 0.5 &&
+              e.root.position.distanceTo(homeSpawn) > 10
+            ) {
+              e.aiTask = 'defend_base';
+              const path = terrain.buildPath(e.root.position, homeSpawn);
+              if (path.length > 0) e.aiWaypoints = path;
+            } else if (
+              !inEarlyPeaceTruce &&
+              totalCharges >= 1 &&
+              teamStats.completedHuts >= 1 &&
+              e.aiWaypoints.length === 0
+            ) {
+              // After the 3-minute truce ends, launch smart offensive raids!
+              const raidCandidates: THREE.Vector3[] = [];
+              for (const b of allBuildings) {
+                if (!areTeamsAllied(e.team, b.team) && b.stage > 0) {
+                  raidCandidates.push(b.position);
+                }
+              }
+              if (hostileToPlayer && status === 'alive') {
+                raidCandidates.push(generalRoot.position);
+              }
+              for (const other of enemies.values()) {
+                if (other.alive && !areTeamsAllied(e.team, other.team) && other.isGeneral) {
+                  raidCandidates.push(other.root.position);
+                }
+              }
+              raidCandidates.sort(
+                (a, b) =>
+                  a.distanceTo(e.root.position) - b.distanceTo(e.root.position),
+              );
+              const pickIdx = Math.min(
+                raidCandidates.length - 1,
+                Math.floor(Math.random() * Math.min(3, raidCandidates.length)),
+              );
+              const chosen = raidCandidates[pickIdx];
+              if (chosen) {
+                e.aiTask = 'attack_march';
+                const path = terrain.buildPath(e.root.position, chosen);
+                if (path.length > 0) {
+                  e.aiWaypoints = path;
+                }
+              }
+            } else if (
+              wildmen.size > 0 &&
+              (e.aiSpellCharges.convert > 0 ||
+                e.aiSpellProgress.convert >= SPELL_BY_ID.convert.manaCost * 0.4) &&
+              getTeamTotalPopulation(e.team) < MAX_TRIBE_POPULATION &&
+              countLiveTeamFollowers(e.team) < RIVAL_MAX_KNIGHTS_PER_TEAM
+            ) {
+              // Actively hunt & convert Wildmen right from the start of the match!
+              let bestWildTarget: WildmanEntity | null = null;
+              let bestWildDist = 95;
+              for (const w of wildmen.values()) {
+                const dw = w.root.position.distanceTo(e.root.position);
+                if (dw < bestWildDist) {
+                  bestWildDist = dw;
+                  bestWildTarget = w;
+                }
+              }
+              if (bestWildTarget) {
+                if (bestWildDist > SPELL_BY_ID.convert.range * 0.78) {
+                  const path = terrain.buildPath(
+                    e.root.position,
+                    bestWildTarget.root.position,
+                  );
+                  if (path.length > 0) {
+                    e.aiWaypoints = path;
+                  }
+                } else {
+                  e.aiWaypoints = [];
+                }
+              }
+            } else if (e.aiWaypoints.length === 0) {
+              // Stay near expanding village during 3-minute build-up (overseeing huts & converting wildmen)
+              const ang = Math.random() * Math.PI * 2;
+              const rad = 4.0 + Math.random() * 8.0;
+              const tx = homeSpawn.x + Math.cos(ang) * rad;
+              const tz = homeSpawn.z + Math.sin(ang) * rad;
+              const s = terrain.sampleHeight(tx, tz);
+              if (s && s.walkable) {
+                e.aiWaypoints = [new THREE.Vector3(tx, s.y, tz)];
+              }
+            }
+          }
+        }
+      } else {
+        // =================================================================
+        // ENEMY FOLLOWER AI (Knights, Warriors, Firewarriors):
+        // Balanced Hut/Training Hut/Tower Cadence + Specialist Combat!
+        // =================================================================
+        const isFirewarrior = e.role === 'firewarrior';
+        const isWarrior = e.role === 'warrior';
+        const unitMoveSpeed = isWarrior
+          ? WARRIOR_MOVE_SPEED
+          : isFirewarrior
+            ? FIREWARRIOR_MOVE_SPEED
+            : 4.35;
+        const unitStrength = isWarrior
+          ? WARRIOR_STRENGTH
+          : isFirewarrior
+            ? FIREWARRIOR_STRENGTH
+            : ENEMY_STRENGTH;
+        const unitAtkCd = isWarrior
+          ? WARRIOR_ATTACK_COOLDOWN
+          : isFirewarrior
+            ? FIREWARRIOR_ATTACK_COOLDOWN
+            : ENEMY_ATTACK_COOLDOWN;
+        const fwHillBonus = THREE.MathUtils.clamp(
+          Math.max(0, e.root.position.y - 2.2) * FIREWARRIOR_BLAST_HILL_BONUS_PER_Y,
+          0,
+          FIREWARRIOR_BLAST_MAX_HILL_BONUS,
+        );
+        const fwRange = FIREWARRIOR_BLAST_BASE_RANGE + fwHillBonus;
+
+        // Firewarriors engage enemies from long range with AoE Blasts!
+        if (isFirewarrior && targetPos && targetKind && bestDist <= fwRange) {
+          const dx = targetPos.x - e.root.position.x;
+          const dz = targetPos.z - e.root.position.z;
+          setEnemyFacingToward(e, dx, dz);
+          if (bestDist <= 2.0 && e.attackCooldown <= 0) {
+            e.attackCooldown = unitAtkCd;
+            e.attackAnimTimer = 0.42;
+            e.combatHpTimer = 2.4;
+            emitSpatialPunch(e.root.position);
+            if (targetKind === 'general' && status === 'alive') {
+              const dmg = computeCombatDamage(unitStrength, GENERAL_WEAK_SCALE, 1);
+              hp = Math.max(0, hp - dmg);
+              generalCombatHpTimer = 2.4;
+              if (hp <= 0) handleGeneralKilled(context);
+            } else if (targetKind === 'knight' && targetKnightId) {
+              const dmg = computeCombatDamage(unitStrength, KNIGHT_WEAK_SCALE, 1);
+              context.onDamageKnight(targetKnightId, dmg, {
+                kind: 'enemy',
+                id: e.id,
+              });
+            } else if (targetKind === 'rival' && targetRivalId) {
+              const dmg = computeCombatDamage(unitStrength, ENEMY_WEAK_SCALE, 1);
+              damageEnemy(targetRivalId, dmg, e.team);
+            }
+          } else if (e.blastCooldown <= 0) {
+            e.blastCooldown = FIREWARRIOR_BLAST_COOLDOWN;
+            e.attackAnimTimer = 0.42;
+            e.combatHpTimer = 2.4;
+            context.onPlayEnemyBlast?.(e.root.position);
+            launchFirewarriorBlast(e.team, e.root.position, targetPos);
+          }
+        } else if (targetPos && targetKind && bestDist <= (isWarrior ? 11.5 : 8.5)) {
+          // Engage nearby enemy intruders in melee!
+          const dx = targetPos.x - e.root.position.x;
+          const dz = targetPos.z - e.root.position.z;
+          const dist = Math.hypot(dx, dz);
+          setEnemyFacingToward(e, dx, dz);
+
+          if (dist > 1.55) {
+            isWalking = true;
+            const step = unitMoveSpeed * dt;
+            const nx = e.root.position.x + (dx / dist) * step;
+            const nz = e.root.position.z + (dz / dist) * step;
+            const s = terrain.sampleHeight(nx, nz);
+            if (s && s.walkable && !context.isBlockedByWall(nx, nz)) {
+              e.root.position.set(nx, s.y, nz);
+            }
+          } else if (e.attackCooldown <= 0) {
+            e.attackCooldown = unitAtkCd;
+            e.attackAnimTimer = 0.42;
+            e.combatHpTimer = 2.4;
+            emitSpatialPunch(e.root.position);
+            if (targetKind === 'general' && status === 'alive') {
+              const dmg = computeCombatDamage(unitStrength, GENERAL_WEAK_SCALE, 1);
+              hp = Math.max(0, hp - dmg);
+              generalCombatHpTimer = 2.4;
+              if (hp <= 0) handleGeneralKilled(context);
+            } else if (targetKind === 'knight' && targetKnightId) {
+              const dmg = computeCombatDamage(unitStrength, KNIGHT_WEAK_SCALE, 1);
+              context.onDamageKnight(targetKnightId, dmg, {
+                kind: 'enemy',
+                id: e.id,
+              });
+            } else if (targetKind === 'rival' && targetRivalId) {
+              const dmg = computeCombatDamage(unitStrength, ENEMY_WEAK_SCALE, 1);
+              damageEnemy(targetRivalId, dmg, e.team);
+            } else if (targetKind === 'wildman' && targetWildmanId) {
+              const dmg = computeCombatDamage(unitStrength, KNIGHT_WEAK_SCALE, 1);
+              damageWildman(targetWildmanId, dmg);
+            }
+          }
+        } else if (e.role !== 'knight') {
+          // AI Warriors & Firewarriors cannot build — they defend base during truce & march on enemies after 3 minutes!
+          if (e.aiWaypoints.length > 0) {
+            isWalking = advanceAlongWaypoints(e, unitMoveSpeed);
+          } else if (e.aiThinkTimer <= 0) {
+            e.aiThinkTimer = 2.2 + Math.random() * 1.8;
+            const home = getTribeSpawnPoint(e.team);
+            if (matchElapsed >= AI_PEACE_DURATION_SECONDS) {
+              const hostileBldgs = allBuildings.filter(
+                (b) => !areTeamsAllied(e.team, b.team) && b.stage > 0,
+              );
+              const pickTarget =
+                hostileBldgs.length > 0
+                  ? hostileBldgs[Math.floor(Math.random() * hostileBldgs.length)].position
+                  : hostileToPlayer && status === 'alive'
+                    ? generalRoot.position
+                    : home;
+              const path = terrain.buildPath(e.root.position, pickTarget);
+              if (path.length > 0) e.aiWaypoints = path;
+            } else {
+              // Guard hill perimeter / village outskirts during the 3-minute truce
+              const ang = Math.random() * Math.PI * 2;
+              const rad = 8 + Math.random() * 12;
+              const tx = home.x + Math.cos(ang) * rad;
+              const tz = home.z + Math.sin(ang) * rad;
+              const s = terrain.sampleHeight(tx, tz);
+              if (s && s.walkable) {
+                e.aiWaypoints = [new THREE.Vector3(tx, s.y, tz)];
+              }
+            }
+          }
+        } else {
+          // AI Knight (Builder) — Exact Player-Speed Wood Harvesting, Building, & Hut Upgrading toward 199 Pop!
+          const runAiWoodHarvest = (worker: EnemyEntity): boolean => {
+            if (!context.findNearestWoodSource) return false;
+            if (!worker.targetWoodId || !worker.targetWoodPos || !worker.targetWoodKind) {
+              const src = context.findNearestWoodSource(worker.root.position);
+              if (!src) return false;
+              worker.targetWoodId = src.id;
+              worker.targetWoodKind = src.kind;
+              worker.targetWoodPos = src.position.clone();
+              worker.chopTimer = 0;
+              worker.chopCount = 0;
+              const p = terrain.buildPath(worker.root.position, worker.targetWoodPos);
+              worker.aiWaypoints = p.length > 0 ? p : [worker.targetWoodPos.clone()];
+            }
+            const distWood = Math.hypot(
+              worker.targetWoodPos.x - worker.root.position.x,
+              worker.targetWoodPos.z - worker.root.position.z,
+            );
+            if (distWood <= 2.35) {
+              worker.aiWaypoints = [];
+              setEnemyFacingToward(
+                worker,
+                worker.targetWoodPos.x - worker.root.position.x,
+                worker.targetWoodPos.z - worker.root.position.z,
+              );
+              if (worker.targetWoodKind === 'pile') {
+                const took = context.takeFromPile?.(worker.targetWoodId) ?? false;
+                worker.targetWoodId = null;
+                worker.targetWoodKind = null;
+                worker.targetWoodPos = null;
+                if (took) {
+                  worker.carryingWood = true;
+                }
+                return false;
+              }
+              // Exact same tree-chopping speed as a regular player Knight (4 chops x 0.85s = 3.4s per log)
+              worker.chopTimer += dt;
+              if (worker.workAnimTimer <= 0.05) {
+                worker.workAnimTimer = 0.42;
+              }
+              if (worker.chopTimer >= KNIGHT_CHOP_DURATION) {
+                worker.chopTimer = 0;
+                worker.chopCount++;
+                context.onRustleTree(worker.targetWoodId);
+                if (worker.chopCount >= KNIGHT_CHOPS_PER_LOG) {
+                  const harvested =
+                    context.harvestFromTree?.(worker.targetWoodId) ?? false;
+                  worker.chopCount = 0;
+                  worker.targetWoodId = null;
+                  worker.targetWoodKind = null;
+                  worker.targetWoodPos = null;
+                  if (harvested) {
+                    worker.carryingWood = true;
+                  }
+                }
+              }
+              return false;
+            }
+            if (worker.aiWaypoints.length === 0) {
+              const p = terrain.buildPath(worker.root.position, worker.targetWoodPos);
+              if (p.length > 0) {
+                worker.aiWaypoints = p;
+              } else {
+                // Wood source unreachable -> clear and re-search
+                worker.targetWoodId = null;
+                worker.targetWoodKind = null;
+                worker.targetWoodPos = null;
+                return false;
+              }
+            }
+            return advanceAlongWaypoints(worker, 4.4);
+          };
+
+          const activePlan = e.aiTargetBuildingId
+            ? allBuildings.find(
+                (b) => b.id === e.aiTargetBuildingId && b.stage === 0,
+              ) ?? null
+            : null;
+          const activeUpgradeHut =
+            !activePlan && e.aiTask === 'upgrade_hut' && e.aiTargetBuildingId
+              ? allBuildings.find(
+                  (b) =>
+                    b.id === e.aiTargetBuildingId &&
+                    b.kind === 'hut' &&
+                    b.stage > 0 &&
+                    b.stage < HUT_MAX_LEVEL &&
+                    (b.frontWoodCount ?? 0) < HUT_UPGRADE_WOOD_COST &&
+                    !b.doorBlockedByTree,
+                ) ?? null
+              : null;
+
+          if (activePlan) {
+            const needWood =
+              (activePlan.woodDelivered ?? 0) < (activePlan.woodRequired ?? 4);
+            const dropTarget = activePlan.doorPosition ?? activePlan.position;
+            const workReach =
+              activePlan.kind === 'firewarrior_hut' ? 5.35 : 4.45;
+
+            if (needWood && context.deliverWoodToHut && context.findNearestWoodSource) {
+              if (e.carryingWood) {
+                const distDrop = Math.hypot(
+                  dropTarget.x - e.root.position.x,
+                  dropTarget.z - e.root.position.z,
+                );
+                if (distDrop <= workReach) {
+                  e.aiWaypoints = [];
+                  context.deliverWoodToHut(activePlan.id);
+                  e.carryingWood = false;
+                  e.targetWoodId = null;
+                  e.targetWoodKind = null;
+                  e.targetWoodPos = null;
+                } else {
+                  if (e.aiWaypoints.length === 0) {
+                    const p = terrain.buildPath(e.root.position, dropTarget);
+                    e.aiWaypoints = p.length > 0 ? p : [dropTarget.clone()];
+                  }
+                  isWalking = advanceAlongWaypoints(e, 4.35);
+                }
+              } else {
+                isWalking = runAiWoodHarvest(e);
+              }
+            } else {
+              // All required logs delivered -> hammer at exact regular player construction speed!
+              const distToPlan = Math.hypot(
+                activePlan.position.x - e.root.position.x,
+                activePlan.position.z - e.root.position.z,
+              );
+              if (distToPlan <= workReach) {
+                e.aiWaypoints = [];
+                setEnemyFacingToward(
+                  e,
+                  activePlan.position.x - e.root.position.x,
+                  activePlan.position.z - e.root.position.z,
+                );
+                if (e.workAnimTimer <= 0.05) {
+                  e.workAnimTimer = 0.42;
+                }
+                const workRes = context.advanceConstruction
+                  ? context.advanceConstruction(activePlan.id, dt)
+                  : !advancedAiBuildingIdsThisFrame.has(activePlan.id)
+                    ? (() => {
+                        advancedAiBuildingIdsThisFrame.add(activePlan.id);
+                        return context.advanceTeamBuildingWork?.(
+                          activePlan.id,
+                          dt,
+                        );
+                      })()
+                    : undefined;
+                if (workRes?.completedNow) {
+                  aiTeamNextBuildAt[e.team] =
+                    matchElapsed + AI_BUILD_PLAN_COOLDOWN_SECONDS;
+                  e.aiTargetBuildingId = null;
+                  e.aiBuildTargetPos = null;
+                  e.aiTask = 'idle';
+                  e.aiThinkTimer = 0.6 + Math.random() * 0.5;
+                }
+              } else {
+                if (e.aiWaypoints.length === 0) {
+                  const path = terrain.buildPath(e.root.position, dropTarget);
+                  e.aiWaypoints = path.length > 0 ? path : [dropTarget.clone()];
+                }
+                isWalking = advanceAlongWaypoints(e, 4.35);
+              }
+            }
+          } else if (activeUpgradeHut && context.deliverWoodToHut) {
+            // Haul real wood logs to completed Huts so they upgrade to Level 2 & Level 3 at exact player speed!
+            const dropTarget =
+              activeUpgradeHut.doorPosition ?? activeUpgradeHut.position;
+            if (e.carryingWood) {
+              const distDoor = Math.hypot(
+                dropTarget.x - e.root.position.x,
+                dropTarget.z - e.root.position.z,
+              );
+              if (distDoor <= 3.6) {
+                e.aiWaypoints = [];
+                context.deliverWoodToHut(activeUpgradeHut.id);
+                e.carryingWood = false;
+                e.targetWoodId = null;
+                e.targetWoodKind = null;
+                e.targetWoodPos = null;
+                e.aiTargetBuildingId = null;
+                e.aiTask = 'idle';
+                e.aiThinkTimer = 0.45;
+              } else {
+                if (e.aiWaypoints.length === 0) {
+                  const p = terrain.buildPath(e.root.position, dropTarget);
+                  e.aiWaypoints = p.length > 0 ? p : [dropTarget.clone()];
+                }
+                isWalking = advanceAlongWaypoints(e, 4.35);
+              }
+            } else {
+              isWalking = runAiWoodHarvest(e);
+            }
+          } else if (
+            e.aiBuildTargetPos &&
+            (e.aiTask === 'build_hut' ||
+              e.aiTask === 'build_tower' ||
+              e.aiTask === 'build_warrior_hut' ||
+              e.aiTask === 'build_firewarrior_hut')
+          ) {
+            const distToSite = Math.hypot(
+              e.aiBuildTargetPos.x - e.root.position.x,
+              e.aiBuildTargetPos.z - e.root.position.z,
+            );
+            if (distToSite <= 3.8) {
+              const kind:
+                | 'hut'
+                | 'guard_tower'
+                | 'warrior_hut'
+                | 'firewarrior_hut' =
+                e.aiTask === 'build_tower'
+                  ? 'guard_tower'
+                  : e.aiTask === 'build_warrior_hut'
+                    ? 'warrior_hut'
+                    : e.aiTask === 'build_firewarrior_hut'
+                      ? 'firewarrior_hut'
+                      : 'hut';
+              const placed = context.placeTeamBuildingPlanAt?.(
+                e.aiBuildTargetPos.x,
+                e.aiBuildTargetPos.z,
+                kind,
+                e.team,
+              );
+              if (placed) {
+                e.aiTargetBuildingId = placed.id;
+                e.aiWaypoints = [];
+              } else {
+                e.aiBuildAttemptCursor++;
+                e.aiBuildTargetPos = null;
+                e.aiTask = 'idle';
+                e.aiThinkTimer = 1.0;
+              }
+            } else {
+              if (e.aiWaypoints.length === 0) {
+                const path = terrain.buildPath(
+                  e.root.position,
+                  e.aiBuildTargetPos,
+                );
+                if (path.length > 0) {
+                  e.aiWaypoints = path;
+                } else {
+                  e.aiBuildAttemptCursor++;
+                  e.aiBuildTargetPos = null;
+                  e.aiTask = 'idle';
+                  e.aiThinkTimer = 1.0;
+                }
+              }
+              isWalking = advanceAlongWaypoints(e, 4.35);
+            }
+          } else {
+            if (e.aiWaypoints.length > 0) {
+              isWalking = advanceAlongWaypoints(e, 4.1);
+            }
+            if (e.aiThinkTimer <= 0 && !mapDisablesRivalBaseBuilding) {
+              e.aiThinkTimer = 1.1 + Math.random() * 0.8;
+              e.aiTargetBuildingId = null;
+              e.aiTask = 'idle';
+
+              const stats = getTeamBuildingCounts(e.team);
+              const teamTotalPop = getTeamTotalPopulation(e.team);
+
+              let teamWarriors = 0;
+              let teamFirewarriors = 0;
+              let teamKnights = 0;
+              for (const mate of enemies.values()) {
+                if (!mate.alive || mate.isGeneral || mate.team !== e.team) continue;
+                if (mate.role === 'warrior') teamWarriors++;
+                else if (mate.role === 'firewarrior') teamFirewarriors++;
+                else teamKnights++;
+              }
+
+              // Periodically train an AI Knight into a Warrior or Firewarrior once Training Huts exist!
+              if (matchElapsed >= aiTeamNextTrainAt[e.team] && teamKnights >= 4) {
+                if (
+                  stats.completedFirewarriorHuts > 0 &&
+                  teamFirewarriors < 4 &&
+                  teamFirewarriors <= teamWarriors
+                ) {
+                  aiTeamNextTrainAt[e.team] = matchElapsed + 26.0;
+                  promoteAiFollowerRole(e, 'firewarrior');
+                  continue;
+                } else if (
+                  stats.completedWarriorHuts > 0 &&
+                  teamWarriors < 4
+                ) {
+                  aiTeamNextTrainAt[e.team] = matchElapsed + 24.0;
+                  promoteAiFollowerRole(e, 'warrior');
+                  continue;
+              }
+
+              // 1. Help finish an existing stage-0 plan (up to 2 Knights per plan so hauling & hammering stay brisk)
+              let planToHelp: AiBuildingInfo | null = null;
+              for (const plan of stats.unfinished) {
+                let assignedHere = 0;
+                for (const mate of enemies.values()) {
+                  if (
+                    mate.alive &&
+                    !mate.isGeneral &&
+                    mate.team === e.team &&
+                    mate.id !== e.id &&
+                    mate.aiTargetBuildingId === plan.id
+                  ) {
+                    assignedHere++;
+                  }
+                }
+                if (assignedHere < 2) {
+                  planToHelp = plan;
+                  break;
+                }
+              }
+
+              if (planToHelp) {
+                e.aiTargetBuildingId = planToHelp.id;
+                e.aiTask =
+                  planToHelp.kind === 'guard_tower'
+                    ? 'build_tower'
+                    : planToHelp.kind === 'warrior_hut'
+                      ? 'build_warrior_hut'
+                      : planToHelp.kind === 'firewarrior_hut'
+                        ? 'build_firewarrior_hut'
+                        : 'build_hut';
+                e.aiWaypoints = [];
+              } else {
+                // Count how many other Knights are already placing a new plan
+                let otherPlanners = 0;
+                let otherUpgraders = 0;
+                for (const mate of enemies.values()) {
+                  if (
+                    mate.alive &&
+                    !mate.isGeneral &&
+                    mate.team === e.team &&
+                    mate.id !== e.id
+                  ) {
+                    if (
+                      !mate.aiTargetBuildingId &&
+                      (mate.aiTask === 'build_hut' ||
+                        mate.aiTask === 'build_tower' ||
+                        mate.aiTask === 'build_warrior_hut' ||
+                        mate.aiTask === 'build_firewarrior_hut')
+                    ) {
+                      otherPlanners++;
+                    } else if (mate.aiTask === 'upgrade_hut') {
+                      otherUpgraders++;
+                    }
+                  }
+                }
+
+                const maxConcurrentPlans = teamKnights >= 4 ? 2 : 1;
+                const canStartNewPlan =
+                  stats.unfinished.length + otherPlanners < maxConcurrentPlans &&
+                  matchElapsed >= aiTeamNextBuildAt[e.team];
+
+                // Economy & Lane Strategy:
+                // - Build Guard Towers down the middle lane right from early game
+                // - Build Huts & upgrade them to Level 2 & Level 3 until reaching 199 population!
+                const TARGET_AI_HUTS = 44;
+                const TARGET_AI_TOWERS = 10;
+                const needsMorePop = teamTotalPop < MAX_TRIBE_POPULATION;
+                const desiredTowersForHuts =
+                  stats.hutsTotal >= 1
+                    ? Math.min(
+                        TARGET_AI_TOWERS,
+                        stats.hutsTotal <= 2
+                          ? stats.hutsTotal
+                          : 2 + Math.floor((stats.hutsTotal - 2) / 2),
+                      )
+                    : 0;
+                const shouldBuildWarriorHut =
+                  stats.completedHuts >= 5 && stats.warriorHutsTotal === 0;
+                const shouldBuildFirewarriorHut =
+                  stats.completedHuts >= 7 && stats.firewarriorHutsTotal === 0;
+                const shouldBuildTower =
+                  stats.hutsTotal >= 1 &&
+                  stats.towersTotal < TARGET_AI_TOWERS &&
+                  (!needsMorePop ||
+                    stats.hutsTotal >= TARGET_AI_HUTS ||
+                    stats.towersTotal < desiredTowersForHuts);
+
+                let assignedNewPlan = false;
+
+                // Prioritize upgrading existing Level 1/2 Huts when we already have a few huts built (doubles pop per hut!)
+                const upgradeTarget =
+                  needsMorePop &&
+                  stats.completedHuts >= 2 &&
+                  stats.upgradeableHuts.length > 0 &&
+                  otherUpgraders < Math.max(1, Math.floor(teamKnights / 2))
+                    ? stats.upgradeableHuts.find((uh) => {
+                        let assignedUpg = 0;
+                        for (const mate of enemies.values()) {
+                          if (
+                            mate.alive &&
+                            !mate.isGeneral &&
+                            mate.team === e.team &&
+                            mate.id !== e.id &&
+                            mate.aiTask === 'upgrade_hut' &&
+                            mate.aiTargetBuildingId === uh.id
+                          ) {
+                            assignedUpg++;
+                          }
+                        }
+                        return assignedUpg === 0;
+                      }) ?? null
+                    : null;
+
+                if (canStartNewPlan && stats.hutsTotal === 0 && needsMorePop) {
+                  const hutSpot = pickHomeHutCandidate(
+                    e.team,
+                    e.aiBuildAttemptCursor++,
+                  );
+                  if (hutSpot) {
+                    e.aiTask = 'build_hut';
+                    e.aiBuildTargetPos = hutSpot;
+                    e.aiWaypoints = terrain.buildPath(e.root.position, hutSpot);
+                    assignedNewPlan = true;
+                  }
+                } else if (canStartNewPlan && shouldBuildTower) {
+                  const towerSpot = pickLaneGuardTowerCandidate(e.team, 0);
+                  if (towerSpot) {
+                    e.aiTask = 'build_tower';
+                    e.aiBuildTargetPos = towerSpot;
+                    e.aiWaypoints = terrain.buildPath(e.root.position, towerSpot);
+                    assignedNewPlan = true;
+                  }
+                } else if (canStartNewPlan && shouldBuildWarriorHut) {
+                  const spot = pickHomeHutCandidate(
+                    e.team,
+                    e.aiBuildAttemptCursor++,
+                  );
+                  if (spot) {
+                    e.aiTask = 'build_warrior_hut';
+                    e.aiBuildTargetPos = spot;
+                    e.aiWaypoints = terrain.buildPath(e.root.position, spot);
+                    assignedNewPlan = true;
+                  }
+                } else if (canStartNewPlan && shouldBuildFirewarriorHut) {
+                  const spot = pickHomeHutCandidate(
+                    e.team,
+                    e.aiBuildAttemptCursor++,
+                  );
+                  if (spot) {
+                    e.aiTask = 'build_firewarrior_hut';
+                    e.aiBuildTargetPos = spot;
+                    e.aiWaypoints = terrain.buildPath(e.root.position, spot);
+                    assignedNewPlan = true;
+                  }
+                } else if (
+                  upgradeTarget &&
+                  (stats.unfinished.length > 0 || Math.random() < 0.48)
+                ) {
+                  e.aiTask = 'upgrade_hut';
+                  e.aiTargetBuildingId = upgradeTarget.id;
+                  e.aiWaypoints = [];
+                  assignedNewPlan = true;
+                }
+
+                // Keep building Huts steadily until reaching 199 population!
+                if (
+                  !assignedNewPlan &&
+                  canStartNewPlan &&
+                  needsMorePop &&
+                  stats.hutsTotal < TARGET_AI_HUTS
+                ) {
+                  const hutSpot = pickHomeHutCandidate(
+                    e.team,
+                    e.aiBuildAttemptCursor++,
+                  );
+                  if (hutSpot) {
+                    e.aiTask = 'build_hut';
+                    e.aiBuildTargetPos = hutSpot;
+                    e.aiWaypoints = terrain.buildPath(e.root.position, hutSpot);
+                    assignedNewPlan = true;
+                  }
+                }
+
+                // If no new plan was started, haul wood to upgrade an existing Hut!
+                if (!assignedNewPlan && upgradeTarget) {
+                  e.aiTask = 'upgrade_hut';
+                  e.aiTargetBuildingId = upgradeTarget.id;
+                  e.aiWaypoints = [];
+                  assignedNewPlan = true;
+                }
+
+                if (!assignedNewPlan && e.aiWaypoints.length === 0) {
+                  // Patrol around village while waiting on build cooldown or at 199 cap
+                  const home = getTribeSpawnPoint(e.team);
+                  const ang = Math.random() * Math.PI * 2;
+                  const rad = 6 + Math.random() * 14;
+                  const tx = home.x + Math.cos(ang) * rad;
+                  const tz = home.z + Math.sin(ang) * rad;
+                  const s = terrain.sampleHeight(tx, tz);
+                  if (s && s.walkable) {
+                    e.aiWaypoints = [new THREE.Vector3(tx, s.y, tz)];
+                  }
+                }
+              }
+              }
+            }
+          }
+        }
+      }
+
+      if (e.isGeneral && e.spriteGeo && e.spriteCache) {
+        const genAtlas = getRivalGeneralAtlas(e.team);
+        const { dir, flipX } = computeEnemyCameraFacing(e, camera);
+        if (e.reincarnateAnimTimer > 0) {
+          const count = genAtlas.getFrameCount('reincarnate', dir);
+          const idx = Math.min(
+            count - 1,
+            Math.max(
+              0,
+              Math.floor(((0.65 - e.reincarnateAnimTimer) / 0.65) * count),
+            ),
+          );
+          genAtlas.applyFrameToGeometry(
+            e.spriteGeo,
+            e.spriteCache,
+            'reincarnate',
+            dir,
+            idx,
+            false,
+          );
+        } else if (e.castAnimTimer > 0) {
+          const count = genAtlas.getFrameCount('cast', dir);
+          const idx = Math.min(
+            count - 1,
+            Math.max(0, Math.floor(((0.85 - e.castAnimTimer) / 0.85) * count)),
+          );
+          genAtlas.applyFrameToGeometry(
+            e.spriteGeo,
+            e.spriteCache,
+            'cast',
+            dir,
+            idx,
+            flipX,
+          );
+        } else if (e.attackAnimTimer > 0) {
+          const count = genAtlas.getFrameCount('attack', dir);
+          const idx = Math.min(
+            count - 1,
+            Math.max(
+              0,
+              Math.floor(((0.42 - e.attackAnimTimer) / 0.42) * count),
+            ),
+          );
+          genAtlas.applyFrameToGeometry(
+            e.spriteGeo,
+            e.spriteCache,
+            'attack',
+            dir,
+            idx,
+            flipX,
+          );
+        } else if (isWalking) {
+          const count = genAtlas.getFrameCount('walk', dir);
+          const walkStep = Math.floor((elapsed + e.animSeed) * 10.5) % count;
+          genAtlas.applyFrameToGeometry(
+            e.spriteGeo,
+            e.spriteCache,
+            'walk',
+            dir,
+            walkStep,
+            flipX,
+          );
+        } else {
+          const count = genAtlas.getFrameCount('idle', dir);
+          const idleStep = Math.floor((elapsed + e.animSeed) * 2.4) % count;
+          genAtlas.applyFrameToGeometry(
+            e.spriteGeo,
+            e.spriteCache,
+            'idle',
+            dir,
+            idleStep,
+            flipX,
+          );
+        }
+      } else if (!e.isGeneral && e.spriteGeo && e.spriteCache) {
+        if (e.role === 'warrior' || e.role === 'firewarrior') {
+          const specAtlas = aiSpecialistAtlases[e.team][e.role];
+          const { dir, flipX } = computeEnemyCameraFacing(e, camera);
+          const specState: SpecialistAnimState =
+            e.attackAnimTimer > 0 ? 'attack' : isWalking ? 'walk' : 'stand';
+          const specFrame =
+            e.attackAnimTimer > 0
+              ? Math.min(
+                  3,
+                  Math.max(
+                    0,
+                    Math.floor(((0.42 - e.attackAnimTimer) / 0.42) * 4),
+                  ),
+                )
+              : Math.floor((elapsed + e.animSeed) * 9) % 4;
+          specAtlas.applyFrameToGeometry(
+            e.spriteGeo,
+            e.specialistCache,
+            specState,
+            specFrame,
+            flipX,
+            dir,
+          );
+        } else {
+          const kAtlas = getEnemyKnightAtlas(e.team);
+          const { dir, flipX } = computeEnemyCameraFacing(e, camera);
+          if (e.attackAnimTimer > 0) {
+            const count = kAtlas.getFrameCount('attack', dir);
+            const idx = Math.min(
+              count - 1,
+              Math.max(
+                0,
+                Math.floor(((0.42 - e.attackAnimTimer) / 0.42) * count),
+              ),
+            );
+            kAtlas.applyFrameToGeometry(
+              e.spriteGeo,
+              e.spriteCache,
+              'attack',
+              dir,
+              idx,
+              flipX,
+            );
+          } else if (e.workAnimTimer > 0) {
+            const count = kAtlas.getFrameCount('work', dir);
+            const workStep = Math.floor((elapsed + e.animSeed) * 7.5) % count;
+            kAtlas.applyFrameToGeometry(
+              e.spriteGeo,
+              e.spriteCache,
+              'work',
+              dir,
+              workStep,
+              flipX,
+            );
+          } else if (isWalking) {
+            const moveState = e.carryingWood ? 'carry_walk' : 'walk';
+            const count = kAtlas.getFrameCount(moveState, dir);
+            const walkStep = Math.floor((elapsed + e.animSeed) * 9.5) % count;
+            kAtlas.applyFrameToGeometry(
+              e.spriteGeo,
+              e.spriteCache,
+              moveState,
+              dir,
+              walkStep,
+              flipX,
+            );
+          } else if (e.carryingWood) {
+            kAtlas.applyFrameToGeometry(
+              e.spriteGeo,
+              e.spriteCache,
+              'carry_idle',
+              dir,
+              0,
+              flipX,
+            );
+          } else {
+            const idleCount = kAtlas.getFrameCount('idle', dir);
+            const idlePhase =
+              Math.floor((elapsed + e.animSeed) * 4.5) % (6 + idleCount);
+            if (idlePhase < 6) {
+              kAtlas.applyFrameToGeometry(
+                e.spriteGeo,
+                e.spriteCache,
+                'stand',
+                dir,
+                0,
+                flipX,
+              );
+            } else {
+              kAtlas.applyFrameToGeometry(
+                e.spriteGeo,
+                e.spriteCache,
+                'idle',
+                dir,
+                idlePhase - 6,
+                flipX,
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Update in-flight Blast Fireballs (player homing locks stop at cast range; Splash detonates at ground)
+    for (let i = activeFireballs.length - 1; i >= 0; i--) {
+      const fb = activeFireballs[i];
+
+      // Crisp Blast-like casting wind-up delay before Earthquake orb dives onto the ground
+      if (fb.castDelay && fb.castDelay > 0) {
+        fb.castDelay = Math.max(0, fb.castDelay - dt);
+        const chargePulse = 1.1 + Math.sin(elapsed * 34 + i) * 0.25;
+        fb.core.position.copy(fb.currentPos);
+        fb.outer.position.copy(fb.currentPos);
+        fb.core.scale.setScalar(chargePulse);
+        fb.outer.scale.setScalar(chargePulse * 1.2);
+        const tGround = terrain.sampleHeight(fb.targetPos.x, fb.targetPos.z);
+        fb.groundGlow.position.set(
+          fb.targetPos.x,
+          (tGround ? tGround.y : fb.targetPos.y) + 0.06,
+          fb.targetPos.z,
+        );
+        fb.groundGlow.scale.setScalar(1.35 + Math.sin(elapsed * 26) * 0.35);
+        continue;
+      }
+
+      fb.age += dt;
+
+      // Update live homing destination if locked onto a unit
+      if (fb.homingTarget) {
+        let homingPosition: THREE.Vector3 | null = null;
+        if (fb.homingTarget.kind === 'enemy') {
+          const e = enemies.get(fb.homingTarget.id);
+          if (e && e.alive) {
+            homingPosition = new THREE.Vector3(
+              e.root.position.x,
+              e.airborne.active ? e.airborne.worldY : e.root.position.y,
+              e.root.position.z,
+            );
+          }
+        } else if (fb.homingTarget.kind === 'wildman') {
+          const w = wildmen.get(fb.homingTarget.id);
+          if (w) {
+            homingPosition = new THREE.Vector3(
+              w.root.position.x,
+              w.airborne.active ? w.airborne.worldY : w.root.position.y,
+              w.root.position.z,
+            );
+          }
+        } else if (fb.homingTarget.kind === 'knight') {
+          const kPos = context.getKnightPositionById(fb.homingTarget.id);
+          if (kPos) {
+            homingPosition = kPos;
+          }
+        } else if (fb.homingTarget.kind === 'general' && status === 'alive') {
+          homingPosition = new THREE.Vector3(
+            generalRoot.position.x,
+            generalAirborne.active ? generalAirborne.worldY : generalRoot.position.y,
+            generalRoot.position.z,
+          );
+        }
+
+        if (homingPosition) {
+          const homingDistance = Math.hypot(
+            homingPosition.x - fb.casterOrigin.x,
+            homingPosition.z - fb.casterOrigin.z,
+          );
+          if (
+            fb.owner === 'player' &&
+            fb.homingRange !== undefined &&
+            homingDistance > fb.homingRange
+          ) {
+            // Keep the projectile's last in-range aim point; don't let a moving
+            // lock pull it beyond the range shown around the General.
+            fb.homingTarget = null;
+          } else {
+            fb.targetPos.copy(homingPosition);
+          }
+        } else {
+          fb.homingTarget = null;
+        }
+      }
+
+      // Earthquake strikes strictly on the ground surface instead of floating on a higher plane
+      const aimY =
+        fb.spellKind === 'earthquake'
+          ? fb.targetPos.y + 0.05
+          : fb.targetPos.y + 0.9;
+      const toX = fb.targetPos.x - fb.currentPos.x;
+      const toY = aimY - fb.currentPos.y;
+      const toZ = fb.targetPos.z - fb.currentPos.z;
+      const distRemaining = Math.hypot(toX, toY, toZ);
+      const step = BLAST_FIREBALL_SPEED * dt;
+
+      if (distRemaining <= Math.max(0.55, step) || fb.age >= fb.maxLifetime) {
+        const impactPos = fb.targetPos.clone();
+
+        if (fb.spellKind === 'convert') {
+          // CONVERT IMPACT: spawn lingering sprite circle & convert Wildmen inside while active!
+          const impactSample = terrain.sampleHeight(impactPos.x, impactPos.z);
+          if (impactSample) impactPos.y = impactSample.y;
+          spawnSpellVfx('convert', impactPos, {
+            radius: fb.effectRadius,
+            onConvertWildman: fb.onConvertWildman,
+          });
+
+          let converted = 0;
+          for (const [wid, w] of Array.from(wildmen.entries())) {
+            const isHomed =
+              fb.homingTarget?.kind === 'wildman' &&
+              fb.homingTarget.id === wid;
+            const d = Math.hypot(
+              w.root.position.x - impactPos.x,
+              w.root.position.z - impactPos.z,
+            );
+            if (isHomed || d <= fb.effectRadius) {
+              fb.onConvertWildman?.(w.root.position.x, w.root.position.z);
+              disposeWildmanEntity(w);
+              wildmen.delete(wid);
+              converted++;
+            }
+          }
+          if (converted > 0) {
+            if (fb.owner === 'player') {
+              context.onNotice(
+                `Convert brought ${converted} Wildman${converted > 1 ? 'en' : ''} into your faith as Knight${converted > 1 ? 's' : ''}!`,
+              );
+            } else {
+              context.onNotice(
+                `Red Wizard converted ${converted} Wildman${converted > 1 ? 'en' : ''} into ${converted > 1 ? 'Red Knights' : 'a Red Knight'}!`,
+              );
+            }
+          }
+
+          disposeFireball(fb);
+          activeFireballs.splice(i, 1);
+          continue;
+        }
+
+        if (fb.spellKind === 'landbridge') {
+          const result = terrain.castLandbridge(
+            fb.casterOrigin.x,
+            fb.casterOrigin.z,
+            impactPos.x,
+            impactPos.z,
+          );
+          for (const bp of result.bridgePoints) {
+            spawnSpellVfx('landbridge', bp);
+          }
+          syncGeneralSample();
+          fb.hooks?.onLandbridgeComplete?.();
+          context.onNotice(
+            result.modified
+              ? `"Tuscatsi!" Earth surged upward to forge a walkable Landbridge!`
+              : `"Tuscatsi!" Landbridge fortified the high ground!`,
+          );
+          disposeFireball(fb);
+          activeFireballs.splice(i, 1);
+          continue;
+        }
+
+        if (fb.spellKind === 'earthquake') {
+          const castEqOrientation: EarthquakeOrientation =
+            fb.earthquakeOrientation ?? 'horizontal';
+          const preSample = terrain.sampleHeight(impactPos.x, impactPos.z);
+          if (preSample) impactPos.y = preSample.y;
+
+          if (fb.owner === 'enemy') {
+            executeEnemyEarthquake(
+              (fb.casterTeam ?? 2) as RivalTeamId,
+              impactPos,
+              castEqOrientation,
+            );
+            syncGeneralSample();
+            disposeFireball(fb);
+            activeFireballs.splice(i, 1);
+            continue;
+          }
+
+          const seaWord = terrain.getLevelMap().seaLevelWord;
+          const isHighLand = Boolean(preSample && preSample.word >= seaWord + 185);
+          spawnSpellVfx(
+            'earthquake',
+            impactPos,
+            undefined,
+            'player',
+            undefined,
+            castEqOrientation,
+          );
+          // Stage 0 initial ground crack at center; stages 1 & 2 progressively split outward!
+          const impactHooks = fb.hooks;
+          impactHooks?.onEarthquakeImpact?.(
+            impactPos.x,
+            impactPos.z,
+            EARTHQUAKE_RADIUS,
+            castEqOrientation,
+            0,
+            0.34,
+            0.48,
+          );
+          if (impactHooks?.onDamageBuildingsInLine) {
+            impactHooks.onDamageBuildingsInLine(
+              impactPos.x,
+              impactPos.z,
+              EARTHQUAKE_LINE_HALF_LENGTH,
+              EARTHQUAKE_LINE_HALF_WIDTH,
+              castEqOrientation,
+              EARTHQUAKE_BUILDING_WOOD_DAMAGE,
+              true,
+              1,
+              EARTHQUAKE_MAX_ROW_HUTS,
+            );
+          } else {
+            impactHooks?.onDamageBuildingsInRadius?.(
+              impactPos.x,
+              impactPos.z,
+              EARTHQUAKE_RADIUS,
+              EARTHQUAKE_BUILDING_WOOD_DAMAGE,
+              true,
+              1,
+            );
+          }
+
+          for (const enemy of Array.from(enemies.values())) {
+            if (!enemy.alive || allyTeams[enemy.team]) continue;
+            if (
+              !isPointInEarthquakeRow(
+                enemy.root.position.x,
+                enemy.root.position.z,
+                impactPos.x,
+                impactPos.z,
+                castEqOrientation,
+                EARTHQUAKE_LINE_HALF_LENGTH + 1.0,
+                EARTHQUAKE_LINE_HALF_WIDTH + 1.4,
+              )
+            ) {
+              continue;
+            }
+            const edx = enemy.root.position.x - impactPos.x;
+            const edz = enemy.root.position.z - impactPos.z;
+            const dist = Math.hypot(edx, edz);
+            const falloff = THREE.MathUtils.lerp(
+              1.0,
+              0.6,
+              Math.min(1, dist / (EARTHQUAKE_LINE_HALF_LENGTH + 1.0)),
+            );
+            enemy.lastAttackerTeam = 1;
+            const died = damageEnemy(
+              enemy.id,
+              EARTHQUAKE_UNIT_DAMAGE * falloff,
+              1,
+            );
+            if (!died) {
+              const dirX = dist > 0.1 ? edx : Math.random() - 0.5;
+              const dirZ = dist > 0.1 ? edz : Math.random() - 0.5;
+              launchAirborne(
+                enemy.airborne,
+                enemy.root.position.y,
+                dirX,
+                dirZ,
+                EARTHQUAKE_KNOCKBACK_SPEED * falloff,
+                EARTHQUAKE_LAUNCH_VY * falloff,
+                EARTHQUAKE_FALL_DAMAGE * falloff,
+                true,
+              );
+            }
+          }
+          for (const w of Array.from(wildmen.values())) {
+            if (
+              !isPointInEarthquakeRow(
+                w.root.position.x,
+                w.root.position.z,
+                impactPos.x,
+                impactPos.z,
+                castEqOrientation,
+                EARTHQUAKE_LINE_HALF_LENGTH + 1.0,
+                EARTHQUAKE_LINE_HALF_WIDTH + 1.4,
+              )
+            ) {
+              continue;
+            }
+            const wdx = w.root.position.x - impactPos.x;
+            const wdz = w.root.position.z - impactPos.z;
+            const dist = Math.hypot(wdx, wdz);
+            const falloff = THREE.MathUtils.lerp(
+              1.0,
+              0.6,
+              Math.min(1, dist / (EARTHQUAKE_LINE_HALF_LENGTH + 1.0)),
+            );
+            const died = damageWildman(w.id, EARTHQUAKE_UNIT_DAMAGE * falloff);
+            if (!died) {
+              const dirX = dist > 0.1 ? wdx : Math.random() - 0.5;
+              const dirZ = dist > 0.1 ? wdz : Math.random() - 0.5;
+              launchAirborne(
+                w.airborne,
+                w.root.position.y,
+                dirX,
+                dirZ,
+                EARTHQUAKE_KNOCKBACK_SPEED * falloff,
+                EARTHQUAKE_LAUNCH_VY * falloff,
+                EARTHQUAKE_FALL_DAMAGE * falloff,
+                true,
+              );
+            }
+          }
+
+          const axisLabel =
+            castEqOrientation === 'horizontal' ? 'Horizontal' : 'Vertical';
+          // Earthquake progressively cracks the ground & leaves a glowing terrain-hugging lava fault
+          const eqX = impactPos.x;
+          const eqZ = impactPos.z;
+          spawnEarthquakeLavaHazard(
+            impactPos,
+            'player',
+            1,
+            castEqOrientation,
+            (stage, intensityScale, reachScale) => {
+              impactHooks?.onEarthquakeImpact?.(
+                eqX,
+                eqZ,
+                EARTHQUAKE_RADIUS,
+                castEqOrientation,
+                stage,
+                intensityScale,
+                reachScale,
+              );
+            },
+          );
+          if (isHighLand) {
+            context.onNotice(
+              `"Lakaii!" ${axisLabel} Earthquake cracked the ground open with molten lava!`,
+            );
+          } else {
+            context.onNotice(
+              `"Lakaii!" ${axisLabel} Earthquake scorched the row with molten lava!`,
+            );
+          }
+          syncGeneralSample();
+          disposeFireball(fb);
+          activeFireballs.splice(i, 1);
+          continue;
+        }
+
+        // FIREWARRIOR AoE BLAST IMPACT (hits EVERY hostile unit in the impact square + damages buildings!)
+        if (fb.spellKind === 'firewarrior_blast') {
+          spawnSpellVfx('blast', impactPos, undefined, fb.owner);
+          // Ghost Firewarriors fire realistic dummy fireballs that deal ZERO blast damage!
+          if (fb.dummyNoDamage) {
+            disposeFireball(fb);
+            activeFireballs.splice(i, 1);
+            continue;
+          }
+          const casterTeam = fb.casterTeam ?? (fb.owner === 'player' ? 1 : 2);
+          const aoeRadius = fb.effectRadius;
+
+          // 1. Damage hostile buildings in AoE radius
+          context.onDamageBuildingsInRadius?.(
+            impactPos.x,
+            impactPos.z,
+            aoeRadius,
+            FIREWARRIOR_BLAST_BUILDING_WOOD_DAMAGE,
+            true,
+            casterTeam,
+          );
+
+          const computeFirewarriorKnockDir = (
+            targetX: number,
+            targetZ: number,
+            distToImpact: number,
+          ): { dirX: number; dirZ: number } => {
+            let dirX = targetX - impactPos.x;
+            let dirZ = targetZ - impactPos.z;
+            if (distToImpact <= 1.15 || Math.hypot(dirX, dirZ) < 0.08) {
+              dirX = targetX - fb.casterOrigin.x;
+              dirZ = targetZ - fb.casterOrigin.z;
+              if (Math.hypot(dirX, dirZ) < 0.08) {
+                dirX = impactPos.x - fb.casterOrigin.x;
+                dirZ = impactPos.z - fb.casterOrigin.z;
+              }
+            }
+            return { dirX, dirZ };
+          };
+
+          // 2. AoE damage + Blast-like airborne knockback to all hostile rival/AI units (Followers & Generals)
+          for (const enemy of Array.from(enemies.values())) {
+            if (!enemy.alive || areTeamsAllied(casterTeam, enemy.team)) continue;
+            const d = Math.hypot(
+              enemy.root.position.x - impactPos.x,
+              enemy.root.position.z - impactPos.z,
+            );
+            if (d > aoeRadius) continue;
+            const distNorm = Math.min(1, d / aoeRadius);
+            const falloff = THREE.MathUtils.lerp(1.0, 0.72, distNorm);
+            const launchPower = THREE.MathUtils.lerp(1.0, 0.72, distNorm);
+            const { dirX, dirZ } = computeFirewarriorKnockDir(
+              enemy.root.position.x,
+              enemy.root.position.z,
+              d,
+            );
+            enemy.lastAttackerTeam = casterTeam;
+            const diedDirect = damageEnemy(
+              enemy.id,
+              FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff,
+              casterTeam,
+            );
+            if (!diedDirect) {
+              launchAirborne(
+                enemy.airborne,
+                enemy.root.position.y,
+                dirX,
+                dirZ,
+                FIREWARRIOR_BLAST_KNOCKBACK_SPEED * launchPower,
+                FIREWARRIOR_BLAST_LAUNCH_VY * launchPower,
+                FIREWARRIOR_BLAST_FALL_DAMAGE * falloff,
+                true,
+              );
+            }
+          }
+
+          // 3. AoE damage + Blast-like knockback to Wildmen (if cast by Player Firewarriors)
+          if (casterTeam === 1) {
+            for (const w of Array.from(wildmen.values())) {
+              const d = Math.hypot(
+                w.root.position.x - impactPos.x,
+                w.root.position.z - impactPos.z,
+              );
+              if (d <= aoeRadius) {
+                const distNorm = Math.min(1, d / aoeRadius);
+                const falloff = THREE.MathUtils.lerp(1.0, 0.72, distNorm);
+                const launchPower = THREE.MathUtils.lerp(1.0, 0.72, distNorm);
+                const { dirX, dirZ } = computeFirewarriorKnockDir(
+                  w.root.position.x,
+                  w.root.position.z,
+                  d,
+                );
+                const diedDirect = damageWildman(
+                  w.id,
+                  FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff,
+                );
+                if (!diedDirect) {
+                  launchAirborne(
+                    w.airborne,
+                    w.root.position.y,
+                    dirX,
+                    dirZ,
+                    FIREWARRIOR_BLAST_KNOCKBACK_SPEED * launchPower,
+                    FIREWARRIOR_BLAST_LAUNCH_VY * launchPower,
+                    FIREWARRIOR_BLAST_FALL_DAMAGE * falloff,
+                    true,
+                  );
+                }
+              }
+            }
+          } else if (!areTeamsAllied(casterTeam, 1)) {
+            // 4. Hostile AI Firewarrior AoE Blast hitting Player General & Player Followers with Blast-like knockback!
+            // General garrisoned inside a Hut is sheltered from direct hits until the Hut is destroyed or swarmed.
+            if (status === 'alive' && garrisonedBuildingKind !== 'hut') {
+              const dg = Math.hypot(
+                generalRoot.position.x - impactPos.x,
+                generalRoot.position.z - impactPos.z,
+              );
+              if (dg <= aoeRadius) {
+                const distNorm = Math.min(1, dg / aoeRadius);
+                const falloff = THREE.MathUtils.lerp(1.0, 0.72, distNorm);
+                const launchPower = THREE.MathUtils.lerp(1.0, 0.76, distNorm);
+                const { dirX, dirZ } = computeFirewarriorKnockDir(
+                  generalRoot.position.x,
+                  generalRoot.position.z,
+                  dg,
+                );
+                hp = Math.max(0, hp - FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff);
+                generalCombatHpTimer = 2.4;
+                if (hp <= 0) {
+                  handleGeneralKilled(
+                    context,
+                    `${getTeamLabel(casterTeam)} Firewarriors blasted your Black Wizard!`,
+                  );
+                } else {
+                  waypoints = [];
+                  launchAirborne(
+                    generalAirborne,
+                    generalRoot.position.y,
+                    dirX,
+                    dirZ,
+                    FIREWARRIOR_BLAST_KNOCKBACK_SPEED * launchPower,
+                    FIREWARRIOR_BLAST_LAUNCH_VY * Math.max(0.85, launchPower),
+                    FIREWARRIOR_BLAST_FALL_DAMAGE * falloff,
+                    true,
+                  );
+                }
+              }
+            }
+            for (const k of context.outdoorKnights) {
+              const dk = Math.hypot(
+                k.position.x - impactPos.x,
+                k.position.z - impactPos.z,
+              );
+              if (dk <= aoeRadius) {
+                const distNorm = Math.min(1, dk / aoeRadius);
+                const falloff = THREE.MathUtils.lerp(1.0, 0.72, distNorm);
+                const launchPower = THREE.MathUtils.lerp(1.0, 0.72, distNorm);
+                const { dirX, dirZ } = computeFirewarriorKnockDir(
+                  k.position.x,
+                  k.position.z,
+                  dk,
+                );
+                context.onLaunchKnightByBlast(
+                  k.id,
+                  dirX,
+                  dirZ,
+                  FIREWARRIOR_BLAST_KNOCKBACK_SPEED * launchPower,
+                  FIREWARRIOR_BLAST_LAUNCH_VY * launchPower,
+                  FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff,
+                  FIREWARRIOR_BLAST_FALL_DAMAGE * falloff,
+                  false,
+                );
+              }
+            }
+          }
+
+          disposeFireball(fb);
+          activeFireballs.splice(i, 1);
+          continue;
+        }
+
+        // DETONATE BLAST!
+        spawnSpellVfx('blast', impactPos, undefined, fb.owner);
+
+        if (fb.owner === 'player') {
+          let foesHit = 0;
+          let alliesBoosted = 0;
+
+          // 1. Enemies (Homed enemy knocked FORWARD away from caster; Splash enemies knocked AWAY from ground impact)
+          for (const enemy of Array.from(enemies.values())) {
+            if (!enemy.alive || allyTeams[enemy.team]) continue;
+            const isHomed =
+              fb.homingTarget?.kind === 'enemy' &&
+              fb.homingTarget.id === enemy.id;
+            const d = Math.hypot(
+              enemy.root.position.x - impactPos.x,
+              enemy.root.position.z - impactPos.z,
+            );
+            if (!isHomed && d > fb.effectRadius) continue;
+
+            foesHit++;
+            let dirX: number;
+            let dirZ: number;
+            let hSpeed: number;
+            let vSpeed: number;
+            if (isHomed) {
+              // Homing knocks target FORWARD (away from the General!)
+              dirX = enemy.root.position.x - fb.casterOrigin.x;
+              dirZ = enemy.root.position.z - fb.casterOrigin.z;
+              hSpeed = BLAST_HOMING_KNOCKBACK_SPEED;
+              vSpeed = BLAST_HOMING_LAUNCH_VY;
+            } else {
+              // Splash knocks target AWAY from ground click (opposite direction!)
+              dirX = enemy.root.position.x - impactPos.x;
+              dirZ = enemy.root.position.z - impactPos.z;
+              const power = THREE.MathUtils.lerp(
+                1.0,
+                0.76,
+                Math.min(1, d / fb.effectRadius),
+              );
+              hSpeed = BLAST_SPLASH_KNOCKBACK_SPEED * power;
+              vSpeed = BLAST_SPLASH_LAUNCH_VY * power;
+            }
+            if (Math.hypot(dirX, dirZ) < 0.08) {
+              dirX = impactPos.x - fb.casterOrigin.x;
+              dirZ = impactPos.z - fb.casterOrigin.z;
+            }
+
+            enemy.lastAttackerTeam = 1;
+            const diedDirect = damageEnemy(enemy.id, BLAST_DIRECT_DAMAGE, 1);
+            if (!diedDirect) {
+              launchAirborne(
+                enemy.airborne,
+                enemy.root.position.y,
+                dirX,
+                dirZ,
+                hSpeed,
+                vSpeed,
+                BLAST_FALL_DAMAGE,
+                true,
+              );
+            }
+          }
+
+          // 2. Wildmen (Standard 6-HP followers: 700 fall damage kills in one hit, or instant drown in water!)
+          for (const w of Array.from(wildmen.values())) {
+            const isHomed =
+              fb.homingTarget?.kind === 'wildman' &&
+              fb.homingTarget.id === w.id;
+            const d = Math.hypot(
+              w.root.position.x - impactPos.x,
+              w.root.position.z - impactPos.z,
+            );
+            if (!isHomed && d > fb.effectRadius) continue;
+
+            foesHit++;
+            let dirX: number;
+            let dirZ: number;
+            let hSpeed: number;
+            let vSpeed: number;
+            if (isHomed) {
+              dirX = w.root.position.x - fb.casterOrigin.x;
+              dirZ = w.root.position.z - fb.casterOrigin.z;
+              hSpeed = BLAST_HOMING_KNOCKBACK_SPEED;
+              vSpeed = BLAST_HOMING_LAUNCH_VY;
+            } else {
+              dirX = w.root.position.x - impactPos.x;
+              dirZ = w.root.position.z - impactPos.z;
+              const power = THREE.MathUtils.lerp(
+                1.0,
+                0.76,
+                Math.min(1, d / fb.effectRadius),
+              );
+              hSpeed = BLAST_SPLASH_KNOCKBACK_SPEED * power;
+              vSpeed = BLAST_SPLASH_LAUNCH_VY * power;
+            }
+            if (Math.hypot(dirX, dirZ) < 0.08) {
+              dirX = impactPos.x - fb.casterOrigin.x;
+              dirZ = impactPos.z - fb.casterOrigin.z;
+            }
+
+            const diedDirect = damageWildman(w.id, BLAST_DIRECT_DAMAGE);
+            if (!diedDirect) {
+              launchAirborne(
+                w.airborne,
+                w.root.position.y,
+                dirX,
+                dirZ,
+                hSpeed,
+                vSpeed,
+                BLAST_FALL_DAMAGE,
+                true,
+              );
+            }
+          }
+
+          // 3. SPEED BOOSTING: Friendly Knights hit by player Blast launch forward with 0 fall damage!
+          for (const k of context.outdoorKnights) {
+            const isHomed =
+              fb.homingTarget?.kind === 'knight' &&
+              fb.homingTarget.id === k.id;
+            const d = Math.hypot(
+              k.position.x - impactPos.x,
+              k.position.z - impactPos.z,
+            );
+            if (!isHomed && d > fb.effectRadius) continue;
+
+            let dirX: number;
+            let dirZ: number;
+            if (isHomed) {
+              dirX = k.position.x - fb.casterOrigin.x;
+              dirZ = k.position.z - fb.casterOrigin.z;
+            } else {
+              // Cast behind your Knights -> launches them straight forward!
+              dirX = k.position.x - impactPos.x;
+              dirZ = k.position.z - impactPos.z;
+            }
+            if (Math.hypot(dirX, dirZ) < 0.08) {
+              dirX = impactPos.x - fb.casterOrigin.x;
+              dirZ = impactPos.z - fb.casterOrigin.z;
+            }
+            const power = isHomed
+              ? 1.0
+              : THREE.MathUtils.lerp(1.0, 0.8, Math.min(1, d / fb.effectRadius));
+            context.onLaunchKnightByBlast(
+              k.id,
+              dirX,
+              dirZ,
+              BLAST_SPEED_BOOST_HORIZONTAL * power,
+              BLAST_SPEED_BOOST_VY * power,
+              0,
+              0,
+              true,
+            );
+            alliesBoosted++;
+          }
+
+          fb.onBlastArea?.(impactPos.x, impactPos.z, fb.effectRadius * 0.85);
+
+          if (foesHit > 0 && alliesBoosted > 0) {
+            context.onNotice(
+              `Blast launched ${foesHit} foe${foesHit > 1 ? 's' : ''} & speed-boosted ${alliesBoosted} Knight${alliesBoosted > 1 ? 's' : ''}!`,
+            );
+          } else if (alliesBoosted > 0) {
+            context.onNotice(
+              `Blast speed-boosted ${alliesBoosted} Knight${alliesBoosted > 1 ? 's' : ''} forward!`,
+            );
+          } else if (foesHit > 0) {
+            context.onNotice(
+              `Blast launched ${foesHit} target${foesHit > 1 ? 's' : ''} airborne!`,
+            );
+          }
+        } else {
+          // ENEMY GENERAL BLAST DETONATION!
+          const blastCasterTeam: AllTeamId = fb.casterTeam ?? 2;
+          const blastHostileToPlayer = !areTeamsAllied(blastCasterTeam, 1);
+          if (
+            status === 'alive' &&
+            blastHostileToPlayer &&
+            garrisonedBuildingKind !== 'hut'
+          ) {
+            const isHomedGen = fb.homingTarget?.kind === 'general';
+            const dGen = Math.hypot(
+              generalRoot.position.x - impactPos.x,
+              generalRoot.position.z - impactPos.z,
+            );
+            if (isHomedGen || dGen <= fb.effectRadius) {
+              let dirX = isHomedGen
+                ? generalRoot.position.x - fb.casterOrigin.x
+                : generalRoot.position.x - impactPos.x;
+              let dirZ = isHomedGen
+                ? generalRoot.position.z - fb.casterOrigin.z
+                : generalRoot.position.z - impactPos.z;
+              if (Math.hypot(dirX, dirZ) < 0.08) {
+                dirX = impactPos.x - fb.casterOrigin.x;
+                dirZ = impactPos.z - fb.casterOrigin.z;
+              }
+              const casterLabel =
+                fb.casterTeam === 4
+                  ? "Team 4's Green Wizard"
+                  : fb.casterTeam === 3
+                    ? "Team 3's Sunlight Wizard"
+                    : "Team 2's Red Wizard";
+              hp = Math.max(0, hp - BLAST_DIRECT_DAMAGE);
+              generalCombatHpTimer = 2.4;
+              if (hp <= 0) {
+                handleGeneralKilled(
+                  context,
+                  `${casterLabel} blasted your Black Wizard down!`,
+                );
+              } else {
+                waypoints = [];
+                launchAirborne(
+                  generalAirborne,
+                  generalRoot.position.y,
+                  dirX,
+                  dirZ,
+                  BLAST_HOMING_KNOCKBACK_SPEED * 0.9,
+                  BLAST_GENERAL_HOSTILE_VY,
+                  BLAST_FALL_DAMAGE,
+                  true,
+                );
+                context.onNotice(
+                  `${casterLabel} blasted you airborne! Cast ANY spell mid-air to cancel ${BLAST_FALL_DAMAGE_DISPLAY} fall damage!`,
+                );
+              }
+            }
+          }
+
+          if (blastHostileToPlayer) {
+            for (const k of context.outdoorKnights) {
+              const isHomedK =
+                fb.homingTarget?.kind === 'knight' &&
+                fb.homingTarget.id === k.id;
+              const d = Math.hypot(
+                k.position.x - impactPos.x,
+                k.position.z - impactPos.z,
+              );
+              if (!isHomedK && d > fb.effectRadius) continue;
+
+              const isDirectHit = isHomedK || d <= 1.15;
+              let dirX = isHomedK
+                ? k.position.x - fb.casterOrigin.x
+                : k.position.x - impactPos.x;
+              let dirZ = isHomedK
+                ? k.position.z - fb.casterOrigin.z
+                : k.position.z - impactPos.z;
+              if (Math.hypot(dirX, dirZ) < 0.08) {
+                dirX = impactPos.x - fb.casterOrigin.x;
+                dirZ = impactPos.z - fb.casterOrigin.z;
+              }
+
+              if (isDirectHit) {
+                context.onLaunchKnightByBlast(
+                  k.id,
+                  dirX,
+                  dirZ,
+                  BLAST_HOMING_KNOCKBACK_SPEED,
+                  BLAST_HOMING_LAUNCH_VY,
+                  BLAST_DIRECT_DAMAGE,
+                  BLAST_FALL_DAMAGE,
+                  false,
+                );
+              } else {
+                // Indirect splash blast deals lower, distance-scaled impact & fall damage than a direct blast
+                const distNorm = Math.min(1, d / fb.effectRadius);
+                const splashScale = THREE.MathUtils.lerp(1.0, 0.45, distNorm);
+                const launchPower = THREE.MathUtils.lerp(0.92, 0.58, distNorm);
+                context.onLaunchKnightByBlast(
+                  k.id,
+                  dirX,
+                  dirZ,
+                  BLAST_SPLASH_KNOCKBACK_SPEED * launchPower,
+                  BLAST_SPLASH_LAUNCH_VY * launchPower,
+                  BLAST_INDIRECT_IMPACT_DAMAGE * splashScale,
+                  BLAST_INDIRECT_FALL_DAMAGE * splashScale,
+                  false,
+                );
+              }
+            }
+          }
+
+          // Enemy Blast also hits hostile rival AI tribes!
+          for (const rival of Array.from(enemies.values())) {
+            if (!rival.alive || areTeamsAllied(blastCasterTeam, rival.team)) continue;
+            const isHomedRival =
+              fb.homingTarget?.kind === 'enemy' &&
+              fb.homingTarget.id === rival.id;
+            const d = Math.hypot(
+              rival.root.position.x - impactPos.x,
+              rival.root.position.z - impactPos.z,
+            );
+            if (!isHomedRival && d > fb.effectRadius) continue;
+            let dirX = isHomedRival
+              ? rival.root.position.x - fb.casterOrigin.x
+              : rival.root.position.x - impactPos.x;
+            let dirZ = isHomedRival
+              ? rival.root.position.z - fb.casterOrigin.z
+              : rival.root.position.z - impactPos.z;
+            if (Math.hypot(dirX, dirZ) < 0.08) {
+              dirX = impactPos.x - fb.casterOrigin.x;
+              dirZ = impactPos.z - fb.casterOrigin.z;
+            }
+            if (fb.casterTeam) {
+              rival.lastAttackerTeam = fb.casterTeam;
+            }
+            const diedDirect = damageEnemy(
+              rival.id,
+              BLAST_DIRECT_DAMAGE,
+              fb.casterTeam,
+            );
+            if (!diedDirect) {
+              launchAirborne(
+                rival.airborne,
+                rival.root.position.y,
+                dirX,
+                dirZ,
+                BLAST_HOMING_KNOCKBACK_SPEED * 0.9,
+                BLAST_HOMING_LAUNCH_VY * 0.95,
+                BLAST_FALL_DAMAGE * 0.85,
+                true,
+              );
+            }
+          }
+        }
+
+        disposeFireball(fb);
+        activeFireballs.splice(i, 1);
+        continue;
+      }
+
+      // Advance straight forward toward live target position
+      fb.currentPos.x += (toX / distRemaining) * step;
+      fb.currentPos.y += (toY / distRemaining) * step;
+      fb.currentPos.z += (toZ / distRemaining) * step;
+
+      if (fb.visual) {
+        fb.visual.group.position.copy(fb.currentPos);
+        fb.visual.group.rotation.y = Math.atan2(
+          fb.targetPos.x - fb.currentPos.x,
+          fb.targetPos.z - fb.currentPos.z,
+        );
+        animateFireball3DModel(fb.visual, elapsed);
+        for (const particle of fb.blastFlameParticles ?? []) {
+          const flicker = elapsed * 8 + particle.phase;
+          particle.mesh.position.set(
+            Math.cos(flicker) * 0.18,
+            Math.sin(flicker * 0.83) * 0.16,
+            particle.baseZ - (0.5 + 0.5 * Math.sin(flicker * 1.4)) * 0.12,
+          );
+          particle.mesh.rotation.z = Math.sin(flicker * 0.7) * 0.42;
+          (particle.mesh.material as THREE.MeshBasicMaterial).opacity =
+            0.48 + (0.5 + 0.5 * Math.sin(flicker * 1.7)) * 0.42;
+        }
+      }
+
+      fb.core.position.copy(fb.currentPos);
+      fb.outer.position.copy(fb.currentPos);
+      const pulse = 1 + Math.sin(elapsed * 28 + i) * 0.14;
+      fb.outer.scale.setScalar(pulse);
+      fb.core.scale.setScalar(0.95 + Math.cos(elapsed * 32) * 0.08);
+
+      const gs = terrain.sampleHeight(fb.currentPos.x, fb.currentPos.z);
+      fb.groundGlow.position.set(
+        fb.currentPos.x,
+        (gs ? Math.max(waterY, gs.y) : waterY) + 0.1,
+        fb.currentPos.z,
+      );
+
+      // Update ember trail history smoothly
+      fb.trailHistory.unshift(fb.currentPos.clone());
+      if (fb.trailHistory.length > fb.trail.length + 1) {
+        fb.trailHistory.pop();
+      }
+      for (let j = 0; j < fb.trail.length; j++) {
+        const histIdx = Math.min(fb.trailHistory.length - 1, j + 1);
+        fb.trail[j].position.copy(fb.trailHistory[histIdx]);
+      }
+      for (let j = 0; j < (fb.convertSmokePuffs?.length ?? 0); j++) {
+        const puff = fb.convertSmokePuffs![j];
+        const histIdx = Math.min(fb.trailHistory.length - 1, j + 1);
+        const phase = elapsed * 3.2 + j * 1.4;
+        const ageFade = 1 - j / (fb.convertSmokePuffs!.length + 1);
+        puff.sprite.position.copy(fb.trailHistory[histIdx]);
+        puff.sprite.position.y += Math.sin(phase) * 0.18;
+        const billow = 1 + 0.18 * Math.sin(phase * 0.75);
+        puff.sprite.scale.set(
+          puff.baseScale * (1 + j * 0.13) * billow,
+          puff.baseScale * (1 + j * 0.13) * (1.12 - j * 0.025) * billow,
+          1,
+        );
+        puff.material.opacity = (0.12 + ageFade * 0.24) * (0.85 + 0.15 * Math.sin(phase));
+        puff.material.rotation = Math.sin(phase * 0.45 + j) * 0.35;
+      }
+    }
+
+    // Update delayed Lightning ("Light") strikes (distance-scaled delay, Magical Shield bounce, 1-shot kill, splash deflection, friendly delayed bounce, building ignition)
+    for (let i = activeLightningStrikes.length - 1; i >= 0; i--) {
+      const strike = activeLightningStrikes[i];
+      strike.timer -= dt;
+      const prog = THREE.MathUtils.clamp(
+        1 - strike.timer / strike.totalDelay,
+        0,
+        1,
+      );
+
+      // Animate tightening electric charge telegraph on the locked target ground
+      const shrink = THREE.MathUtils.lerp(1.18, 0.32, prog);
+      strike.outerRing.scale.setScalar(shrink);
+      (strike.outerRing.material as THREE.MeshBasicMaterial).opacity =
+        0.55 + prog * 0.42;
+      strike.innerRing.scale.setScalar(0.6 + Math.sin(elapsed * 26) * 0.16);
+      for (let sIdx = 0; sIdx < strike.sparks.length; sIdx++) {
+        const sp = strike.sparks[sIdx];
+        const ang = (sp.userData.angle as number) + elapsed * 7.5;
+        const r = shrink * 1.15;
+        sp.position.set(
+          Math.cos(ang) * r,
+          0.18 + prog * 1.15 + Math.sin(elapsed * 22 + sIdx) * 0.14,
+          Math.sin(ang) * r,
+        );
+      }
+
+      if (strike.timer > 0) continue;
+
+      const impactPos = strike.targetPos.clone();
+      const sImpact = terrain.sampleHeight(impactPos.x, impactPos.z);
+      if (sImpact) impactPos.y = sImpact.y;
+
+      disposeLightningStrike(strike);
+      activeLightningStrikes.splice(i, 1);
+
+      // Collect all currently active Magical Shield bearer positions (followers only)
+      const shieldBearers: THREE.Vector3[] = [];
+      for (const e of enemies.values()) {
+        if (e.alive && e.magicalShieldTimer > 0) {
+          shieldBearers.push(e.root.position);
+        }
+      }
+      for (const w of wildmen.values()) {
+        if (w.magicalShieldTimer > 0) {
+          shieldBearers.push(w.root.position);
+        }
+      }
+      for (const k of context.outdoorKnights) {
+        if (k.hasMagicalShield) {
+          shieldBearers.push(k.position);
+        }
+      }
+
+      const isProtectedByMagicalShield = (
+        pos: THREE.Vector3,
+        selfShielded: boolean,
+      ): boolean => {
+        if (selfShielded) return true;
+        for (const sb of shieldBearers) {
+          if (
+            Math.hypot(pos.x - sb.x, pos.z - sb.z) <=
+            MAGICAL_SHIELD_PROTECT_RADIUS
+          ) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      // Check if any direct-hit follower (within kill radius OR inside the same tactical grid cell) is protected by Magical Shield
+      const isDirectGridHit = (px: number, pz: number, dist: number): boolean =>
+        dist <= LIGHTNING_KILL_RADIUS ||
+        isInSameMapGridCell(px, pz, impactPos.x, impactPos.z);
+
+      let bouncedFromPos: THREE.Vector3 | null = null;
+      for (const e of enemies.values()) {
+        if (!e.alive) continue;
+        if (strike.owner === 'enemy' && e.isGeneral) continue;
+        const d = Math.hypot(
+          e.root.position.x - impactPos.x,
+          e.root.position.z - impactPos.z,
+        );
+        if (
+          isDirectGridHit(e.root.position.x, e.root.position.z, d) &&
+          isProtectedByMagicalShield(e.root.position, e.magicalShieldTimer > 0)
+        ) {
+          bouncedFromPos = e.root.position.clone();
+          break;
+        }
+      }
+      if (!bouncedFromPos) {
+        for (const w of wildmen.values()) {
+          const d = Math.hypot(
+            w.root.position.x - impactPos.x,
+            w.root.position.z - impactPos.z,
+          );
+          if (
+            isDirectGridHit(w.root.position.x, w.root.position.z, d) &&
+            isProtectedByMagicalShield(w.root.position, w.magicalShieldTimer > 0)
+          ) {
+            bouncedFromPos = w.root.position.clone();
+            break;
+          }
+        }
+      }
+      if (!bouncedFromPos) {
+        for (const k of context.outdoorKnights) {
+          const d = Math.hypot(
+            k.position.x - impactPos.x,
+            k.position.z - impactPos.z,
+          );
+          if (
+            isDirectGridHit(k.position.x, k.position.z, d) &&
+            isProtectedByMagicalShield(k.position, Boolean(k.hasMagicalShield))
+          ) {
+            bouncedFromPos = k.position.clone();
+            break;
+          }
+        }
+      }
+
+      if (bouncedFromPos) {
+        spawnSpellVfx('lightning', bouncedFromPos);
+        context.onPlayLightningBounce?.();
+        spawnIncantationLabel('SHIELD BOUNCE!', bouncedFromPos, '#9bf4ff', 3.0);
+
+        if (strike.bounceDepth < LIGHTNING_MAX_BOUNCES) {
+          const randAngle = Math.random() * Math.PI * 2;
+          const randDist = THREE.MathUtils.lerp(
+            LIGHTNING_BOUNCE_MIN_DIST,
+            LIGHTNING_BOUNCE_MAX_DIST,
+            Math.random(),
+          );
+          const bx = THREE.MathUtils.clamp(
+            bouncedFromPos.x + Math.cos(randAngle) * randDist,
+            -(WORLD_HALF - 1.5),
+            WORLD_HALF - 1.5,
+          );
+          const bz = THREE.MathUtils.clamp(
+            bouncedFromPos.z + Math.sin(randAngle) * randDist,
+            WORLD_MIN_Z + 1.5,
+            WORLD_MAX_Z - 1.5,
+          );
+          const bs = terrain.sampleHeight(bx, bz);
+          const bounceTarget = new THREE.Vector3(
+            bx,
+            bs ? bs.y : bouncedFromPos.y,
+            bz,
+          );
+          spawnSpellVfx(
+            'lightning_bounce',
+            bouncedFromPos,
+            undefined,
+            strike.owner,
+            bounceTarget,
+          );
+          queueLightningStrike(
+            strike.owner,
+            bouncedFromPos,
+            bounceTarget,
+            0.16,
+            strike.bounceDepth + 1,
+            strike.hooks,
+          );
+          context.onNotice(
+            'Magical Shield deflected Lightning in a random direction!',
+          );
+        }
+        continue;
+      }
+
+      // NORMAL LIGHTNING STRIKE RESOLUTION
+      spawnSpellVfx('lightning', impactPos);
+      context.onPlaySpellCast?.('lightning', impactPos);
+
+      // Ignite buildings on fire & deal 1 wood of damage
+      const bldgRes = strike.hooks.onLightningBuildings?.(
+        impactPos.x,
+        impactPos.z,
+        1.85,
+      ) ?? { hitCount: 0, destroyedCount: 0 };
+
+      // Blast trees in tight radius around the bolt
+      strike.hooks.onBlastArea?.(impactPos.x, impactPos.z, 2.4);
+
+      let killedCount = 0;
+      let killedGeneralLabel: string | null = null;
+      let splashedFoes = 0;
+      let friendlyBounced = 0;
+      let friendlySplashed = 0;
+
+      const impactCell = getMapTacticalGridCell(impactPos.x, impactPos.z);
+      const struckUnitIds = new Set<string>();
+
+      if (strike.owner === 'player') {
+        // Caster General is completely immune! Surrounding followers & enemies take the strike.
+
+        // 1. Opposing Enemies (skip allied tribes) — direct hit if within kill radius OR inside the struck grid tile!
+        for (const enemy of Array.from(enemies.values())) {
+          if (!enemy.alive || allyTeams[enemy.team]) continue;
+          const dx = enemy.root.position.x - impactPos.x;
+          const dz = enemy.root.position.z - impactPos.z;
+          const d = Math.hypot(dx, dz);
+          const direct = isDirectGridHit(
+            enemy.root.position.x,
+            enemy.root.position.z,
+            d,
+          );
+          if (!direct && d > LIGHTNING_SPLASH_RADIUS) continue;
+          struckUnitIds.add(enemy.id);
+
+          if (direct) {
+            const wasGen = enemy.isGeneral;
+            const genLabel = enemy.label;
+            const posCopy = enemy.root.position.clone();
+            if (damageEnemy(enemy.id, LIGHTNING_STRIKE_DAMAGE, 1)) {
+              killedCount++;
+              if (wasGen) killedGeneralLabel = genLabel;
+              spawnIncantationLabel('ZAPPED!', posCopy, '#b8f2ff', 2.9);
+            }
+          } else {
+            // Blast-like splash deflection strictly AWAY from the bolt's fire (can push into water or shoot a walking Enemy General forward!)
+            let dirX = dx;
+            let dirZ = dz;
+            if (Math.hypot(dirX, dirZ) < 0.08) {
+              dirX = impactPos.x - strike.originPos.x;
+              dirZ = impactPos.z - strike.originPos.z;
+            }
+            const distNorm = Math.min(1, d / LIGHTNING_SPLASH_RADIUS);
+            const falloff = THREE.MathUtils.lerp(1.0, 0.45, distNorm);
+            const launchPower = THREE.MathUtils.lerp(1.0, 0.65, distNorm);
+
+            splashedFoes++;
+            enemy.lastAttackerTeam = 1;
+            const diedDirect = damageEnemy(
+              enemy.id,
+              LIGHTNING_SPLASH_IMPACT_DAMAGE * falloff,
+              1,
+            );
+            if (diedDirect) {
+              killedCount++;
+              if (enemy.isGeneral) killedGeneralLabel = enemy.label;
+            } else {
+              launchAirborne(
+                enemy.airborne,
+                enemy.root.position.y,
+                dirX,
+                dirZ,
+                LIGHTNING_SPLASH_KNOCKBACK_SPEED * launchPower,
+                LIGHTNING_SPLASH_LAUNCH_VY * launchPower,
+                LIGHTNING_SPLASH_FALL_DAMAGE * falloff,
+                true,
+              );
+            }
+          }
+        }
+
+        // 2. Neutral Wildmen
+        for (const w of Array.from(wildmen.values())) {
+          const dx = w.root.position.x - impactPos.x;
+          const dz = w.root.position.z - impactPos.z;
+          const d = Math.hypot(dx, dz);
+          const direct = isDirectGridHit(w.root.position.x, w.root.position.z, d);
+          if (!direct && d > LIGHTNING_SPLASH_RADIUS) continue;
+          struckUnitIds.add(w.id);
+
+          if (direct) {
+            const posCopy = w.root.position.clone();
+            if (damageWildman(w.id, LIGHTNING_STRIKE_DAMAGE)) {
+              killedCount++;
+              spawnIncantationLabel('ZAPPED!', posCopy, '#b8f2ff', 2.6);
+            }
+          } else {
+            let dirX = dx;
+            let dirZ = dz;
+            if (Math.hypot(dirX, dirZ) < 0.08) {
+              dirX = impactPos.x - strike.originPos.x;
+              dirZ = impactPos.z - strike.originPos.z;
+            }
+            const distNorm = Math.min(1, d / LIGHTNING_SPLASH_RADIUS);
+            const falloff = THREE.MathUtils.lerp(1.0, 0.45, distNorm);
+            const launchPower = THREE.MathUtils.lerp(1.0, 0.65, distNorm);
+
+            splashedFoes++;
+            const diedDirect = damageWildman(
+              w.id,
+              LIGHTNING_SPLASH_IMPACT_DAMAGE * falloff,
+            );
+            if (diedDirect) {
+              killedCount++;
+            } else {
+              launchAirborne(
+                w.airborne,
+                w.root.position.y,
+                dirX,
+                dirZ,
+                LIGHTNING_SPLASH_KNOCKBACK_SPEED * launchPower,
+                LIGHTNING_SPLASH_LAUNCH_VY * launchPower,
+                LIGHTNING_SPLASH_FALL_DAMAGE * falloff,
+                true,
+              );
+            }
+          }
+        }
+
+        // 3. Friendly Followers (lesser effect: reduced splash; direct hit causes a delayed bounce away!)
+        for (const k of context.outdoorKnights) {
+          const dx = k.position.x - impactPos.x;
+          const dz = k.position.z - impactPos.z;
+          const d = Math.hypot(dx, dz);
+          const direct = isDirectGridHit(k.position.x, k.position.z, d);
+          if (!direct && d > LIGHTNING_SPLASH_RADIUS) continue;
+          struckUnitIds.add(k.id);
+
+          let dirX = dx;
+          let dirZ = dz;
+          if (Math.hypot(dirX, dirZ) < 0.08) {
+            dirX = k.position.x - generalRoot.position.x;
+            dirZ = k.position.z - generalRoot.position.z;
+          }
+          if (Math.hypot(dirX, dirZ) < 0.08) {
+            dirX = 0.6;
+            dirZ = 0.8;
+          }
+
+          if (direct) {
+            if (context.onDelayBounceKnight) {
+              context.onDelayBounceKnight(
+                k.id,
+                LIGHTNING_FRIENDLY_DIRECT_DELAY,
+                dirX,
+                dirZ,
+                6.8,
+                7.4,
+                0.9,
+                0.6,
+              );
+            } else {
+              context.onLaunchKnightByBlast(
+                k.id,
+                dirX,
+                dirZ,
+                6.8,
+                7.4,
+                0.9,
+                0.6,
+                false,
+              );
+            }
+            friendlyBounced++;
+          } else {
+            const distNorm = Math.min(1, d / LIGHTNING_SPLASH_RADIUS);
+            const falloff =
+              THREE.MathUtils.lerp(1.0, 0.45, distNorm) *
+              LIGHTNING_FRIENDLY_SPLASH_SCALE;
+            const launchPower = THREE.MathUtils.lerp(0.62, 0.36, distNorm);
+            context.onLaunchKnightByBlast(
+              k.id,
+              dirX,
+              dirZ,
+              LIGHTNING_SPLASH_KNOCKBACK_SPEED * launchPower,
+              LIGHTNING_SPLASH_LAUNCH_VY * launchPower,
+              LIGHTNING_SPLASH_IMPACT_DAMAGE * falloff,
+              LIGHTNING_SPLASH_FALL_DAMAGE * falloff * 0.5,
+              false,
+            );
+            friendlySplashed++;
+          }
+        }
+      } else {
+        // Enemy General Lightning impact (skip allied tribes)
+        const boltCasterTeam: AllTeamId = strike.casterTeam ?? 2;
+        const boltHostileToPlayer = !areTeamsAllied(boltCasterTeam, 1);
+        const casterLabel =
+          strike.casterTeam === 4
+            ? "Team 4's Green Wizard"
+            : strike.casterTeam === 3
+              ? "Team 3's Sunlight Wizard"
+              : "Team 2's Red Wizard";
+        if (status === 'alive' && boltHostileToPlayer) {
+          const dx = generalRoot.position.x - impactPos.x;
+          const dz = generalRoot.position.z - impactPos.z;
+          const d = Math.hypot(dx, dz);
+          const direct = isDirectGridHit(
+            generalRoot.position.x,
+            generalRoot.position.z,
+            d,
+          );
+          if (direct || d <= LIGHTNING_SPLASH_RADIUS) {
+            struckUnitIds.add('__player_general__');
+            const dmg = direct ? BLAST_DIRECT_DAMAGE * 1.5 : BLAST_DIRECT_DAMAGE * 0.8;
+            hp = Math.max(0, hp - dmg);
+            generalCombatHpTimer = 2.4;
+            if (hp <= 0) {
+              handleGeneralKilled(
+                context,
+                `${casterLabel} struck your Black Wizard down with Lightning!`,
+              );
+            } else {
+              let dirX = dx;
+              let dirZ = dz;
+              if (Math.hypot(dirX, dirZ) < 0.08) {
+                dirX = impactPos.x - strike.originPos.x;
+                dirZ = impactPos.z - strike.originPos.z;
+              }
+              waypoints = [];
+              launchAirborne(
+                generalAirborne,
+                generalRoot.position.y,
+                dirX,
+                dirZ,
+                LIGHTNING_SPLASH_KNOCKBACK_SPEED * 0.75,
+                BLAST_GENERAL_HOSTILE_VY,
+                BLAST_FALL_DAMAGE,
+                true,
+              );
+              context.onNotice(`${casterLabel} jolted your Black Wizard with Lightning!`);
+            }
+          }
+        }
+        if (boltHostileToPlayer) {
+          for (const k of context.outdoorKnights) {
+            const dx = k.position.x - impactPos.x;
+            const dz = k.position.z - impactPos.z;
+            const d = Math.hypot(dx, dz);
+            const direct = isDirectGridHit(k.position.x, k.position.z, d);
+            if (!direct && d > LIGHTNING_SPLASH_RADIUS) continue;
+            struckUnitIds.add(k.id);
+            let dirX = dx;
+            let dirZ = dz;
+            if (Math.hypot(dirX, dirZ) < 0.08) {
+              dirX = impactPos.x - strike.originPos.x;
+              dirZ = impactPos.z - strike.originPos.z;
+            }
+            context.onLaunchKnightByBlast(
+              k.id,
+              dirX,
+              dirZ,
+              LIGHTNING_SPLASH_KNOCKBACK_SPEED * (direct ? 0.85 : 0.6),
+              LIGHTNING_SPLASH_LAUNCH_VY * (direct ? 0.85 : 0.6),
+              direct ? LIGHTNING_SPLASH_IMPACT_DAMAGE * 1.4 : LIGHTNING_SPLASH_IMPACT_DAMAGE * 0.7,
+              LIGHTNING_SPLASH_FALL_DAMAGE * 0.75,
+              false,
+            );
+          }
+        }
+        // Enemy Lightning also zaps & deflects hostile rival AI tribes!
+        for (const rival of Array.from(enemies.values())) {
+          if (!rival.alive || areTeamsAllied(boltCasterTeam, rival.team)) continue;
+          const dx = rival.root.position.x - impactPos.x;
+          const dz = rival.root.position.z - impactPos.z;
+          const d = Math.hypot(dx, dz);
+          const direct = isDirectGridHit(
+            rival.root.position.x,
+            rival.root.position.z,
+            d,
+          );
+          if (!direct && d > LIGHTNING_SPLASH_RADIUS) continue;
+          struckUnitIds.add(rival.id);
+          if (direct) {
+            damageEnemy(rival.id, LIGHTNING_STRIKE_DAMAGE, strike.casterTeam);
+          } else {
+            const dirX = Math.hypot(dx, dz) > 0.08 ? dx : impactPos.x - strike.originPos.x;
+            const dirZ = Math.hypot(dx, dz) > 0.08 ? dz : impactPos.z - strike.originPos.z;
+            if (strike.casterTeam) {
+              rival.lastAttackerTeam = strike.casterTeam;
+            }
+            const died = damageEnemy(
+              rival.id,
+              LIGHTNING_SPLASH_IMPACT_DAMAGE,
+              strike.casterTeam,
+            );
+            if (!died) {
+              launchAirborne(
+                rival.airborne,
+                rival.root.position.y,
+                dirX,
+                dirZ,
+                LIGHTNING_SPLASH_KNOCKBACK_SPEED * 0.75,
+                LIGHTNING_SPLASH_LAUNCH_VY * 0.75,
+                LIGHTNING_SPLASH_FALL_DAMAGE * 0.7,
+                true,
+              );
+            }
+          }
+        }
+      }
+
+      // Summarize strike outcome concisely
+      const parts: string[] = [];
+      if (killedGeneralLabel) {
+        parts.push(`one-shot the ${killedGeneralLabel}`);
+      } else if (killedCount > 0) {
+        parts.push(`felled ${killedCount} target${killedCount > 1 ? 's' : ''}`);
+      }
+      if (splashedFoes > 0) {
+        parts.push(
+          `deflected ${splashedFoes} foe${splashedFoes > 1 ? 's' : ''}`,
+        );
+      }
+      if (bldgRes.destroyedCount > 0) {
+        parts.push(
+          `burned down ${bldgRes.destroyedCount} structure${bldgRes.destroyedCount > 1 ? 's' : ''}`,
+        );
+      } else if (bldgRes.hitCount > 0) {
+        parts.push(
+          `set ${bldgRes.hitCount} structure${bldgRes.hitCount > 1 ? 's' : ''} ablaze (-1 Wood)`,
+        );
+      }
+      if (friendlyBounced > 0 || friendlySplashed > 0) {
+        parts.push(
+          `jolted ${friendlyBounced + friendlySplashed} friendly Knight${friendlyBounced + friendlySplashed > 1 ? 's' : ''}`,
+        );
+      }
+      if (parts.length > 0 && strike.owner === 'player') {
+        context.onNotice(`Lightning ${parts.join(', ')}!`);
+      }
+
+      // Keep the struck tactical grid cell electrically live for 0.35s so any walking
+      // unit or walking General stepping into that grid tile right as Lightning hits gets zapped!
+      activeLightningGridArcs.push({
+        tx: impactCell.tx,
+        tz: impactCell.tz,
+        impactPos: impactPos.clone(),
+        owner: strike.owner,
+        casterTeam: strike.casterTeam ?? (strike.owner === 'player' ? 1 : 2),
+        age: 0,
+        duration: 0.35,
+        hitUnitIds: struckUnitIds,
+      });
+    }
+
+    // Residual tactical-grid Lightning arc: catches walking units & Generals stepping into a struck grid tile
+    for (let i = activeLightningGridArcs.length - 1; i >= 0; i--) {
+      const arc = activeLightningGridArcs[i];
+      arc.age += dt;
+      if (arc.age >= arc.duration) {
+        activeLightningGridArcs.splice(i, 1);
+        continue;
+      }
+      if (arc.owner === 'player') {
+        for (const enemy of Array.from(enemies.values())) {
+          if (
+            !enemy.alive ||
+            allyTeams[enemy.team] ||
+            arc.hitUnitIds.has(enemy.id)
+          ) {
+            continue;
+          }
+          const cell = getMapTacticalGridCell(
+            enemy.root.position.x,
+            enemy.root.position.z,
+          );
+          if (cell.tx === arc.tx && cell.tz === arc.tz) {
+            arc.hitUnitIds.add(enemy.id);
+            const posCopy = enemy.root.position.clone();
+            if (damageEnemy(enemy.id, LIGHTNING_STRIKE_DAMAGE, 1)) {
+              spawnIncantationLabel('ZAPPED!', posCopy, '#b8f2ff', 2.9);
+            }
+          }
+        }
+        for (const w of Array.from(wildmen.values())) {
+          if (arc.hitUnitIds.has(w.id)) continue;
+          const cell = getMapTacticalGridCell(
+            w.root.position.x,
+            w.root.position.z,
+          );
+          if (cell.tx === arc.tx && cell.tz === arc.tz) {
+            arc.hitUnitIds.add(w.id);
+            const posCopy = w.root.position.clone();
+            if (damageWildman(w.id, LIGHTNING_STRIKE_DAMAGE)) {
+              spawnIncantationLabel('ZAPPED!', posCopy, '#b8f2ff', 2.6);
+            }
+          }
+        }
+      } else {
+        const hostileToPlayer = !areTeamsAllied(arc.casterTeam, 1);
+        if (
+          status === 'alive' &&
+          hostileToPlayer &&
+          !arc.hitUnitIds.has('__player_general__')
+        ) {
+          const cell = getMapTacticalGridCell(
+            generalRoot.position.x,
+            generalRoot.position.z,
+          );
+          if (cell.tx === arc.tx && cell.tz === arc.tz) {
+            arc.hitUnitIds.add('__player_general__');
+            hp = Math.max(0, hp - BLAST_DIRECT_DAMAGE * 1.5);
+            generalCombatHpTimer = 2.4;
+            if (hp <= 0) {
+              handleGeneralKilled(
+                context,
+                'Your Black Wizard walked into a Lightning strike!',
+              );
+            } else {
+              launchAirborne(
+                generalAirborne,
+                generalRoot.position.y,
+                generalRoot.position.x - arc.impactPos.x || 0.5,
+                generalRoot.position.z - arc.impactPos.z || 0.5,
+                LIGHTNING_SPLASH_KNOCKBACK_SPEED * 0.75,
+                BLAST_GENERAL_HOSTILE_VY,
+                BLAST_FALL_DAMAGE,
+                true,
+              );
+            }
+          }
+        }
+        for (const rival of Array.from(enemies.values())) {
+          if (
+            !rival.alive ||
+            areTeamsAllied(arc.casterTeam, rival.team) ||
+            arc.hitUnitIds.has(rival.id)
+          ) {
+            continue;
+          }
+          const cell = getMapTacticalGridCell(
+            rival.root.position.x,
+            rival.root.position.z,
+          );
+          if (cell.tx === arc.tx && cell.tz === arc.tz) {
+            arc.hitUnitIds.add(rival.id);
+            damageEnemy(rival.id, LIGHTNING_STRIKE_DAMAGE, arc.casterTeam);
+          }
+        }
+      }
+    }
+
+    // Update floating incantation / Blast Trick text labels
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.age += dt;
+      const t = Math.min(1, ft.age / ft.duration);
+      ft.sprite.position.y = ft.startY + t * 1.65;
+      (ft.sprite.material as THREE.SpriteMaterial).opacity =
+        t < 0.7 ? 1 : Math.max(0, (1 - t) / 0.3);
+      if (ft.age >= ft.duration) {
+        worldGroup.remove(ft.sprite);
+        ft.tex.dispose();
+        (ft.sprite.material as THREE.Material).dispose();
+        floatingTexts.splice(i, 1);
+      }
+    }
+
+    // Update active spell / water-splash / fall-impact / Blast Trick VFX
+    for (let i = activeVfx.length - 1; i >= 0; i--) {
+      const fx = activeVfx[i];
+      fx.age += dt;
+      const t = Math.min(1, fx.age / fx.duration);
+      const radiusMult =
+        fx.kind === 'water_splash'
+          ? 2.8
+          : fx.kind === 'fall_impact'
+            ? 2.0
+            : fx.kind === 'blast_trick'
+              ? 3.2
+              : fx.kind === 'lightning_bounce'
+                ? 2.6
+                : fx.kind === 'earthquake'
+                  ? EARTHQUAKE_RADIUS * 1.4
+                  : SPELL_BY_ID[fx.kind].effectRadius * 1.25;
+
+      for (let rIdx = 0; rIdx < fx.rings.length; rIdx++) {
+        const ring = fx.rings[rIdx];
+        const s =
+          fx.kind === 'convert'
+            ? 0.55 + Math.min(1, t * 2.4) * (SPELL_BY_ID.convert.effectRadius * 1.15) * (rIdx === 1 ? 0.72 : 1.0)
+            : 0.5 + t * radiusMult * (rIdx === 1 ? 0.72 : 1.0);
+        ring.scale.setScalar(s);
+        (ring.material as THREE.MeshBasicMaterial).opacity =
+          fx.kind === 'convert'
+            ? Math.max(0, (1 - t * 0.95) * 0.85)
+            : (1 - t) * 0.9;
+      }
+
+      if (fx.kind === 'convert' && fx.sprites.length > 0) {
+        const expandT = Math.min(1, t / 0.22);
+        const easedExpand = 1 - Math.pow(1 - expandT, 3);
+        const fadeOut = t < 0.72 ? 1 : Math.max(0, (1 - t) / 0.28);
+        for (const spr of fx.sprites) {
+          const baseAngle = spr.userData.baseAngle as number;
+          const circleRadius = spr.userData.circleRadius as number;
+          const baseScale = spr.userData.baseScale as number;
+          const phase = spr.userData.phase as number;
+          const originX = spr.userData.originX as number;
+          const originY = spr.userData.originY as number;
+          const originZ = spr.userData.originZ as number;
+
+          const spinDir = (spr.userData.spinDir as number | undefined) ?? 1;
+          const angle = baseAngle + t * 2.1 * spinDir;
+          const r = circleRadius * (0.36 + 0.64 * easedExpand);
+          const ox = Math.cos(angle) * r;
+          const oz = Math.sin(angle) * r;
+          const sample = terrain.sampleHeight(originX + ox, originZ + oz);
+          const localGroundY = sample ? sample.y - originY : 0;
+          const lift = 0.35 + t * 0.95 + Math.sin(t * Math.PI * 3.5 + phase) * 0.14;
+          spr.position.set(ox, localGroundY + lift, oz);
+
+          const pulse = 0.85 + Math.sin(t * 16 + phase) * 0.2;
+          const sc = baseScale * (0.55 + 0.45 * easedExpand) * pulse * (0.6 + 0.4 * fadeOut);
+          spr.scale.set(sc, sc, 1);
+          (spr.material as THREE.SpriteMaterial).opacity = fadeOut * 0.96;
+        }
+
+        // Lingering Convert: while the convert circle sprites remain active, convert any Wildmen inside the circle
+        if (
+          fx.age < fx.duration &&
+          fx.convertOriginX !== undefined &&
+          fx.convertOriginZ !== undefined &&
+          fx.convertRadius !== undefined &&
+          fx.onConvertWildman
+        ) {
+          let lingeredConverted = 0;
+          for (const [wid, w] of Array.from(wildmen.entries())) {
+            const d = Math.hypot(
+              w.root.position.x - fx.convertOriginX,
+              w.root.position.z - fx.convertOriginZ,
+            );
+            if (d <= fx.convertRadius) {
+              fx.onConvertWildman(w.root.position.x, w.root.position.z);
+              disposeWildmanEntity(w);
+              wildmen.delete(wid);
+              lingeredConverted++;
+            }
+          }
+          if (lingeredConverted > 0) {
+            context.onNotice(
+              `Convert brought ${lingeredConverted} Wildman${lingeredConverted > 1 ? 'en' : ''} into your faith as Knight${lingeredConverted > 1 ? 's' : ''}!`,
+            );
+          }
+        }
+      }
+
+      if (fx.kind === 'water_splash' || fx.kind === 'landbridge') {
+        for (const drop of fx.motes) {
+          const a = drop.userData.angle as number;
+          const spd = drop.userData.speed as number;
+          const peak = drop.userData.peak as number;
+          drop.position.set(
+            Math.cos(a) * spd * t,
+            Math.max(0, 4 * peak * t * (1 - t)),
+            Math.sin(a) * spd * t,
+          );
+          (drop.material as THREE.MeshBasicMaterial).opacity = Math.max(
+            0,
+            1 - t * 1.05,
+          );
+        }
+      } else if (fx.kind === 'earthquake') {
+        for (const m of fx.motes) {
+          if (m.userData.isBoulder) {
+            const a = m.userData.angle as number;
+            const spd = m.userData.speed as number;
+            const peak = m.userData.peak as number;
+            const ox = (m.userData.originX as number | undefined) ?? 0;
+            const oy = (m.userData.originY as number | undefined) ?? 0;
+            const oz = (m.userData.originZ as number | undefined) ?? 0;
+            m.position.set(
+              ox + Math.cos(a) * spd * t,
+              oy + Math.max(0, 4 * peak * t * (1 - t)),
+              oz + Math.sin(a) * spd * t,
+            );
+            m.rotation.x += dt * 5.2;
+            m.rotation.z += dt * 4.4;
+            (m.material as THREE.MeshBasicMaterial).opacity = Math.max(
+              0,
+              1 - t * 1.05,
+            );
+          }
+        }
+      } else {
+        for (const m of fx.motes) {
+          if (fx.kind === 'blast') {
+            m.scale.setScalar(0.8 + t * SPELL_BY_ID.blast.effectRadius * 0.9);
+          } else if (fx.kind === 'fall_impact') {
+            m.scale.setScalar(0.7 + t * 1.8);
+          } else if (
+            fx.kind === 'lightning' ||
+            fx.kind === 'lightning_bounce'
+          ) {
+            if (m.userData.isFlash) {
+              m.scale.setScalar(0.7 + t * 2.2);
+              (m.material as THREE.MeshBasicMaterial).opacity = Math.max(
+                0,
+                1 - t * 1.4,
+              );
+              continue;
+            }
+            const flicker = Math.sin(t * 68) > -0.25 ? 1 : 0.35;
+            (m.material as THREE.MeshBasicMaterial).opacity = Math.max(
+              0,
+              (1 - t * 1.2) * flicker,
+            );
+            continue;
+          }
+          (m.material as THREE.MeshBasicMaterial).opacity = Math.max(
+            0,
+            1 - t * 1.15,
+          );
+        }
+      }
+
+      if (fx.age >= fx.duration) {
+        worldGroup.remove(fx.group);
+        fx.group.traverse((node) => {
+          if (node instanceof THREE.Mesh) {
+            node.geometry.dispose();
+            (node.material as THREE.Material).dispose();
+          } else if (node instanceof THREE.Sprite) {
+            (node.material as THREE.Material).dispose();
+          }
+        });
+        activeVfx.splice(i, 1);
+      }
+    }
+
+    // Update progressive Earthquake cracks & molten lava faults (slowly splits the ground outward & hugs live terrain!)
+    for (let i = activeEarthquakeHazards.length - 1; i >= 0; i--) {
+      const hz = activeEarthquakeHazards[i];
+      hz.age += dt;
+      const t = Math.min(1, hz.age / hz.duration);
+      const fade = t > 0.76 ? Math.max(0, (1 - t) / 0.24) : 1;
+
+      // Progressive ground cracking stages (Stage 1 at 0.58s, Stage 2 at 1.22s)
+      let reSeatTerrain = false;
+      if (hz.crackStage === 0 && hz.age >= 0.58) {
+        hz.crackStage = 1;
+        hz.onCrackProgress?.(1, 0.34, 0.78);
+        reSeatTerrain = true;
+      } else if (hz.crackStage === 1 && hz.age >= 1.22) {
+        hz.crackStage = 2;
+        hz.onCrackProgress?.(2, 0.32, 1.0);
+        reSeatTerrain = true;
+      }
+
+      for (let sIdx = 0; sIdx < hz.segments.length; sIdx++) {
+        const seg = hz.segments[sIdx];
+        if (reSeatTerrain) {
+          const sLive = terrain.sampleHeight(seg.wx, seg.wz);
+          if (sLive) {
+            seg.crustMesh.position.y = sLive.y + 0.035;
+            seg.lavaMesh.position.y = sLive.y + 0.055;
+            seg.coreMesh.position.y = sLive.y + 0.075;
+          }
+        }
+        // Smooth outward cracking reveal: ground first splits into a dark hairline crack,
+        // then slowly widens and fills with translucent glowing magma!
+        const crustOpen = THREE.MathUtils.clamp((hz.age - seg.revealAt) / 0.48, 0, 1);
+        const crustEase = crustOpen * crustOpen * (3 - 2 * crustOpen);
+        const lavaOpen = THREE.MathUtils.clamp((hz.age - (seg.revealAt + 0.16)) / 0.62, 0, 1);
+        const lavaEase = lavaOpen * lavaOpen * (3 - 2 * lavaOpen);
+
+        const magmaPulse = 0.84 + Math.sin(elapsed * 11 + sIdx * 0.65 + i) * 0.16;
+        seg.crustMesh.scale.set(
+          Math.max(0.01, crustEase),
+          1,
+          Math.max(0.01, 0.22 + 0.78 * crustEase),
+        );
+        (seg.crustMesh.material as THREE.MeshBasicMaterial).opacity =
+          0.62 * crustEase * fade;
+
+        seg.lavaMesh.scale.set(
+          Math.max(0.01, lavaEase),
+          1,
+          Math.max(0.01, 0.16 + 0.84 * lavaEase),
+        );
+        (seg.lavaMesh.material as THREE.MeshBasicMaterial).opacity =
+          0.58 * lavaEase * magmaPulse * fade;
+
+        seg.coreMesh.scale.set(
+          Math.max(0.01, lavaEase * (0.94 + Math.sin(elapsed * 15 + sIdx) * 0.06)),
+          1,
+          Math.max(0.01, (0.12 + 0.88 * lavaEase) * (0.88 + Math.cos(elapsed * 13 + sIdx) * 0.12)),
+        );
+        (seg.coreMesh.material as THREE.MeshBasicMaterial).opacity =
+          0.66 * lavaEase * magmaPulse * fade;
+      }
+
+      // Animate rising molten ember sparks along the cracked lava seam
+      for (const em of hz.embers) {
+        if (reSeatTerrain) {
+          const sLive = terrain.sampleHeight(em.wx, em.wz);
+          if (sLive) em.baseY = sLive.y;
+        }
+        const activeT = hz.age - em.revealAt;
+        if (activeT <= 0 || fade <= 0.02) {
+          em.mesh.visible = false;
+          continue;
+        }
+        em.mesh.visible = true;
+        const cycle = (activeT * em.speed + em.phase * 0.23) % 1.0;
+        const swayX = Math.sin(elapsed * 4.5 + em.phase) * 0.35;
+        const swayZ = Math.cos(elapsed * 3.8 + em.phase) * 0.35;
+        em.mesh.position.set(
+          em.wx + swayX,
+          em.baseY + 0.12 + cycle * em.riseMax,
+          em.wz + swayZ,
+        );
+        em.mesh.rotation.y += dt * 4.5;
+        const emScale = Math.sin(cycle * Math.PI) * (0.75 + 0.35 * fade);
+        em.mesh.scale.setScalar(Math.max(0.05, emScale));
+        (em.mesh.material as THREE.MeshBasicMaterial).opacity =
+          Math.sin(cycle * Math.PI) * 0.9 * fade;
+      }
+
+      // Aftershock building tremors along the directional row at 1.6s and 3.4s
+      if (hz.aftershockStage === 0 && hz.age >= 1.6) {
+        hz.aftershockStage = 1;
+        if (context.onDamageBuildingsInLine) {
+          context.onDamageBuildingsInLine(
+            hz.center.x,
+            hz.center.z,
+            EARTHQUAKE_LINE_HALF_LENGTH,
+            EARTHQUAKE_LINE_HALF_WIDTH,
+            hz.orientation,
+            2,
+            true,
+            hz.casterTeam,
+            1,
+          );
+        } else {
+          context.onDamageBuildingsInRadius?.(
+            hz.center.x,
+            hz.center.z,
+            EARTHQUAKE_RADIUS * 0.9,
+            2,
+            true,
+            hz.casterTeam,
+          );
+        }
+      } else if (hz.aftershockStage === 1 && hz.age >= 3.4) {
+        hz.aftershockStage = 2;
+        if (context.onDamageBuildingsInLine) {
+          context.onDamageBuildingsInLine(
+            hz.center.x,
+            hz.center.z,
+            EARTHQUAKE_LINE_HALF_LENGTH,
+            EARTHQUAKE_LINE_HALF_WIDTH,
+            hz.orientation,
+            2,
+            true,
+            hz.casterTeam,
+            1,
+          );
+        } else {
+          context.onDamageBuildingsInRadius?.(
+            hz.center.x,
+            hz.center.z,
+            EARTHQUAKE_RADIUS * 0.9,
+            2,
+            true,
+            hz.casterTeam,
+          );
+        }
+      }
+
+      // Lava zone around the Earthquake fault: melts regular followers quickly, while Generals
+      // instinctively run away from the lava (and can cast Blast to escape) instead of dying instantly!
+      if (hz.age >= 0.04 && hz.age < hz.duration - 0.15) {
+        const followerLavaTickDamage = 24.0 * dt;
+        const generalLavaTickDamage = 2.8 * dt;
+        const isInLavaZone = (px: number, pz: number): boolean =>
+          isPointInEarthquakeRow(
+            px,
+            pz,
+            hz.center.x,
+            hz.center.z,
+            hz.orientation,
+            hz.halfLength,
+            hz.halfWidth,
+          ) || Math.hypot(px - hz.center.x, pz - hz.center.z) <= hz.lavaRadius;
+
+        if (status === 'alive' && !generalAirborne.active) {
+          const gDist = Math.hypot(
+            generalRoot.position.x - hz.center.x,
+            generalRoot.position.z - hz.center.z,
+          );
+          if (isInLavaZone(generalRoot.position.x, generalRoot.position.z)) {
+            // Keep General alive long enough to run out or Blast-jump to safety
+            hp = Math.max(1.2, hp - generalLavaTickDamage);
+            generalCombatHpTimer = 2.4;
+            if (generalLavaScreamCooldown <= 0) {
+              generalLavaScreamCooldown = 1.8;
+              context.onPlayGeneralScream?.(generalRoot.position);
+            }
+            if (generalLavaFleeCooldown <= 0) {
+              generalLavaFleeCooldown = 0.45;
+              const safe = findSafeFleePoint(
+                generalRoot.position,
+                hz.center.x,
+                hz.center.z,
+                Math.max(hz.lavaRadius + 6.5, 14.5),
+              );
+              if (safe) {
+                commandMoveTo(safe, false);
+              }
+            }
+          } else if (
+            gDist <= hz.lavaRadius + 3.2 &&
+            waypoints.length > 0 &&
+            isInLavaZone(
+              waypoints[waypoints.length - 1].x,
+              waypoints[waypoints.length - 1].z,
+            ) &&
+            generalLavaFleeCooldown <= 0
+          ) {
+            // Proactively steer around the lava zone if a path heads into it
+            generalLavaFleeCooldown = 0.5;
+            const safe = findSafeFleePoint(
+              generalRoot.position,
+              hz.center.x,
+              hz.center.z,
+              Math.max(hz.lavaRadius + 6.5, 14.5),
+            );
+            if (safe) {
+              commandMoveTo(safe, false);
+            }
+          }
+        }
+        for (const k of context.outdoorKnights) {
+          if (isInLavaZone(k.position.x, k.position.z)) {
+            context.onDamageKnight(k.id, followerLavaTickDamage);
+          }
+        }
+        for (const enemy of Array.from(enemies.values())) {
+          if (!enemy.alive || enemy.airborne.active) continue;
+          const inLava = isInLavaZone(
+            enemy.root.position.x,
+            enemy.root.position.z,
+          );
+          if (inLava) {
+            if (enemy.isGeneral) {
+              // AI General avoids lava, sprints out, and casts Blast to leap free!
+              enemy.hp = Math.max(1.2, enemy.hp - generalLavaTickDamage);
+              const safe = findSafeFleePoint(
+                enemy.root.position,
+                hz.center.x,
+                hz.center.z,
+                Math.max(hz.lavaRadius + 7.0, 15.0),
+              );
+              if (safe) {
+                enemy.patrolTarget.copy(safe);
+                enemy.aiWaypoints = [safe];
+                enemy.waitTimer = 0;
+              }
+              if (enemy.blastCooldown <= 0) {
+                enemy.blastCooldown = 3.2;
+                const escDx = enemy.root.position.x - hz.center.x;
+                const escDz = enemy.root.position.z - hz.center.z;
+                const escLen = Math.hypot(escDx, escDz) || 1;
+                const dirX = escDx / escLen;
+                const dirZ = escDz / escLen;
+                launchAirborne(
+                  enemy.airborne,
+                  enemy.root.position.y,
+                  dirX,
+                  dirZ,
+                  10.5,
+                  9.2,
+                  0,
+                  false,
+                );
+                spawnSpellVfx('blast', enemy.root.position, undefined, 'enemy');
+                context.onPlayEnemyBlast?.(enemy.root.position);
+              }
+            } else {
+              damageEnemy(enemy.id, followerLavaTickDamage, hz.casterTeam);
+              const safe = findSafeFleePoint(
+                enemy.root.position,
+                hz.center.x,
+                hz.center.z,
+                hz.lavaRadius + 5.0,
+              );
+              if (safe) {
+                enemy.patrolTarget.copy(safe);
+                enemy.aiWaypoints = [safe];
+              }
+            }
+          }
+        }
+        for (const w of Array.from(wildmen.values())) {
+          if (w.airborne.active) continue;
+          if (isInLavaZone(w.root.position.x, w.root.position.z)) {
+            damageWildman(w.id, followerLavaTickDamage);
+          }
+        }
+      }
+
+      if (hz.age >= hz.duration) {
+        disposeEarthquakeHazard(hz);
+        activeEarthquakeHazards.splice(i, 1);
+      }
+    }
+
+    // Update Ghost Army spectral decoys
+    for (let i = activeGhostDecoys.length - 1; i >= 0; i--) {
+      const decoy = activeGhostDecoys[i];
+      decoy.age += dt;
+      // Steer toward nearest live hostile enemy within 24 units, else march forward
+      let nearestEnemy: EnemyEntity | null = null;
+      let nearestDist = 24;
+      for (const e of enemies.values()) {
+        if (!e.alive || areTeamsAllied(decoy.casterTeam, e.team)) continue;
+        const d = Math.hypot(
+          e.root.position.x - decoy.pos.x,
+          e.root.position.z - decoy.pos.z,
+        );
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestEnemy = e;
+        }
+      }
+      if (nearestEnemy) {
+        const toX = nearestEnemy.root.position.x - decoy.pos.x;
+        const toZ = nearestEnemy.root.position.z - decoy.pos.z;
+        const len = Math.max(0.001, Math.hypot(toX, toZ));
+        decoy.dirX = toX / len;
+        decoy.dirZ = toZ / len;
+      }
+      const step = 4.2 * dt;
+      const nx = decoy.pos.x + decoy.dirX * step;
+      const nz = decoy.pos.z + decoy.dirZ * step;
+      const ns = terrain.sampleHeight(nx, nz);
+      if (ns && ns.walkable) {
+        decoy.pos.set(nx, ns.y, nz);
+      }
+      decoy.group.position.set(
+        decoy.pos.x,
+        decoy.pos.y + Math.sin(elapsed * 5 + i) * 0.14,
+        decoy.pos.z,
+      );
+      decoy.auraRing.rotation.z = elapsed * 2.5 + i;
+      (decoy.bodyMesh.material as THREE.MeshBasicMaterial).opacity =
+        0.5 + 0.16 * Math.sin(elapsed * 6 + i);
+
+      // Pop into a spectral burst only when struck/killed by a hostile enemy
+      if (nearestEnemy && nearestDist <= 1.65) {
+        context.onPlayGhostDeath?.(decoy.pos);
+        spawnSpellVfx('convert', decoy.pos);
+        disposeSimpleHazardGroup(decoy.group);
+        activeGhostDecoys.splice(i, 1);
+        continue;
+      }
+    }
+
+    // Update roaming Tornado cyclones
+    for (let i = activeTornadoHazards.length - 1; i >= 0; i--) {
+      const tor = activeTornadoHazards[i];
+      tor.age += dt;
+      tor.damageTick += dt;
+      tor.trailTick += dt;
+
+      // Travel along cast path with organic S-curve meandering (gently curving toward nearby enemies)
+      const perpX = -tor.dirZ;
+      const perpZ = tor.dirX;
+      const sway = Math.sin(tor.age * 2.2 + i * 1.9) * 2.4;
+      let pullX = tor.dirX * 5.2 + perpX * sway;
+      let pullZ = tor.dirZ * 5.2 + perpZ * sway;
+      let bestDist = 18;
+      for (const e of enemies.values()) {
+        if (!e.alive || areTeamsAllied(tor.casterTeam, e.team)) continue;
+        const dx = e.root.position.x - tor.pos.x;
+        const dz = e.root.position.z - tor.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1.2 && d < bestDist) {
+          bestDist = d;
+          pullX = (dx / d) * 6.0;
+          pullZ = (dz / d) * 6.0;
+        }
+      }
+      tor.velX = THREE.MathUtils.lerp(tor.velX, pullX, Math.min(1, dt * 1.5));
+      tor.velZ = THREE.MathUtils.lerp(tor.velZ, pullZ, Math.min(1, dt * 1.5));
+      tor.pos.x += tor.velX * dt;
+      tor.pos.z += tor.velZ * dt;
+      const ts = terrain.sampleHeight(tor.pos.x, tor.pos.z);
+      const ty = ts ? Math.max(ts.y, waterY) : tor.pos.y;
+      tor.pos.y = ty;
+      tor.group.position.set(tor.pos.x, ty, tor.pos.z);
+
+      const scaleFade =
+        tor.age < 0.35
+          ? tor.age / 0.35
+          : tor.age > tor.duration - 0.85
+            ? Math.max(0.05, (tor.duration - tor.age) / 0.85)
+            : 1;
+      tor.group.scale.setScalar(scaleFade);
+      tor.debrisGroup.rotation.y += dt * 7.8;
+      tor.funnelRings.forEach((ring, idx) => {
+        ring.rotation.y += dt * (8.5 - idx * 0.55);
+        if (idx < tor.funnelRings.length - 1) {
+          ring.position.x = Math.sin(elapsed * 6 + idx * 0.9) * (0.14 + idx * 0.06);
+          ring.position.z = Math.cos(elapsed * 5.2 + idx * 0.9) * (0.14 + idx * 0.06);
+        }
+      });
+
+      // Leave small swirling dust & splintered ground destruction trail behind the tornado
+      if (tor.trailTick >= 0.26 && tor.age < tor.duration - 0.45 && ts && ts.word > terrain.getLevelMap().seaLevelWord + 10) {
+        tor.trailTick = 0;
+        const puffGeo = new THREE.DodecahedronGeometry(0.45 + Math.random() * 0.25, 0);
+        const puffMat = new THREE.MeshBasicMaterial({
+          color: Math.random() < 0.5 ? 0x7b6952 : 0x9e8f7b,
+          transparent: true,
+          opacity: 0.46,
+          depthWrite: false,
+        });
+        const puff = new THREE.Mesh(puffGeo, puffMat);
+        puff.scale.set(1.3, 0.32, 1.3);
+        puff.position.set(
+          tor.pos.x + (Math.random() - 0.5) * 1.6,
+          ty + 0.12,
+          tor.pos.z + (Math.random() - 0.5) * 1.6,
+        );
+        puff.rotation.y = Math.random() * Math.PI * 2;
+        worldGroup.add(puff);
+        tor.trailDebris.push({ mesh: puff, age: 0, maxAge: 2.6 });
+      }
+
+      for (let tdIdx = tor.trailDebris.length - 1; tdIdx >= 0; tdIdx--) {
+        const td = tor.trailDebris[tdIdx];
+        td.age += dt;
+        const frac = td.age / td.maxAge;
+        const mat = td.mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.max(0, 0.46 * (1 - frac));
+        td.mesh.position.y += dt * 0.14;
+        if (td.age >= td.maxAge) {
+          worldGroup.remove(td.mesh);
+          td.mesh.geometry.dispose();
+          mat.dispose();
+          tor.trailDebris.splice(tdIdx, 1);
+        }
+      }
+
+      if (tor.damageTick >= 0.45) {
+        tor.damageTick = 0;
+        // Small progressive destruction along the roaming path until the tornado goes out
+        tor.hooks.onDamageBuildingsInRadius?.(
+          tor.pos.x,
+          tor.pos.z,
+          3.8,
+          1,
+          false,
+          tor.casterTeam,
+          true,
+        );
+        for (const e of Array.from(enemies.values())) {
+          if (!e.alive || e.airborne.active || areTeamsAllied(tor.casterTeam, e.team)) continue;
+          const dx = e.root.position.x - tor.pos.x;
+          const dz = e.root.position.z - tor.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d <= 5.2) {
+            const flingAngle = Math.atan2(dz, dx) + 0.9;
+            launchAirborne(
+              e.airborne,
+              e.root.position.y,
+              Math.cos(flingAngle),
+              Math.sin(flingAngle),
+              10.5,
+              12.5,
+              6.5,
+              true,
+            );
+            damageEnemy(e.id, 1.35, tor.casterTeam);
+          }
+        }
+        for (const w of Array.from(wildmen.values())) {
+          if (w.airborne.active) continue;
+          const dx = w.root.position.x - tor.pos.x;
+          const dz = w.root.position.z - tor.pos.z;
+          if (Math.hypot(dx, dz) <= 5.0) {
+            launchAirborne(
+              w.airborne,
+              w.root.position.y,
+              dx || 1,
+              dz || 0,
+              9.5,
+              11.5,
+              6.0,
+              true,
+            );
+          }
+        }
+      }
+
+      if (tor.age >= tor.duration) {
+        disposeSimpleHazardGroup(tor.group);
+        for (const td of tor.trailDebris) {
+          worldGroup.remove(td.mesh);
+          td.mesh.geometry.dispose();
+          (td.mesh.material as THREE.Material).dispose();
+        }
+        activeTornadoHazards.splice(i, 1);
+      }
+    }
+
+    // Update active Swarm clouds ("Vunaga!" — flushes occupants out of Huts & scatters/panics hostile units)
+    for (let i = activeSwarmHazards.length - 1; i >= 0; i--) {
+      const sw = activeSwarmHazards[i];
+      sw.age += dt;
+      sw.tickTimer += dt;
+      sw.bugs.forEach((bug, idx) => {
+        const ang = elapsed * (5.2 + (idx % 4) * 1.1) + idx * 0.9;
+        const rad = 0.7 + ((idx * 1.37) % Math.max(1.5, sw.radius * 0.88));
+        bug.position.set(
+          Math.cos(ang) * rad,
+          0.75 + Math.sin(elapsed * 8.5 + idx) * 0.65 + (idx % 3) * 0.4,
+          Math.sin(ang) * rad,
+        );
+      });
+      if (sw.tickTimer >= 0.45) {
+        sw.tickTimer = 0;
+        sw.hooks.onSwarmEvictBuildings?.(
+          sw.center.x,
+          sw.center.z,
+          sw.radius,
+          sw.casterTeam,
+        );
+        for (const e of Array.from(enemies.values())) {
+          if (!e.alive || areTeamsAllied(sw.casterTeam, e.team)) continue;
+          const edx = e.root.position.x - sw.center.x;
+          const edz = e.root.position.z - sw.center.z;
+          const dist = Math.hypot(edx, edz);
+          if (dist <= sw.radius + 1.4) {
+            const panicAng = Math.atan2(edz, edx) + (Math.random() - 0.5) * 1.25;
+            const fleeDist = sw.radius + 5.5 + Math.random() * 4.0;
+            const tx = THREE.MathUtils.clamp(
+              sw.center.x + Math.cos(panicAng) * fleeDist,
+              -(WORLD_HALF - 4),
+              WORLD_HALF - 4,
+            );
+            const tz = THREE.MathUtils.clamp(
+              sw.center.z + Math.sin(panicAng) * fleeDist,
+              WORLD_MIN_Z + 4,
+              WORLD_MAX_Z - 4,
+            );
+            const ts = terrain.sampleHeight(tx, tz);
+            if (ts && ts.walkable) {
+              e.patrolTarget.set(tx, ts.y, tz);
+              e.aiWaypoints = [new THREE.Vector3(tx, ts.y, tz)];
+              e.waitTimer = 0;
+            }
+            // Interrupt shooting/casting while swatting the swarm
+            e.attackCooldown = Math.max(e.attackCooldown, 0.95);
+            e.blastCooldown = Math.max(e.blastCooldown, 1.4);
+            damageEnemy(e.id, 0.22, sw.casterTeam);
+          }
+        }
+      }
+      if (sw.age >= sw.duration) {
+        disposeSimpleHazardGroup(sw.group);
+        activeSwarmHazards.splice(i, 1);
+      }
+    }
+
+    // Update active Firestorm barrages (spawning meteors over 6s)
+    for (let i = activeFirestormBarrages.length - 1; i >= 0; i--) {
+      const bar = activeFirestormBarrages[i];
+      bar.age += dt;
+      if (bar.age >= bar.nextMeteorAt && bar.age < bar.duration - 0.35) {
+        bar.nextMeteorAt = bar.age + 0.34;
+        const ang = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(Math.random()) * bar.radius;
+        spawnFallingMeteor(
+          bar.center.x + Math.cos(ang) * dist,
+          bar.center.z + Math.sin(ang) * dist,
+          null,
+          false,
+          bar.casterTeam,
+          bar.hooks,
+        );
+      }
+      if (bar.age >= bar.duration) {
+        activeFirestormBarrages.splice(i, 1);
+      }
+    }
+
+    // Update active Volcano eruptions (Phase 1: Hill + fireballs; Phase 2: Molten lava flowing out ~4 planes burning land & huts!)
+    for (let i = activeVolcanoHazards.length - 1; i >= 0; i--) {
+      const vol = activeVolcanoHazards[i];
+      vol.age += dt;
+      const pulse = 0.92 + 0.14 * Math.sin(elapsed * 9.0);
+      vol.lavaMesh.scale.setScalar(pulse);
+      vol.smokeMeshes.forEach((sm, idx) => {
+        const cycle = (elapsed * 1.4 + idx * 0.37) % 1;
+        sm.position.y = 0.8 + cycle * 9.5;
+        sm.position.x = Math.sin(elapsed * 2 + idx) * (0.4 + cycle * 1.4);
+        sm.position.z = Math.cos(elapsed * 1.8 + idx) * (0.4 + cycle * 1.4);
+        sm.scale.setScalar(0.65 + cycle * 1.4);
+        (sm.material as THREE.MeshBasicMaterial).opacity =
+          (1 - cycle) * (idx < 2 ? 0.65 : 0.42);
+      });
+
+      // Phase 1 (0..6.2s): Shoot arcing fireballs out of the volcanic hill summit!
+      if (vol.age >= vol.nextBombAt && vol.age < 6.2) {
+        vol.nextBombAt = vol.age + 0.36;
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 3.5 + Math.random() * (vol.maxLavaFlowRadius * 0.92);
+        const bombOrigin = new THREE.Vector3(
+          vol.center.x,
+          vol.center.y + 1.3,
+          vol.center.z,
+        );
+        spawnFallingMeteor(
+          vol.center.x + Math.cos(ang) * dist,
+          vol.center.z + Math.sin(ang) * dist,
+          bombOrigin,
+          true,
+          vol.casterTeam,
+          vol.hooks,
+        );
+      }
+
+      // Phase 2 (2.0..9.5s): Molten lava pours out ~4 planes all the way around, burning land unusable & destroying/burning huts!
+      if (vol.age >= 2.0) {
+        const flowT = Math.min(1, (vol.age - 2.0) / 3.8);
+        const currentFlowRadius = THREE.MathUtils.lerp(
+          3.2,
+          vol.maxLavaFlowRadius,
+          flowT,
+        );
+        vol.lavaFlowRing.scale.setScalar(currentFlowRadius);
+        const fadeOut = vol.age > vol.duration - 1.5 ? Math.max(0, (vol.duration - vol.age) / 1.5) : 1;
+        (vol.lavaFlowRing.material as THREE.MeshBasicMaterial).opacity =
+          0.62 * fadeOut * (0.85 + 0.15 * Math.sin(elapsed * 8));
+
+        if (!vol.lavaFlowStarted) {
+          vol.lavaFlowStarted = true;
+          vol.hooks.onVolcanoLavaFlow?.(
+            vol.center.x,
+            vol.center.z,
+            vol.maxLavaFlowRadius,
+            45.0,
+          );
+          vol.hooks.onBlastArea?.(
+            vol.center.x,
+            vol.center.z,
+            vol.maxLavaFlowRadius,
+          );
+        }
+
+        vol.lavaDamageTick += dt;
+        if (vol.lavaDamageTick >= 0.45) {
+          vol.lavaDamageTick = 0;
+          // Lava destroys & burns huts all around the 4 planes
+          vol.hooks.onDamageBuildingsInRadius?.(
+            vol.center.x,
+            vol.center.z,
+            currentFlowRadius,
+            4,
+            true,
+          );
+          // Player General hitting Volcano lava: run around avoiding the lava (player can still cast Blast to leap out!)
+          if (status === 'alive' && !generalAirborne.active) {
+            const gDist = Math.hypot(
+              generalRoot.position.x - vol.center.x,
+              generalRoot.position.z - vol.center.z,
+            );
+            if (gDist <= currentFlowRadius) {
+              hp = Math.max(1.2, hp - 1.25);
+              generalCombatHpTimer = 2.4;
+              if (generalLavaScreamCooldown <= 0) {
+                generalLavaScreamCooldown = 1.8;
+                context.onPlayGeneralScream?.();
+              }
+              const safe = findSafeFleePoint(
+                generalRoot.position,
+                vol.center.x,
+                vol.center.z,
+                Math.max(vol.maxLavaFlowRadius + 5.5, currentFlowRadius + 6.5),
+              );
+              if (safe) {
+                commandMoveTo(safe, false);
+              }
+            }
+          }
+          for (const k of context.outdoorKnights) {
+            const kd = Math.hypot(
+              k.position.x - vol.center.x,
+              k.position.z - vol.center.z,
+            );
+            if (kd <= currentFlowRadius) {
+              context.onDamageKnight(k.id, 4.5);
+            }
+          }
+          for (const e of Array.from(enemies.values())) {
+            if (!e.alive || e.airborne.active) continue;
+            const d = Math.hypot(
+              e.root.position.x - vol.center.x,
+              e.root.position.z - vol.center.z,
+            );
+            if (d <= currentFlowRadius) {
+              if (e.isGeneral) {
+                e.hp = Math.max(1.2, e.hp - 1.25);
+                const safe = findSafeFleePoint(
+                  e.root.position,
+                  vol.center.x,
+                  vol.center.z,
+                  Math.max(vol.maxLavaFlowRadius + 6.0, currentFlowRadius + 7.0),
+                );
+                if (safe) {
+                  e.patrolTarget.copy(safe);
+                  e.aiWaypoints = [safe];
+                  e.waitTimer = 0;
+                }
+                if (e.blastCooldown <= 0) {
+                  e.blastCooldown = 3.2;
+                  const escDx = e.root.position.x - vol.center.x;
+                  const escDz = e.root.position.z - vol.center.z;
+                  const escLen = Math.hypot(escDx, escDz) || 1;
+                  launchAirborne(
+                    e.airborne,
+                    e.root.position.y,
+                    escDx / escLen,
+                    escDz / escLen,
+                    11.0,
+                    9.5,
+                    0,
+                    false,
+                  );
+                  spawnSpellVfx('blast', e.root.position, undefined, 'enemy');
+                  context.onPlayEnemyBlast?.(e.root.position);
+                }
+              } else {
+                damageEnemy(e.id, 4.5, vol.casterTeam);
+              }
+            }
+          }
+          for (const w of Array.from(wildmen.values())) {
+            const d = Math.hypot(
+              w.root.position.x - vol.center.x,
+              w.root.position.z - vol.center.z,
+            );
+            if (d <= currentFlowRadius) {
+              damageWildman(w.id, 999);
+            }
+          }
+        }
+      }
+
+      if (vol.age >= vol.duration) {
+        disposeSimpleHazardGroup(vol.group);
+        activeVolcanoHazards.splice(i, 1);
+      }
+    }
+
+    // Update falling Firestorm meteors & arcing Volcano lava bombs
+    for (let i = activeMeteorDrops.length - 1; i >= 0; i--) {
+      const m = activeMeteorDrops[i];
+      m.age += dt;
+      const t = Math.min(1, m.age / m.flightTime);
+      const px = THREE.MathUtils.lerp(m.startPos.x, m.targetPos.x, t);
+      const pz = THREE.MathUtils.lerp(m.startPos.z, m.targetPos.z, t);
+      const arcBoost = m.isVolcanoBomb ? Math.sin(t * Math.PI) * 11.5 : 0;
+      const py = THREE.MathUtils.lerp(m.startPos.y, m.targetPos.y, t) + arcBoost;
+      m.group.position.set(px, py, pz);
+
+      // Align the 3D fireball's blazing nose (+Z) along the live flight tangent
+      const vx = m.targetPos.x - m.startPos.x;
+      const vz = m.targetPos.z - m.startPos.z;
+      const vy =
+        m.targetPos.y -
+        m.startPos.y +
+        (m.isVolcanoBomb ? Math.cos(t * Math.PI) * Math.PI * 11.5 : 0);
+      if (vx * vx + vy * vy + vz * vz > 0.0001) {
+        m.group.lookAt(px + vx, py + vy, pz + vz);
+      }
+      animateFireball3DModel(m.visual, elapsed);
+
+      if (t >= 1) {
+        spawnSpellVfx('blast', m.targetPos);
+        m.hooks.onFirestormCrater?.(m.targetPos.x, m.targetPos.z, 2.2);
+        spawnFirestormBurnZone(
+          m.targetPos.x,
+          m.targetPos.z,
+          m.isVolcanoBomb ? 4.2 : 3.9,
+          15.0,
+          m.casterTeam,
+        );
+        m.hooks.onDamageBuildingsInRadius?.(
+          m.targetPos.x,
+          m.targetPos.z,
+          m.radius,
+          m.isVolcanoBomb ? 4 : 2,
+          true,
+          m.isVolcanoBomb ? undefined : m.casterTeam,
+        );
+        handleFirestormImpact(m.targetPos.x, m.targetPos.z, m.radius, m.radius + 3.5);
+        for (const e of Array.from(enemies.values())) {
+          if (!e.alive || areTeamsAllied(m.casterTeam, e.team)) continue;
+          const dx = e.root.position.x - m.targetPos.x;
+          const dz = e.root.position.z - m.targetPos.z;
+          const d = Math.hypot(dx, dz);
+          if (d <= m.radius + 1.5) {
+            if (!e.isGeneral) {
+              damageEnemy(e.id, 999, m.casterTeam);
+            } else {
+              launchAirborne(
+                e.airborne,
+                e.root.position.y,
+                dx || 1,
+                dz || 0,
+                10.5,
+                9.5,
+                5.5,
+                true,
+              );
+              damageEnemy(e.id, 2.5, m.casterTeam);
+            }
+          }
+        }
+        disposeSimpleHazardGroup(m.group);
+        activeMeteorDrops.splice(i, 1);
+      }
+    }
+
+    // Update 15-second Firestorm burning-ground zones (damages any unit standing on it, like Earthquake)
+    for (let i = activeFirestormBurnZones.length - 1; i >= 0; i--) {
+      const bz = activeFirestormBurnZones[i];
+      bz.age += dt;
+      const t = Math.min(1, bz.age / bz.duration);
+      const fade = t > 0.78 ? Math.max(0, (1 - t) / 0.22) : 1;
+
+      for (const em of bz.embers) {
+        const activeT = bz.age - em.revealAt;
+        if (activeT <= 0 || fade <= 0.02) {
+          em.mesh.visible = false;
+          continue;
+        }
+        em.mesh.visible = true;
+        const cycle = (activeT * em.speed + em.phase * 0.23) % 1.0;
+        const swayX = Math.sin(elapsed * 4.2 + em.phase) * 0.28;
+        const swayZ = Math.cos(elapsed * 3.6 + em.phase) * 0.28;
+        em.mesh.position.set(
+          em.wx + swayX,
+          em.baseY + 0.1 + cycle * em.riseMax,
+          em.wz + swayZ,
+        );
+        em.mesh.rotation.y += dt * 4.2;
+        const emScale = Math.sin(cycle * Math.PI) * (0.72 + 0.3 * fade);
+        em.mesh.scale.setScalar(Math.max(0.05, emScale));
+        (em.mesh.material as THREE.MeshBasicMaterial).opacity =
+          Math.sin(cycle * Math.PI) * 0.78 * fade;
+      }
+
+      if (bz.age >= 0.05 && bz.age < bz.duration - 0.15) {
+        const followerBurnDamage = 16.0 * dt;
+        const generalBurnDamage = 2.4 * dt;
+        const burnRadius = bz.radius;
+
+        if (status === 'alive' && !generalAirborne.active) {
+          const gDist = Math.hypot(
+            generalRoot.position.x - bz.center.x,
+            generalRoot.position.z - bz.center.z,
+          );
+          if (gDist <= burnRadius) {
+            hp = Math.max(1.2, hp - generalBurnDamage);
+            generalCombatHpTimer = 2.4;
+            if (generalLavaScreamCooldown <= 0) {
+              generalLavaScreamCooldown = 1.8;
+              context.onPlayGeneralScream?.(generalRoot.position);
+            }
+            if (generalLavaFleeCooldown <= 0) {
+              generalLavaFleeCooldown = 0.45;
+              const safe = findSafeFleePoint(
+                generalRoot.position,
+                bz.center.x,
+                bz.center.z,
+                Math.max(burnRadius + 5.5, 10.5),
+              );
+              if (safe) {
+                commandMoveTo(safe, false);
+              }
+            }
+          }
+        }
+
+        for (const k of context.outdoorKnights) {
+          if (
+            Math.hypot(k.position.x - bz.center.x, k.position.z - bz.center.z) <=
+            burnRadius
+          ) {
+            context.onDamageKnight(k.id, followerBurnDamage);
+          }
+        }
+
+        for (const enemy of Array.from(enemies.values())) {
+          if (!enemy.alive || enemy.airborne.active) continue;
+          const dist = Math.hypot(
+            enemy.root.position.x - bz.center.x,
+            enemy.root.position.z - bz.center.z,
+          );
+          if (dist <= burnRadius) {
+            if (enemy.isGeneral) {
+              enemy.hp = Math.max(1.2, enemy.hp - generalBurnDamage);
+              const safe = findSafeFleePoint(
+                enemy.root.position,
+                bz.center.x,
+                bz.center.z,
+                Math.max(burnRadius + 6.0, 11.5),
+              );
+              if (safe) {
+                enemy.patrolTarget.copy(safe);
+                enemy.aiWaypoints = [safe];
+                enemy.waitTimer = 0;
+              }
+            } else {
+              damageEnemy(enemy.id, followerBurnDamage, bz.casterTeam);
+              const safe = findSafeFleePoint(
+                enemy.root.position,
+                bz.center.x,
+                bz.center.z,
+                burnRadius + 4.5,
+              );
+              if (safe) {
+                enemy.patrolTarget.copy(safe);
+                enemy.aiWaypoints = [safe];
+              }
+            }
+          }
+        }
+
+        for (const w of Array.from(wildmen.values())) {
+          if (w.airborne.active) continue;
+          if (
+            Math.hypot(
+              w.root.position.x - bz.center.x,
+              w.root.position.z - bz.center.z,
+            ) <= burnRadius
+          ) {
+            damageWildman(w.id, followerBurnDamage);
+          }
+        }
+      }
+
+      if (bz.age >= bz.duration) {
+        disposeSimpleHazardGroup(bz.group);
+        activeFirestormBurnZones.splice(i, 1);
+      }
+    }
+
+    // Play General scream when attacked, blasted/launched, or caught in a close encounter
+    if (status === 'alive') {
+      const tookDamage = hp < prevPlayerGeneralHp && hp > 0;
+      const justBlastedAirborne =
+        !wasPlayerGeneralAirborne && generalAirborne.active;
+      if (tookDamage || justBlastedAirborne) {
+        triggerGeneralScream(true);
+      } else if (
+        !garrisonedTowerId &&
+        generalScreamCooldown <= 0 &&
+        generalCloseEncounterScreamCooldown <= 0
+      ) {
+        for (const enemy of enemies.values()) {
+          if (!enemy.alive || areTeamsAllied(enemy.team, 1)) continue;
+          const dist = Math.hypot(
+            enemy.root.position.x - generalRoot.position.x,
+            enemy.root.position.z - generalRoot.position.z,
+          );
+          if (dist <= 2.65) {
+            triggerGeneralScream(true, 2.2);
+            generalCloseEncounterScreamCooldown = 4.5;
+            break;
+          }
+        }
+      }
+    }
+  };
+
+  const resetForMap = (
+    _nextTerrain: TerrainSystem,
+    nextSpawnX: number,
+    nextSpawnZ: number,
+    nextEnemySpawnX = 36,
+    nextEnemySpawnZ = -19,
+    nextGeneralPos?: { x: number; z: number } | null,
+    nextEnemyGeneralPos?: { x: number; z: number } | null,
+    nextTeam3SpawnX = -38,
+    nextTeam3SpawnZ = 19,
+    nextTeam3GeneralPos?: { x: number; z: number } | null,
+    nextTeam4SpawnX = -38,
+    nextTeam4SpawnZ = -19,
+    nextTeam4GeneralPos?: { x: number; z: number } | null,
+    nextCustomWildmen?: Array<{ x: number; z: number }> | null,
+    nextExtraTeams?: ExtraTeamsMap,
+    nextSuppressDefaultWildmen = false,
+    nextDisableRivalBaseBuilding = false,
+  ) => {
+    for (const fb of activeFireballs) disposeFireball(fb);
+    activeFireballs.length = 0;
+    for (const st of activeLightningStrikes) disposeLightningStrike(st);
+    activeLightningStrikes.length = 0;
+    activeLightningGridArcs.length = 0;
+    for (const hz of activeEarthquakeHazards) disposeEarthquakeHazard(hz);
+    activeEarthquakeHazards.length = 0;
+    clearExtendedSpellHazards();
+    for (const ft of floatingTexts) {
+      worldGroup.remove(ft.sprite);
+      ft.tex.dispose();
+      (ft.sprite.material as THREE.Material).dispose();
+    }
+    floatingTexts.length = 0;
+    matchElapsed = 0;
+    for (const tid of ALL_RIVAL_TEAMS) {
+      aiTeamNextBuildAt[tid] = 0;
+      aiTeamNextTrainAt[tid] = 16 + tid * 2;
+      pendingReincarnateBonusMana[tid] = 0;
+      lastTeamTotalPop[tid] = tid <= 4 ? RIVAL_STARTING_KNIGHTS : 0;
+    }
+    gameOver = false;
+    gameOutcome = 'playing';
+    eliminatedTeam = null;
+    team2HadUnits = false;
+    rivalTribeStolenMana = 0;
+    activeSpell = null;
+    pendingSpellOrder = null;
+    pendingEnterTower = null;
+    garrisonedTowerId = null;
+    garrisonedBuildingKind = null;
+    generalSprite.visible = true;
+    generalShadow.visible = true;
+    pendingSpellRing.visible = false;
+    auraGroup.visible = false;
+    spellCursorGroup.visible = false;
+    selected = true;
+    resetSpellCharges();
+    mapSuppressesDefaultWildmen = nextSuppressDefaultWildmen;
+    mapDisablesRivalBaseBuilding = nextDisableRivalBaseBuilding;
+    placeGeneralAtSpawn(nextSpawnX, nextSpawnZ, false, nextGeneralPos);
+    enemySpawnPoint.set(nextEnemySpawnX, 0, nextEnemySpawnZ);
+    team3SpawnPoint.set(nextTeam3SpawnX, 0, nextTeam3SpawnZ);
+    team4SpawnPoint.set(nextTeam4SpawnX, 0, nextTeam4SpawnZ);
+    populateWorldNpcs(
+      nextEnemyGeneralPos,
+      nextTeam3GeneralPos,
+      nextTeam4GeneralPos,
+      nextCustomWildmen,
+      nextExtraTeams,
+    );
+  };
+
+  const getSnapshot = (): GeneralSnapshot => {
+    const chargingIds = status === 'alive' ? getChargingSpellIds() : [];
+    const activeExtraTeams = EXTRA_RIVAL_TEAMS.filter(
+      (tid) => extraReincarnateBeams[tid].active,
+    );
+    return {
+      status,
+      hp: Math.ceil(hp),
+      maxHp: GENERAL_MAX_HP,
+      strength: GENERAL_STRENGTH,
+      weakScale: GENERAL_WEAK_SCALE,
+      selected,
+      moving: waypoints.length > 0,
+      airborne: generalAirborne.active,
+      fallDamageCancelled: generalAirborne.fallDamageCancelled,
+      inGuardTower:
+        garrisonedTowerId !== null && garrisonedBuildingKind === 'guard_tower',
+      inHut: garrisonedTowerId !== null && garrisonedBuildingKind === 'hut',
+      garrisonedTowerId,
+      spellRangeBonus:
+        garrisonedTowerId !== null && garrisonedBuildingKind === 'guard_tower'
+          ? GENERAL_TOWER_RANGE_DISPLAY_BONUS
+          : 0,
+      activeSpell,
+      earthquakeOrientation,
+      chargingSpell: chargingIds[0] ?? null,
+      chargingSpellIds: chargingIds,
+      spellChargingEnabled: { ...spellChargingEnabled },
+      spellCharges: { ...spellCharges },
+      spellChargeMana: { ...spellChargeMana },
+      spellChargeProgress: {
+        convert:
+          spellCharges.convert >= SPELL_BY_ID.convert.maxCharges
+            ? 1
+            : spellChargeMana.convert / SPELL_BY_ID.convert.manaCost,
+        blast:
+          spellCharges.blast >= SPELL_BY_ID.blast.maxCharges
+            ? 1
+            : spellChargeMana.blast / SPELL_BY_ID.blast.manaCost,
+        ghost_army:
+          spellCharges.ghost_army >= SPELL_BY_ID.ghost_army.maxCharges
+            ? 1
+            : spellChargeMana.ghost_army / SPELL_BY_ID.ghost_army.manaCost,
+        swarm:
+          spellCharges.swarm >= SPELL_BY_ID.swarm.maxCharges
+            ? 1
+            : spellChargeMana.swarm / SPELL_BY_ID.swarm.manaCost,
+        landbridge:
+          spellCharges.landbridge >= SPELL_BY_ID.landbridge.maxCharges
+            ? 1
+            : spellChargeMana.landbridge / SPELL_BY_ID.landbridge.manaCost,
+        lightning:
+          spellCharges.lightning >= SPELL_BY_ID.lightning.maxCharges
+            ? 1
+            : spellChargeMana.lightning / SPELL_BY_ID.lightning.manaCost,
+        tornado:
+          spellCharges.tornado >= SPELL_BY_ID.tornado.maxCharges
+            ? 1
+            : spellChargeMana.tornado / SPELL_BY_ID.tornado.manaCost,
+        flatten:
+          spellCharges.flatten >= SPELL_BY_ID.flatten.maxCharges
+            ? 1
+            : spellChargeMana.flatten / SPELL_BY_ID.flatten.manaCost,
+        erode:
+          spellCharges.erode >= SPELL_BY_ID.erode.maxCharges
+            ? 1
+            : spellChargeMana.erode / SPELL_BY_ID.erode.manaCost,
+        earthquake:
+          spellCharges.earthquake >= SPELL_BY_ID.earthquake.maxCharges
+            ? 1
+            : spellChargeMana.earthquake / SPELL_BY_ID.earthquake.manaCost,
+        firestorm:
+          spellCharges.firestorm >= SPELL_BY_ID.firestorm.maxCharges
+            ? 1
+            : spellChargeMana.firestorm / SPELL_BY_ID.firestorm.manaCost,
+        volcano:
+          spellCharges.volcano >= SPELL_BY_ID.volcano.maxCharges
+            ? 1
+            : spellChargeMana.volcano / SPELL_BY_ID.volcano.manaCost,
+      },
+      spellChargeRatesPerMinute: { ...lastSpellChargeRatesPerMinute },
+      spellCooldowns: { ...spellCooldowns },
+      manaPerMinute: lastManaPerMinute,
+      generalManaPerMinute: lastGeneralManaPerMinute,
+      followerManaPerMinute: lastFollowerManaPerMinute,
+      manaUsedPerMinute: lastManaUsedPerMinute,
+      spellManaUsedPerMinute: lastSpellManaUsedPerMinute,
+      trainingManaUsedPerMinute: lastTrainingManaUsedPerMinute,
+      manaStrainRatio: lastManaStrainRatio,
+      spellManaSharePct: lastSpellManaSharePct,
+      trainingManaSharePct: lastTrainingManaSharePct,
+      manaWasted: lastManaWasted,
+      reincarnateRemaining: Math.max(0, reincarnateTimer),
+      reincarnateDuration: GENERAL_REINCARNATION_SECONDS,
+      gx,
+      gz,
+      word,
+      zoneLabel,
+      generalName: playerGeneralMeta.name,
+      portraitDataUrl: generalAtlas.portraitUrl,
+      spriteVariant: playerGeneralVariant,
+      animState: lastGeneralAnimState,
+      animDir: lastGeneralAnimDir,
+      animFlipX: lastGeneralAnimFlipX,
+      rivalTribeStolenMana,
+      wildmenCount: wildmen.size,
+      enemiesCount: enemies.size,
+      team2GeneralStatus: getTeam2GeneralStatus(),
+      team2FollowersCount: Math.min(
+        MAX_TRIBE_POPULATION,
+        Math.max(countLiveTeam2Followers(), lastTeamTotalPop[2]),
+      ),
+      team3GeneralStatus: getTeamGeneralStatus(3),
+      team3FollowersCount: Math.min(
+        MAX_TRIBE_POPULATION,
+        Math.max(countLiveTeamFollowers(3), lastTeamTotalPop[3]),
+      ),
+      team4GeneralStatus: getTeamGeneralStatus(4),
+      team4FollowersCount: Math.min(
+        MAX_TRIBE_POPULATION,
+        Math.max(countLiveTeamFollowers(4), lastTeamTotalPop[4]),
+      ),
+      team5GeneralStatus: getTeamGeneralStatus(5),
+      team5FollowersCount: Math.min(
+        MAX_TRIBE_POPULATION,
+        Math.max(countLiveTeamFollowers(5), lastTeamTotalPop[5]),
+      ),
+      team6GeneralStatus: getTeamGeneralStatus(6),
+      team6FollowersCount: Math.min(
+        MAX_TRIBE_POPULATION,
+        Math.max(countLiveTeamFollowers(6), lastTeamTotalPop[6]),
+      ),
+      team7GeneralStatus: getTeamGeneralStatus(7),
+      team7FollowersCount: Math.min(
+        MAX_TRIBE_POPULATION,
+        Math.max(countLiveTeamFollowers(7), lastTeamTotalPop[7]),
+      ),
+      team8GeneralStatus: getTeamGeneralStatus(8),
+      team8FollowersCount: Math.min(
+        MAX_TRIBE_POPULATION,
+        Math.max(countLiveTeamFollowers(8), lastTeamTotalPop[8]),
+      ),
+      activeExtraTeams,
+      allyTeams: { ...allyTeams },
+      gameOver,
+      gameOutcome,
+      eliminatedTeam,
+    };
+  };
+
+  const dispose = () => {
+    clearNpcEntities();
+    for (const fb of activeFireballs) disposeFireball(fb);
+    activeFireballs.length = 0;
+    for (const st of activeLightningStrikes) disposeLightningStrike(st);
+    activeLightningStrikes.length = 0;
+    activeLightningGridArcs.length = 0;
+    for (const hz of activeEarthquakeHazards) disposeEarthquakeHazard(hz);
+    activeEarthquakeHazards.length = 0;
+    clearExtendedSpellHazards();
+    for (const ft of floatingTexts) {
+      worldGroup.remove(ft.sprite);
+      ft.tex.dispose();
+      (ft.sprite.material as THREE.Material).dispose();
+    }
+    floatingTexts.length = 0;
+    for (const fx of activeVfx) {
+      worldGroup.remove(fx.group);
+      fx.group.traverse((node) => {
+        if (node instanceof THREE.Mesh) {
+          node.geometry.dispose();
+          (node.material as THREE.Material).dispose();
+        } else if (node instanceof THREE.Sprite) {
+          (node.material as THREE.Material).dispose();
+        }
+      });
+    }
+    activeVfx.length = 0;
+
+    generalAtlas.dispose();
+    generalSpriteMat.dispose();
+    for (const tid of ALL_RIVAL_TEAMS) {
+      rivalGeneralAtlases[tid].dispose();
+      rivalGeneralSpriteMats[tid].dispose();
+      rivalKnightAtlases[tid].dispose();
+      rivalKnightSpriteMats[tid].dispose();
+      aiSpecialistAtlases[tid].warrior.dispose();
+      aiSpecialistAtlases[tid].firewarrior.dispose();
+      aiSpecialistMats[tid].warrior.dispose();
+      aiSpecialistMats[tid].firewarrior.dispose();
+    }
+    wildmanAtlas.dispose();
+    wildmanSpriteMat.dispose();
+    for (const tid of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
+      teamGlowTextures[tid].dispose();
+    }
+    generalSelectGlowMat.dispose();
+    shadowTex.dispose();
+    convertSpriteTex.dispose();
+    shadowGeo.dispose();
+    shadowMat.dispose();
+    shieldGeo.dispose();
+    shieldMat.dispose();
+    shieldRimGeo.dispose();
+    shieldRimMat.dispose();
+    generalHitMesh.geometry.dispose();
+    (generalHitMesh.material as THREE.Material).dispose();
+    selectRingGeo.dispose();
+    selectRingMat.dispose();
+    selectPulseGeo.dispose();
+    selectPulseMat.dispose();
+    hoverRingGeo.dispose();
+    hoverRingMat.dispose();
+    generalHpBg.geometry.dispose();
+    (generalHpBg.material as THREE.Material).dispose();
+    generalHpFill.geometry.dispose();
+    generalHpFillMat.dispose();
+    auraDiscGeo.dispose();
+    auraDiscMat.dispose();
+    auraOuterGeo.dispose();
+    auraOuterMat.dispose();
+    auraInnerGeo.dispose();
+    auraInnerMat.dispose();
+    auraMoteGeo.dispose();
+    auraMoteMat.dispose();
+    auraSmokeGeo.dispose();
+    auraSmokeTexture.dispose();
+    auraSmokeMat.dispose();
+    cursorRingGeo.dispose();
+    cursorRingMat.dispose();
+    eqCursorBarGeo.dispose();
+    eqCursorBarMat.dispose();
+    eqCursorIconTex.dispose();
+    eqCursorIconMat.dispose();
+    pendingSpellRingGeo.dispose();
+    pendingSpellRingMat.dispose();
+    beamCyl.geometry.dispose();
+    beamMat.dispose();
+    beamCore.geometry.dispose();
+    beamCoreMat.dispose();
+    enemyBeamCyl.geometry.dispose();
+    enemyBeamMat.dispose();
+    enemyBeamCore.geometry.dispose();
+    enemyBeamCoreMat.dispose();
+    team3BeamCyl.geometry.dispose();
+    team3BeamMat.dispose();
+    team3BeamCore.geometry.dispose();
+    team3BeamCoreMat.dispose();
+    team4BeamCyl.geometry.dispose();
+    team4BeamMat.dispose();
+    team4BeamCore.geometry.dispose();
+    team4BeamCoreMat.dispose();
+    for (const tid of EXTRA_RIVAL_TEAMS) {
+      const slot = extraReincarnateBeams[tid];
+      slot.cyl.geometry.dispose();
+      slot.mat.dispose();
+      slot.core.geometry.dispose();
+      slot.coreMat.dispose();
+    }
+    eqFissureCrustTex.dispose();
+    eqFissureLavaTex.dispose();
+    scene.remove(worldGroup);
+  };
+
+  return {
+    portraitDataUrl: generalAtlas.portraitUrl,
+    getClickableTargets: () =>
+      status === 'alive' ? [generalSprite, generalHitMesh] : [],
+    getEnemyClickableTargets: () => {
+      const out: THREE.Object3D[] = [];
+      for (const e of enemies.values()) {
+        if (e.alive) out.push(e.sprite, e.hitMesh);
+      }
+      return out;
+    },
+    getWildmanClickableTargets: () => {
+      const out: THREE.Object3D[] = [];
+      for (const w of wildmen.values()) {
+        out.push(w.sprite, w.hitMesh);
+      }
+      return out;
+    },
+    getEnemyByObject: (obj) => {
+      if (obj.userData?.kind !== 'enemy') return null;
+      const e = enemies.get(obj.userData.id as string);
+      if (!e || !e.alive) return null;
+      return {
+        id: e.id,
+        team: e.team,
+        position: e.root.position,
+        hp: e.hp,
+        maxHp: e.maxHp,
+        alive: e.alive,
+        isGeneral: e.isGeneral,
+      };
+    },
+    getWildmanByObject: (obj) => {
+      if (obj.userData?.kind !== 'wildman') return null;
+      const w = wildmen.get(obj.userData.id as string);
+      if (!w) return null;
+      return {
+        id: w.id,
+        teamName: WILDMAN_TEAM_NAME,
+        position: w.root.position,
+      };
+    },
+    isGeneralObject: (obj) => obj.userData?.kind === 'general',
+    isSelected: () => selected && status === 'alive',
+    setSelected: (next) => {
+      selected = next && status === 'alive';
+      if (selected) {
+        selectedEnemyId = null;
+      } else {
+        activeSpell = null;
+        auraGroup.visible = false;
+        spellCursorGroup.visible = false;
+      }
+    },
+    setHovered: (next) => {
+      hovered = next;
+    },
+    setSelectedEnemy: (enemyId) => {
+      selectedEnemyId =
+        enemyId && enemies.has(enemyId) && enemies.get(enemyId)!.alive
+          ? enemyId
+          : null;
+      if (selectedEnemyId) {
+        selected = false;
+        activeSpell = null;
+        auraGroup.visible = false;
+        spellCursorGroup.visible = false;
+      }
+    },
+    setHoveredEnemy: (enemyId) => {
+      hoveredEnemyId =
+        enemyId && enemies.has(enemyId) && enemies.get(enemyId)!.alive
+          ? enemyId
+          : null;
+    },
+    getSelectedEnemyId: () => selectedEnemyId,
+    getPosition: () => generalRoot.position,
+    getStatus: () => status,
+    isGameOver: () => gameOver,
+    selectSpell,
+    toggleEarthquakeOrientation,
+    getEarthquakeOrientation: () => earthquakeOrientation,
+    toggleSpellCharging,
+    getChargingSpellIds,
+    getActiveSpell: () => activeSpell,
+    isPointInSpellRange,
+    updateSpellCursor,
+    commandMoveTo,
+    queueCirclePatrolArea,
+    commandEnterGuardTower,
+    exitGuardTower: (doorPosOverride?: THREE.Vector3) =>
+      exitGuardTower(doorPosOverride, false),
+    getGarrisonedTowerId: () => garrisonedTowerId,
+    getTeamPopulations: () => ({
+      2: lastTeamTotalPop[2],
+      3: lastTeamTotalPop[3],
+      4: lastTeamTotalPop[4],
+      5: lastTeamTotalPop[5],
+      6: lastTeamTotalPop[6],
+      7: lastTeamTotalPop[7],
+      8: lastTeamTotalPop[8],
+    }),
+    tryCastActiveSpellAt,
+    spawnWaterSplash,
+    launchFirewarriorBlast,
+    pushEnemy,
+    spawnEnemyKnightAt,
+    getLiveEnemies: () =>
+      Array.from(enemies.values())
+        .filter((e) => e.alive)
+        .map((e) => ({
+          id: e.id,
+          team: e.team,
+          role: e.role,
+          weakScale: e.isGeneral
+            ? GENERAL_WEAK_SCALE
+            : e.role === 'warrior'
+              ? WARRIOR_WEAK_SCALE
+              : e.role === 'firewarrior'
+                ? FIREWARRIOR_WEAK_SCALE
+                : ENEMY_WEAK_SCALE,
+          position: e.root.position,
+          hp: e.hp,
+          maxHp: e.maxHp,
+          alive: e.alive,
+          isGeneral: e.isGeneral,
+        })),
+    getLiveWildmen: () =>
+      Array.from(wildmen.values()).map((w) => ({
+        id: w.id,
+        teamName: WILDMAN_TEAM_NAME,
+        position: w.root.position,
+      })),
+    damageEnemy,
+    damageWildman,
+    warnGeneralsOfIncomingFirestorm,
+    handleFirestormImpact,
+    spawnFirestormBurnZone,
+    handleJormungandFireImpact,
+    handleFireGiantSmash,
+    getTeamDisplayLabel: (team: RivalTeamId) => getTeamLabel(team),
+    toggleTeamAlliance,
+    isTeamAllied,
+    areTeamsAllied,
+    getTeamFocusPosition,
+    update,
+    resetForMap,
+    getSnapshot,
+    dispose,
+  };
+}

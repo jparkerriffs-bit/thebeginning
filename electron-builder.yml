@@ -1,0 +1,31 @@
+appId: com.populous.reincarnated
+productName: Populous Reincarnated
+electronVersion: "35.1.5"
+directories:
+  output: release
+extraMetadata:
+  name: populous-reincarnated
+  version: 1.0.0
+  main: electron/main.cjs
+asar: true
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - "!node_modules/**/*"
+win:
+  icon: public/assets/app-icon.png
+  artifactName: "${productName}-${version}-${arch}-${target}.${ext}"
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Populous Reincarnated

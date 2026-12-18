@@ -1,0 +1,1315 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CampaignHub } from './components/CampaignHub';
+import { CommunityPortal, PortalTabId } from './components/CommunityPortal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { GameHud } from './components/GameHud';
+import { InGameChat } from './components/InGameChat';
+import { LevelEditorHud } from './components/LevelEditorHud';
+import { MultiplayerLobby } from './components/MultiplayerLobby';
+import { enterGameFullScreen } from './utils/fullscreen';
+import { auth } from './firebase';
+import { EdgeScrollState } from './game/cameraController';
+import { SpellId } from './game/constants';
+import { GeneralSnapshot, RivalTeamId } from './game/general';
+import {
+  CampaignWorldRecord,
+  createCampaignWorld,
+  extractLevelStats,
+  loadCampaignData,
+  MAX_CAMPAIGN_WORLDS,
+  saveLevelToVault,
+  updateCampaignWorld,
+} from './services/campaignStorage';
+import {
+  issueSignedMatchSession,
+  MatchModeId,
+  recordMatchOutcome,
+  SignedMatchToken,
+} from './services/communityService';
+import {
+  AllianceGroupId,
+  buildInGameTeamAlliancesForHut,
+  buildInGameTeamSpawnOrderForHut,
+  getHutSlots,
+  getMatchingClanTagInHut,
+  getPlayerGeneralForHut,
+  getPlayerSeatIndexInHut,
+  HutRoom,
+  LobbyPlayer,
+  setPlayerInGameStatus,
+} from './services/lobbyService';
+import { getPublishedLevelHeightmapByName } from './services/mapSubmissionService';
+import {
+  BuildingKind,
+  HutHoverSnapshot,
+  SelectedHutSnapshot,
+} from './game/huts';
+import { FollowerCategory, TribeSnapshot } from './game/knight';
+import {
+  clearFirstLevelOverride,
+  cloneLevelHeightmap,
+  createBlankOceanLevelHeightmap,
+  createDefaultLevelHeightmap,
+  FIRST_LEVEL_CHANGED_EVENT,
+  FIRST_LEVEL_NAME,
+  getFirstLevelFilename,
+  getFirstLevelHeightmap,
+  LevelHeightmap,
+  parseLevelFile,
+  saveFirstLevelOverride,
+} from './game/levelData';
+import {
+  createLevelEditorEngine,
+  EditorMode,
+  EditorPlaceItem,
+  EditorStateSnapshot,
+  FlattenPreset,
+  LevelEditorHandle,
+} from './game/levelEditorEngine';
+import { LevelBuildingModelId } from './game/levelBuildingModels';
+import {
+  createRtsEngine,
+  MinimapSnapshot,
+  PlacementSnapshot,
+  RtsEngineHandle,
+  RtsEngineLaunchOptions,
+  SelectionBoxState,
+} from './game/rtsEngine';
+import { TerraformTool } from './game/terrain';
+import { WoodHoverSnapshot } from './game/trees';
+import { createPlanetBridge } from './sphere/planetBridge';
+
+const INITIAL_EDGE_SCROLL: EdgeScrollState = {
+  left: false,
+  right: false,
+  top: false,
+  bottom: false,
+};
+
+const INITIAL_PLACEMENT: PlacementSnapshot = {
+  kind: null,
+  orientation: 'horizontal',
+  facing: 'south',
+};
+
+export default function App() {
+  const gameCanvasMountRef = useRef<HTMLDivElement | null>(null);
+  const editorCanvasMountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<RtsEngineHandle | null>(null);
+  const editorRef = useRef<LevelEditorHandle | null>(null);
+  const editorDraftRef = useRef<LevelHeightmap | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const [screen, setScreen] = useState<
+    'lobby' | 'portal' | 'campaign' | 'playing' | 'editor'
+  >('lobby');
+  const [portalInitialTab, setPortalInitialTab] = useState<PortalTabId>('main');
+  const [lobbyProfile, setLobbyProfile] = useState<LobbyPlayer | null>(null);
+  const [lobbyIsCreator, setLobbyIsCreator] = useState(false);
+  const activeMatchSessionRef = useRef<{
+    hutId: string | null;
+    mapName: string;
+    mode: MatchModeId;
+    opponentSummary: string;
+    clanTagMatched: string;
+    startedAtMs: number;
+    recorded: boolean;
+    signedTokenPromise: Promise<SignedMatchToken | null> | null;
+  } | null>(null);
+  const [editingCampaignWorld, setEditingCampaignWorld] =
+    useState<CampaignWorldRecord | null>(null);
+  const [activeLevel, setActiveLevel] = useState<LevelHeightmap | null>(null);
+  const [spectatorInfo, setSpectatorInfo] = useState<{
+    playerName: string;
+    mapName: string;
+  } | null>(null);
+  const [activeChatHutId, setActiveChatHutId] = useState<string | null>(null);
+  const [activeChatTeamGroup, setActiveChatTeamGroup] =
+    useState<AllianceGroupId>(0);
+  const activeLaunchOptionsRef = useRef<RtsEngineLaunchOptions | undefined>(
+    undefined,
+  );
+
+  const [tribe, setTribe] = useState<TribeSnapshot | null>(null);
+  const [general, setGeneral] = useState<GeneralSnapshot | null>(null);
+  const [minimap, setMinimap] = useState<MinimapSnapshot | null>(null);
+  const [hoveredHut, setHoveredHut] = useState<HutHoverSnapshot | null>(null);
+  const [hoveredWood, setHoveredWood] = useState<WoodHoverSnapshot | null>(
+    null,
+  );
+  const [selectedHut, setSelectedHut] = useState<SelectedHutSnapshot | null>(
+    null,
+  );
+  const [placement, setPlacement] =
+    useState<PlacementSnapshot>(INITIAL_PLACEMENT);
+  const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(
+    null,
+  );
+  const [editorState, setEditorState] = useState<EditorStateSnapshot | null>(
+    null,
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [edgeScroll, setEdgeScroll] =
+    useState<EdgeScrollState>(INITIAL_EDGE_SCROLL);
+  const [gridVisible, setGridVisible] = useState(false);
+  const [edgeScrollEnabled, setEdgeScrollEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [musicEnabled, setMusicEnabled] = useState(true);
+  const gridVisibleRef = useRef(false);
+  const edgeScrollEnabledRef = useRef(true);
+  const soundEnabledRef = useRef(true);
+  const mapMusicRef = useRef<HTMLAudioElement | null>(null);
+  const musicEnabledRef = useRef(true);
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  const [contextLost, setContextLost] = useState(false);
+  const [customFirstLevelName, setCustomFirstLevelName] = useState<string | null>(
+    () => getFirstLevelFilename(),
+  );
+
+  useEffect(() => {
+    const syncFirstLevel = () => {
+      setCustomFirstLevelName(getFirstLevelFilename());
+    };
+    window.addEventListener(FIRST_LEVEL_CHANGED_EVENT, syncFirstLevel);
+    return () => {
+      window.removeEventListener(FIRST_LEVEL_CHANGED_EVENT, syncFirstLevel);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (screen !== 'playing' && screen !== 'editor') return;
+    const preventNativeContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('contextmenu', preventNativeContextMenu, {
+      capture: true,
+    });
+    return () => {
+      window.removeEventListener('contextmenu', preventNativeContextMenu, {
+        capture: true,
+      });
+    };
+  }, [screen]);
+
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNotice(null);
+      noticeTimerRef.current = null;
+    }, 3600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleProfileSync = useCallback(
+    (nextProfile: LobbyPlayer | null, nextIsCreator: boolean) => {
+      setLobbyProfile(nextProfile);
+      setLobbyIsCreator(nextIsCreator);
+    },
+    [],
+  );
+
+  const handleOpenCommunitySite = useCallback((tab: PortalTabId = 'main') => {
+    setLoadError(null);
+    setNotice(null);
+    setPortalInitialTab(tab);
+    setScreen('portal');
+  }, []);
+
+  const handleLaunchSinglePlayerFromLobby = useCallback(() => {
+    setLoadError(null);
+    setNotice(null);
+    setScreen('campaign');
+  }, []);
+
+  const handlePlayCampaignLevel = useCallback(
+    (level: LevelHeightmap, noticeText: string) => {
+      setLoadError(null);
+      setSpectatorInfo(null);
+      setActiveChatHutId(null);
+      setActiveChatTeamGroup(0);
+      const mapTitle = level.filename || 'Campaign World';
+      if (lobbyProfile) {
+        void setPlayerInGameStatus(lobbyProfile.uid, true, null, mapTitle);
+      }
+      activeMatchSessionRef.current = {
+        hutId: null,
+        mapName: mapTitle,
+        mode: 'ai_training',
+        opponentSummary: 'AI Rival Tribes',
+        clanTagMatched: '',
+        startedAtMs: Date.now(),
+        recorded: false,
+        signedTokenPromise: lobbyProfile
+          ? issueSignedMatchSession({
+              hutId: null,
+              mapName: mapTitle,
+              mode: 'ai_training',
+              opponentSummary: 'AI Rival Tribes',
+            })
+          : null,
+      };
+      activeLaunchOptionsRef.current = undefined;
+      setActiveLevel(level);
+      setScreen('playing');
+      showNotice(noticeText);
+    },
+    [showNotice, lobbyProfile],
+  );
+
+  const handleEditCampaignWorld = useCallback(
+    (world: CampaignWorldRecord, level: LevelHeightmap | null) => {
+      setLoadError(null);
+      setNotice(null);
+      setEdgeScroll(INITIAL_EDGE_SCROLL);
+      setContextLost(false);
+      setEditingCampaignWorld(world);
+      editorDraftRef.current = level
+        ? cloneLevelHeightmap(level, world.title)
+        : createBlankOceanLevelHeightmap(world.title);
+      setScreen('editor');
+    },
+    [],
+  );
+
+  const handleLaunchMultiplayerGame = useCallback(
+    (hut: HutRoom) => {
+      setLoadError(null);
+      setSpectatorInfo(null);
+      setActiveChatHutId(hut.id);
+      const mySeatIdx = getPlayerSeatIndexInHut(hut, lobbyProfile?.uid);
+      setActiveChatTeamGroup(
+        mySeatIdx >= 0 ? (hut.slotAlliances[mySeatIdx] ?? 0) : 0,
+      );
+      if (lobbyProfile) {
+        void setPlayerInGameStatus(lobbyProfile.uid, true, hut.id, hut.mapName);
+      }
+      const levelMap =
+        hut.mapPack === 'Bastion Ridge Official' &&
+        hut.mapName === FIRST_LEVEL_NAME
+          ? createDefaultLevelHeightmap(FIRST_LEVEL_NAME)
+          : (getPublishedLevelHeightmapByName(hut.mapName) ??
+            getFirstLevelHeightmap());
+      const matchedClanTag = getMatchingClanTagInHut(hut) ?? '';
+      const mode: MatchModeId = hut.rankedClanGame
+        ? 'ranked_clan'
+        : hut.nonRanked
+          ? 'non_ranked'
+          : hut.maxPlayers === 1
+            ? 'ai_training'
+            : 'ranked';
+      const seats = getHutSlots(hut).filter(
+        (s): s is NonNullable<typeof s> => Boolean(s),
+      );
+      const opponentNames = seats
+        .filter((s) => s.uid !== lobbyProfile?.uid)
+        .map((s) => (s.clanTag ? `[${s.clanTag}] ${s.displayName}` : s.displayName));
+      const oppSummary =
+        opponentNames.length > 0 ? opponentNames.join(', ') : 'AI Rival Tribes';
+      activeMatchSessionRef.current = {
+        hutId: hut.id,
+        mapName: hut.mapName,
+        mode,
+        opponentSummary: oppSummary,
+        clanTagMatched: matchedClanTag,
+        startedAtMs: Date.now(),
+        recorded: false,
+        signedTokenPromise: lobbyProfile
+          ? issueSignedMatchSession({
+              hutId: hut.id,
+              mapName: hut.mapName,
+              mode,
+              opponentSummary: oppSummary,
+            })
+          : null,
+      };
+      const initialTeamAlliances = buildInGameTeamAlliancesForHut(
+        hut,
+        lobbyProfile?.uid,
+      );
+      const teamSpawnOrder = buildInGameTeamSpawnOrderForHut(
+        hut,
+        lobbyProfile?.uid,
+      );
+      activeLaunchOptionsRef.current = {
+        generalVariant: getPlayerGeneralForHut(hut, lobbyProfile?.uid),
+        minActiveTribes: hut.maxPlayers,
+        initialTeamAlliances,
+        teamSpawnOrder,
+      };
+      setActiveLevel(levelMap);
+      setScreen('playing');
+      showNotice(
+        `Launching ${hut.mapName} (${hut.playerCount}/${hut.maxPlayers} ${hut.maxPlayers === 1 ? 'player' : 'players'})`,
+      );
+    },
+    [showNotice, lobbyProfile],
+  );
+
+  const handleSpectatePlayer = useCallback(
+    (player: LobbyPlayer, hut: HutRoom | null) => {
+      setLoadError(null);
+      const mapName = hut?.mapName || player.inGameMapName || 'Pressured Point';
+      const levelMap =
+        mapName === FIRST_LEVEL_NAME &&
+        (!hut || hut.mapPack === 'Bastion Ridge Official')
+          ? createDefaultLevelHeightmap(FIRST_LEVEL_NAME)
+          : (getPublishedLevelHeightmapByName(mapName) ??
+            getFirstLevelHeightmap());
+      activeMatchSessionRef.current = null;
+      activeLaunchOptionsRef.current = {
+        generalVariant: hut
+          ? getPlayerGeneralForHut(hut, player.uid)
+          : undefined,
+        minActiveTribes: hut?.maxPlayers ?? 8,
+        initialTeamAlliances: hut
+          ? buildInGameTeamAlliancesForHut(hut, player.uid)
+          : undefined,
+        teamSpawnOrder: hut
+          ? buildInGameTeamSpawnOrderForHut(hut, player.uid)
+          : undefined,
+        spectatorMode: true,
+      };
+      setSpectatorInfo({ playerName: player.displayName, mapName });
+      setActiveChatHutId(hut?.id ?? player.inGameHutId ?? null);
+      setActiveChatTeamGroup(0);
+      setActiveLevel(levelMap);
+      setScreen('playing');
+      showNotice(
+        `Joined as Spectator — watching ${player.displayName} on ${mapName}`,
+      );
+    },
+    [showNotice],
+  );
+
+  const handleOpenLevelEditor = useCallback(() => {
+    setLoadError(null);
+    setNotice(null);
+    setSpectatorInfo(null);
+    setActiveChatHutId(null);
+    setActiveChatTeamGroup(0);
+    if (lobbyProfile) {
+      void setPlayerInGameStatus(lobbyProfile.uid, false, null, '');
+    }
+    setEdgeScroll(INITIAL_EDGE_SCROLL);
+    setContextLost(false);
+    setEditingCampaignWorld(null);
+    setScreen('editor');
+  }, [lobbyProfile]);
+
+  const handleMenuLoadCustomDat = useCallback(
+    (file: File) => {
+      setLoadError(null);
+      setSpectatorInfo(null);
+      setActiveChatHutId(null);
+      setActiveChatTeamGroup(0);
+      parseLevelFile(file)
+        .then((parsed) => {
+          saveFirstLevelOverride(parsed, parsed.entities);
+          editorDraftRef.current = cloneLevelHeightmap(parsed);
+          const mapTitle = parsed.filename || 'Custom Level';
+          activeLaunchOptionsRef.current = undefined;
+          activeMatchSessionRef.current = {
+            hutId: null,
+            mapName: mapTitle,
+            mode: 'non_ranked',
+            opponentSummary: 'Custom Level Skirmish',
+            clanTagMatched: '',
+            startedAtMs: Date.now(),
+            recorded: false,
+            signedTokenPromise: lobbyProfile
+              ? issueSignedMatchSession({
+                  hutId: null,
+                  mapName: mapTitle,
+                  mode: 'non_ranked',
+                  opponentSummary: 'Custom Level Skirmish',
+                })
+              : null,
+          };
+          if (lobbyProfile) {
+            void setPlayerInGameStatus(lobbyProfile.uid, true, null, mapTitle);
+          }
+          setActiveLevel(parsed);
+          setScreen('playing');
+        })
+        .catch((err: unknown) => {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Unable to parse level file.';
+          setLoadError(msg);
+        });
+    },
+    [lobbyProfile],
+  );
+
+  const handleRestoreDefaultFirstLevel = useCallback(() => {
+    clearFirstLevelOverride();
+    editorDraftRef.current = null;
+  }, []);
+
+  const handleReturnToMainMenu = useCallback(() => {
+    if (screen === 'editor' && editorRef.current) {
+      const { level } = editorRef.current.getPlayableLevelCopy();
+      editorDraftRef.current = level;
+    }
+    if (lobbyProfile) {
+      void setPlayerInGameStatus(lobbyProfile.uid, false, null, '');
+    }
+    activeLaunchOptionsRef.current = undefined;
+    activeMatchSessionRef.current = null;
+    setSpectatorInfo(null);
+    setActiveChatHutId(null);
+    setActiveChatTeamGroup(0);
+    setScreen('lobby');
+    setEditingCampaignWorld(null);
+    setActiveLevel(null);
+    setTribe(null);
+    setGeneral(null);
+    setMinimap(null);
+    setHoveredHut(null);
+    setHoveredWood(null);
+    setSelectedHut(null);
+    setPlacement(INITIAL_PLACEMENT);
+    setSelectionBox(null);
+    setEditorState(null);
+    setEdgeScroll(INITIAL_EDGE_SCROLL);
+    setNotice(null);
+    setLoadError(null);
+    setContextLost(false);
+  }, [screen, lobbyProfile]);
+
+  const handlePlayFromEditor = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const { level, hasLand } = editor.getPlayableLevelCopy();
+    if (!hasLand) {
+      showNotice('Raise some land above the water before playing this level.');
+      return;
+    }
+    editorDraftRef.current = cloneLevelHeightmap(level);
+    setLoadError(null);
+    setSpectatorInfo(null);
+    setActiveChatHutId(null);
+    setActiveChatTeamGroup(0);
+    setEdgeScroll(INITIAL_EDGE_SCROLL);
+    const editorMapName = level.filename || 'Custom Level';
+    if (lobbyProfile) {
+      void setPlayerInGameStatus(lobbyProfile.uid, true, null, editorMapName);
+    }
+    activeMatchSessionRef.current = {
+      hutId: null,
+      mapName: editorMapName,
+      mode: 'non_ranked',
+      opponentSummary: 'Editor Skirmish',
+      clanTagMatched: '',
+      startedAtMs: Date.now(),
+      recorded: false,
+      signedTokenPromise: lobbyProfile
+        ? issueSignedMatchSession({
+            hutId: null,
+            mapName: editorMapName,
+            mode: 'non_ranked',
+            opponentSummary: 'Editor Skirmish',
+          })
+        : null,
+    };
+    activeLaunchOptionsRef.current = undefined;
+    setActiveLevel(level);
+    setScreen('playing');
+  }, [showNotice, lobbyProfile]);
+
+  // Automatically persist victory/defeat to Reincarnated The Ending Rankings & Match History
+  useEffect(() => {
+    if (screen !== 'playing' || !general || !lobbyProfile) return;
+    if (general.gameOutcome !== 'victory' && general.gameOutcome !== 'defeat') {
+      return;
+    }
+    const session = activeMatchSessionRef.current;
+    if (!session || session.recorded) return;
+    session.recorded = true;
+    const durationSeconds = Math.max(
+      1,
+      Math.round((Date.now() - session.startedAtMs) / 1000),
+    );
+    const outcome = general.gameOutcome === 'victory' ? 'win' : 'loss';
+    void (async () => {
+      const signedToken = session.signedTokenPromise
+        ? await session.signedTokenPromise
+        : null;
+      await recordMatchOutcome({
+        profile: lobbyProfile,
+        mapName: session.mapName,
+        mode: session.mode,
+        outcome,
+        opponentSummary: session.opponentSummary,
+        clanTagMatched: session.clanTagMatched,
+        durationSeconds,
+        signedToken,
+      });
+    })().catch(() => {});
+  }, [screen, general?.gameOutcome, lobbyProfile]);
+
+  // Mount Three.js gameplay engine when entering gameplay
+  useEffect(() => {
+    if (screen !== 'playing') return;
+    void enterGameFullScreen();
+    const mountEl = gameCanvasMountRef.current;
+    if (!mountEl) return;
+
+    const levelToLoad = activeLevel ?? getFirstLevelHeightmap();
+
+    // Sphere world + full game: the planet engine renders terrain/props/sky on
+    // a bottom canvas; the untouched flat RTS engine runs on a transparent top
+    // canvas and its entity meshes are projected onto the sphere each frame.
+    mountEl.style.position = 'relative';
+    const sphereMount = document.createElement('div');
+    sphereMount.style.cssText = 'position:absolute;inset:0;';
+    const flatMount = document.createElement('div');
+    flatMount.style.cssText = 'position:absolute;inset:0;z-index:1;';
+    mountEl.appendChild(sphereMount);
+    mountEl.appendChild(flatMount);
+    const bridge = createPlanetBridge(sphereMount, levelToLoad);
+
+    const engine = createRtsEngine(
+      flatMount,
+      {
+        onTribeUpdate: (snapshot) => setTribe(snapshot),
+        onGeneralUpdate: (snapshot) => setGeneral(snapshot),
+        onMinimapUpdate: (snapshot) => setMinimap(snapshot),
+        onHoveredHutChange: (hut) => setHoveredHut(hut),
+        onHoveredWoodChange: (wood) => setHoveredWood(wood),
+        onSelectedHutChange: (hut) => setSelectedHut(hut),
+        onPlacementChange: (nextPlacement) => setPlacement(nextPlacement),
+        onSelectionBoxChange: (box) => setSelectionBox(box),
+        onNotice: showNotice,
+        onLevelMetaChange: () => {
+          // Level metadata header is intentionally hidden per user preference
+        },
+        onEdgeScrollChange: (state) => setEdgeScroll(state),
+        onContextLostChange: (lost) => setContextLost(lost),
+      },
+      levelToLoad,
+      activeLaunchOptionsRef.current,
+    );
+    engineRef.current = engine;
+    (window as unknown as Record<string, unknown>).__rtsEngine = engine;
+    engine.setGridVisible(gridVisibleRef.current);
+    engine.setEdgeScrollEnabled(edgeScrollEnabledRef.current);
+    engine.setSoundEnabled(soundEnabledRef.current);
+    showNotice(`Loaded ${levelToLoad.filename}`);
+
+    // Start Pressured Point map music playlist at -26 dB (10^(-26/20) ≈ 0.0501) so SFX stay crisp & dominant
+    const isPressuredPoint =
+      /pressured\s*point/i.test(levelToLoad.filename || '') ||
+      /pressured\s*point/i.test(activeMatchSessionRef.current?.mapName || '');
+    const pressuredPointTracks = [
+      '/assets/audio/pressured_point_theme.mp3',
+      '/assets/audio/pressured_point_theme_2.mp3',
+    ];
+    let trackIndex = 0;
+    let disposed = false;
+    let mapMusic: HTMLAudioElement | null = null;
+    let resumeOnGesture: (() => void) | null = null;
+    let handleTrackEnded: (() => void) | null = null;
+    if (isPressuredPoint) {
+      mapMusic = new Audio(pressuredPointTracks[0]);
+      mapMusic.loop = false;
+      mapMusic.volume = Math.pow(10, -26 / 20);
+      mapMusicRef.current = mapMusic;
+
+      handleTrackEnded = () => {
+        if (disposed || !mapMusic) return;
+        trackIndex = (trackIndex + 1) % pressuredPointTracks.length;
+        mapMusic.src = pressuredPointTracks[trackIndex];
+        mapMusic.volume = Math.pow(10, -26 / 20);
+        if (musicEnabledRef.current) {
+          void mapMusic.play().catch(() => {});
+        }
+      };
+      mapMusic.addEventListener('ended', handleTrackEnded);
+
+      if (musicEnabledRef.current) {
+        const playPromise = mapMusic.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            if (disposed) return;
+            resumeOnGesture = () => {
+              if (!disposed && mapMusic && musicEnabledRef.current) {
+                void mapMusic.play().catch(() => {});
+              }
+              if (resumeOnGesture) {
+                window.removeEventListener('pointerdown', resumeOnGesture);
+                window.removeEventListener('keydown', resumeOnGesture);
+                resumeOnGesture = null;
+              }
+            };
+            window.addEventListener('pointerdown', resumeOnGesture);
+            window.addEventListener('keydown', resumeOnGesture);
+          });
+        }
+      }
+    }
+
+    return () => {
+      disposed = true;
+      if (resumeOnGesture) {
+        window.removeEventListener('pointerdown', resumeOnGesture);
+        window.removeEventListener('keydown', resumeOnGesture);
+        resumeOnGesture = null;
+      }
+      if (mapMusic) {
+        if (handleTrackEnded) {
+          mapMusic.removeEventListener('ended', handleTrackEnded);
+        }
+        mapMusic.pause();
+        mapMusic.currentTime = 0;
+        mapMusic.removeAttribute('src');
+        if (mapMusicRef.current === mapMusic) {
+          mapMusicRef.current = null;
+        }
+      }
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+      engine.dispose();
+      engineRef.current = null;
+      const winRec = window as unknown as Record<string, unknown>;
+      if (winRec.__rtsEngine === engine) {
+        delete winRec.__rtsEngine;
+      }
+      bridge.dispose();
+      sphereMount.remove();
+      flatMount.remove();
+    };
+  }, [screen, activeLevel, showNotice]);
+
+  // Mount 3D Level Editor engine when entering editor mode
+  useEffect(() => {
+    if (screen !== 'editor') return;
+    const mountEl = editorCanvasMountRef.current;
+    if (!mountEl) return;
+
+    const initialLevel = editorDraftRef.current
+      ? cloneLevelHeightmap(editorDraftRef.current)
+      : getFirstLevelHeightmap();
+
+    const editor = createLevelEditorEngine(
+      mountEl,
+      {
+        onStateChange: (snapshot) => setEditorState(snapshot),
+        onEdgeScrollChange: (state) => setEdgeScroll(state),
+        onNotice: showNotice,
+        onContextLostChange: (lost) => setContextLost(lost),
+      },
+      initialLevel,
+    );
+    editorRef.current = editor;
+    editor.setGridVisible(gridVisibleRef.current);
+    editor.setEdgeScrollEnabled(edgeScrollEnabledRef.current);
+
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+      editor.dispose();
+      editorRef.current = null;
+    };
+  }, [screen, showNotice]);
+
+  const handleToggleGrid = useCallback(() => {
+    const next = !gridVisibleRef.current;
+    gridVisibleRef.current = next;
+    setGridVisible(next);
+    engineRef.current?.setGridVisible(next);
+    editorRef.current?.setGridVisible(next);
+  }, []);
+
+  const handleToggleEdgeScroll = useCallback(() => {
+    const next = !edgeScrollEnabledRef.current;
+    edgeScrollEnabledRef.current = next;
+    setEdgeScrollEnabled(next);
+    engineRef.current?.setEdgeScrollEnabled(next);
+    editorRef.current?.setEdgeScrollEnabled(next);
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    const next = !soundEnabledRef.current;
+    soundEnabledRef.current = next;
+    setSoundEnabled(next);
+    engineRef.current?.setSoundEnabled(next);
+  }, []);
+
+  const handleToggleMusic = useCallback(() => {
+    const next = !musicEnabledRef.current;
+    musicEnabledRef.current = next;
+    setMusicEnabled(next);
+    const music = mapMusicRef.current;
+    if (music) {
+      if (next) {
+        void music.play().catch(() => {});
+      } else {
+        music.pause();
+      }
+    }
+  }, []);
+
+  const handleFocusPrimary = useCallback(() => {
+    engineRef.current?.focusPrimary();
+  }, []);
+
+  const handleFocusWorld = useCallback((x: number, z: number) => {
+    engineRef.current?.focusAtWorld(x, z);
+  }, []);
+
+  const handleSelectGeneral = useCallback(() => {
+    engineRef.current?.selectGeneral();
+  }, []);
+
+  const handleZoomToGeneral = useCallback(() => {
+    engineRef.current?.zoomToGeneral();
+  }, []);
+
+  const handleSelectSpell = useCallback((spellId: SpellId | null) => {
+    engineRef.current?.selectSpell(spellId);
+  }, []);
+
+  const handleToggleSpellCharging = useCallback((spellId: SpellId) => {
+    engineRef.current?.toggleSpellCharging(spellId);
+  }, []);
+
+  const handleToggleGuard = useCallback(() => {
+    engineRef.current?.toggleGuardGeneral();
+  }, []);
+
+  const handleTriggerCallToArms = useCallback(() => {
+    engineRef.current?.triggerCallToArms();
+  }, []);
+
+  const handleToggleCirclePatrol = useCallback(() => {
+    engineRef.current?.toggleCirclePatrol();
+  }, []);
+
+  const handleSetPlacementKind = useCallback((kind: BuildingKind | null) => {
+    engineRef.current?.setPlacementKind(kind);
+  }, []);
+
+  const handleRotatePlacement = useCallback(() => {
+    engineRef.current?.rotatePlacement();
+  }, []);
+
+  const handleEjectFromHut = useCallback(
+    (hutId?: string, occupantId?: string, ejectAll?: boolean) => {
+      engineRef.current?.ejectFromHut(hutId, occupantId, ejectAll);
+    },
+    [],
+  );
+
+  const handleSelectFollowersByCategory = useCallback(
+    (
+      category: FollowerCategory,
+      mode: 'toggle' | 'idle' | 'inHut' | 'working' | 'deselect' = 'toggle',
+      additive = false,
+    ) => {
+      engineRef.current?.selectFollowersByCategory(category, mode, additive);
+    },
+    [],
+  );
+
+  const handleFocusFollowersByCategory = useCallback(
+    (
+      category: FollowerCategory,
+      mode: 'all' | 'selected' | 'idle' | 'inHut' | 'working' = 'all',
+    ) => {
+      engineRef.current?.focusFollowersByCategory(category, mode);
+    },
+    [],
+  );
+
+  const handleEjectFollowerByCategory = useCallback(
+    (category: FollowerCategory) => {
+      engineRef.current?.ejectFollowerByCategory(category);
+    },
+    [],
+  );
+
+  const handleToggleTeamAlliance = useCallback((team: RivalTeamId) => {
+    engineRef.current?.toggleTeamAlliance(team);
+  }, []);
+
+  const handleFocusTeam = useCallback((team: 1 | RivalTeamId) => {
+    engineRef.current?.focusTeam(team);
+  }, []);
+
+  const handleToggleGateOpen = useCallback((buildingId?: string) => {
+    engineRef.current?.toggleGateOpen(buildingId);
+  }, []);
+
+  const handleDismantleHut = useCallback((hutId?: string) => {
+    engineRef.current?.dismantleSelectedHut(hutId);
+  }, []);
+
+  const handleHoverCardPinChange = useCallback((pinned: boolean) => {
+    engineRef.current?.setHoverCardPinned(pinned);
+  }, []);
+
+  const handleExportDat = useCallback(() => {
+    engineRef.current?.exportLevelDat();
+  }, []);
+
+  const handleImportDatFile = useCallback((file: File) => {
+    setLoadError(null);
+    parseLevelFile(file)
+      .then((parsed) => {
+        saveFirstLevelOverride(parsed, parsed.entities);
+        editorDraftRef.current = cloneLevelHeightmap(parsed);
+        setSpectatorInfo(null);
+        activeLaunchOptionsRef.current = undefined;
+        setActiveLevel(parsed);
+      })
+      .catch((err: unknown) => {
+        const msg =
+          err instanceof Error ? err.message : 'Unable to parse level file.';
+        setLoadError(msg);
+      });
+  }, []);
+
+  const handleRestartWorld = useCallback(() => {
+    const prevSession = activeMatchSessionRef.current;
+    if (prevSession) {
+      activeMatchSessionRef.current = {
+        ...prevSession,
+        startedAtMs: Date.now(),
+        recorded: false,
+        signedTokenPromise: lobbyProfile
+          ? issueSignedMatchSession({
+              hutId: prevSession.hutId,
+              mapName: prevSession.mapName,
+              mode: prevSession.mode,
+              opponentSummary: prevSession.opponentSummary,
+            })
+          : null,
+      };
+    }
+    engineRef.current?.restartWorld();
+  }, [lobbyProfile]);
+
+  // Level Editor handlers
+  const handleEditorSetMode = useCallback((mode: EditorMode) => {
+    editorRef.current?.setMode(mode);
+  }, []);
+
+  const handleEditorSetTool = useCallback((tool: TerraformTool) => {
+    editorRef.current?.setTool(tool);
+  }, []);
+
+  const handleEditorSetPlaceItem = useCallback((item: EditorPlaceItem) => {
+    editorRef.current?.setPlaceItem(item);
+  }, []);
+
+  const handleEditorSetBuildingModel = useCallback(
+    (model: LevelBuildingModelId) => {
+      editorRef.current?.setBuildingModel(model);
+    },
+    [],
+  );
+
+  const handleEditorSetBrushRadius = useCallback((radius: number) => {
+    editorRef.current?.setBrushRadius(radius);
+  }, []);
+
+  const handleEditorSetBrushStrength = useCallback((strength: number) => {
+    editorRef.current?.setBrushStrength(strength);
+  }, []);
+
+  const handleEditorSetFlattenPreset = useCallback((preset: FlattenPreset) => {
+    editorRef.current?.setFlattenPreset(preset);
+  }, []);
+
+  const handleEditorClearEntities = useCallback(() => {
+    editorRef.current?.clearPlacedEntities();
+  }, []);
+
+  const handleEditorCopyLand = useCallback(() => {
+    editorRef.current?.copyLandSelection();
+  }, []);
+
+  const handleEditorDeleteLand = useCallback(() => {
+    editorRef.current?.deleteLandSelection();
+  }, []);
+
+  const handleEditorSetPasteMode = useCallback((enabled: boolean) => {
+    editorRef.current?.setPasteMode(enabled);
+  }, []);
+
+  const handleEditorRotateLand = useCallback(() => {
+    editorRef.current?.rotateLandClipboard();
+  }, []);
+
+  const handleEditorFlipLand = useCallback(() => {
+    editorRef.current?.flipLandClipboard();
+  }, []);
+
+  const handleEditorSetCopyIncludeObjects = useCallback((include: boolean) => {
+    editorRef.current?.setCopyIncludeObjects(include);
+  }, []);
+
+  const handleEditorClearLandSelection = useCallback(() => {
+    editorRef.current?.clearLandSelection();
+  }, []);
+
+  const handleEditorUndo = useCallback(() => {
+    editorRef.current?.undo();
+  }, []);
+
+  const handleEditorRedo = useCallback(() => {
+    editorRef.current?.redo();
+  }, []);
+
+  const handleEditorResetSixPlane = useCallback(() => {
+    editorRef.current?.resetToSixPlane();
+  }, []);
+
+  const handleEditorResetBlankOcean = useCallback(() => {
+    editorRef.current?.resetToBlankOcean();
+  }, []);
+
+  const handleEditorLoadDatFile = useCallback((file: File) => {
+    setLoadError(null);
+    editorRef.current?.loadLevelDatFile(file).catch((err: unknown) => {
+      const msg =
+        err instanceof Error ? err.message : 'Unable to parse level .dat file.';
+      setLoadError(msg);
+    });
+  }, []);
+
+  const handleEditorSaveAsFirstLevel = useCallback(() => {
+    editorRef.current?.saveAsFirstLevel();
+  }, []);
+
+  const handleEditorSaveToCampaign = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const { level, hasLand } = editor.getPlayableLevelCopy();
+    if (!hasLand) {
+      showNotice('Raise some land above water before saving to Campaign Storage.');
+      return;
+    }
+
+    const currentUser = auth.currentUser;
+    const verifiedUid =
+      currentUser && currentUser.emailVerified ? currentUser.uid : null;
+    const stats = extractLevelStats(level);
+
+    void (async () => {
+      try {
+        if (editingCampaignWorld) {
+          level.filename = editingCampaignWorld.title;
+          await saveLevelToVault(editingCampaignWorld.storageKey, level);
+          const updated = await updateCampaignWorld(
+            verifiedUid,
+            editingCampaignWorld,
+            {
+              tribeCount: stats.tribeCount,
+              treeCount: stats.treeCount,
+              wildmenCount: stats.wildmenCount,
+              hasCustomTerrain: true,
+              notes: 'Saved from 3D Level Editor',
+            },
+          );
+          if (screenRef.current === 'editor') {
+            setEditingCampaignWorld(updated);
+          }
+          showNotice(
+            `Saved map into Campaign World ${updated.worldNumber} (${updated.title}).`,
+          );
+          return;
+        }
+
+        const existing = await loadCampaignData(verifiedUid);
+        const usedNums = new Set(existing.worlds.map((w) => w.worldNumber));
+        let nextNum: number | null = null;
+        for (let n = 1; n <= MAX_CAMPAIGN_WORLDS; n++) {
+          if (!usedNums.has(n)) {
+            nextNum = n;
+            break;
+          }
+        }
+        const emptySlot = existing.worlds.find((w) => !w.hasCustomTerrain);
+        if (emptySlot) {
+          level.filename = emptySlot.title;
+          await saveLevelToVault(emptySlot.storageKey, level);
+          const updated = await updateCampaignWorld(verifiedUid, emptySlot, {
+            tribeCount: stats.tribeCount,
+            treeCount: stats.treeCount,
+            wildmenCount: stats.wildmenCount,
+            hasCustomTerrain: true,
+            notes: 'Saved from 3D Level Editor',
+          });
+          if (screenRef.current === 'editor') {
+            setEditingCampaignWorld(updated);
+          }
+          showNotice(
+            `Saved map into Campaign World ${updated.worldNumber} (${updated.title}).`,
+          );
+        } else if (nextNum !== null) {
+          const title = `World ${nextNum}`;
+          const created = await createCampaignWorld(verifiedUid, {
+            worldNumber: nextNum,
+            title,
+            notes: 'Saved from 3D Level Editor',
+            difficulty: 'Standard',
+            tribeCount: stats.tribeCount,
+            treeCount: stats.treeCount,
+            wildmenCount: stats.wildmenCount,
+            hasCustomTerrain: true,
+            completed: false,
+          });
+          level.filename = created.title;
+          await saveLevelToVault(created.storageKey, level);
+          if (screenRef.current === 'editor') {
+            setEditingCampaignWorld(created);
+          }
+          showNotice(`Saved new Campaign World ${created.worldNumber} to storage.`);
+        } else {
+          showNotice(
+            `Campaign storage is full (${MAX_CAMPAIGN_WORLDS} worlds). Edit an existing world to replace it.`,
+          );
+        }
+      } catch (err) {
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to save level to Campaign storage.',
+        );
+      }
+    })();
+  }, [editingCampaignWorld, showNotice]);
+
+  const handleEditorExportLevel = useCallback(() => {
+    editorRef.current?.exportLevelFile();
+  }, []);
+
+  const handleEditorExportDat = useCallback(() => {
+    editorRef.current?.exportLevelDat();
+  }, []);
+
+  const handleDismissError = useCallback(() => {
+    setLoadError(null);
+  }, []);
+
+  if (screen === 'lobby') {
+    return (
+      <ErrorBoundary onReset={handleReturnToMainMenu}>
+        <MultiplayerLobby
+          onLaunchGame={handleLaunchMultiplayerGame}
+          onSpectatePlayer={handleSpectatePlayer}
+          onLaunchSinglePlayer={handleLaunchSinglePlayerFromLobby}
+          onOpenLevelEditor={handleOpenLevelEditor}
+          onOpenCommunitySite={handleOpenCommunitySite}
+          onProfileSync={handleProfileSync}
+          onLoadCustomDat={handleMenuLoadCustomDat}
+          soundEnabled={soundEnabled}
+          edgeScrollEnabled={edgeScrollEnabled}
+          gridVisible={gridVisible}
+          onToggleSound={handleToggleSound}
+          onToggleEdgeScroll={handleToggleEdgeScroll}
+          onToggleGrid={handleToggleGrid}
+          customFirstLevelName={customFirstLevelName}
+          onRestoreDefaultFirstLevel={handleRestoreDefaultFirstLevel}
+          loadError={loadError}
+          onDismissError={handleDismissError}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  if (screen === 'portal') {
+    return (
+      <ErrorBoundary onReset={handleReturnToMainMenu}>
+        <CommunityPortal
+          profile={lobbyProfile}
+          isCreator={lobbyIsCreator}
+          initialTab={portalInitialTab}
+          onReturnToMatchMaker={() => setScreen('lobby')}
+          onOpenCampaign={handleLaunchSinglePlayerFromLobby}
+          onOpenLevelEditor={handleOpenLevelEditor}
+          onProfileClanUpdated={(clanId, clanTag) => {
+            setLobbyProfile((prev) =>
+              prev ? { ...prev, clanId, clanTag } : prev,
+            );
+          }}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  if (screen === 'campaign') {
+    return (
+      <ErrorBoundary onReset={handleReturnToMainMenu}>
+        <CampaignHub
+          returnLabel="MatchMaker"
+          onBack={() => setScreen('lobby')}
+          onPlayLevel={handlePlayCampaignLevel}
+          onEditCampaignWorld={handleEditCampaignWorld}
+          onOpenLevelEditor={handleOpenLevelEditor}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  if (screen === 'editor') {
+    return (
+      <ErrorBoundary onReset={handleReturnToMainMenu}>
+        <main
+          className="relative h-screen w-screen overflow-hidden bg-[#a6cde0]"
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <div
+            key="editor-canvas"
+            ref={editorCanvasMountRef}
+            className="h-full w-full bg-[#a6cde0]"
+            aria-label="Bastion Ridge 3D level editor canvas"
+          />
+
+          <LevelEditorHud
+            editorState={editorState}
+            edgeScroll={edgeScroll}
+            gridVisible={gridVisible}
+            edgeScrollEnabled={edgeScrollEnabled}
+            notice={notice}
+            loadError={loadError}
+            contextLost={contextLost}
+            onSetMode={handleEditorSetMode}
+            onSetTool={handleEditorSetTool}
+            onSetPlaceItem={handleEditorSetPlaceItem}
+            onSetBuildingModel={handleEditorSetBuildingModel}
+            onSetBrushRadius={handleEditorSetBrushRadius}
+            onSetBrushStrength={handleEditorSetBrushStrength}
+            onSetFlattenPreset={handleEditorSetFlattenPreset}
+            onClearEntities={handleEditorClearEntities}
+            onCopyLand={handleEditorCopyLand}
+            onDeleteLand={handleEditorDeleteLand}
+            onSetPasteMode={handleEditorSetPasteMode}
+            onRotateLand={handleEditorRotateLand}
+            onFlipLand={handleEditorFlipLand}
+            onSetCopyIncludeObjects={handleEditorSetCopyIncludeObjects}
+            onClearLandSelection={handleEditorClearLandSelection}
+            onUndo={handleEditorUndo}
+            onRedo={handleEditorRedo}
+            onToggleGrid={handleToggleGrid}
+            onToggleEdgeScroll={handleToggleEdgeScroll}
+            onResetSixPlane={handleEditorResetSixPlane}
+            onResetBlankOcean={handleEditorResetBlankOcean}
+            onLoadDatFile={handleEditorLoadDatFile}
+            onSaveAsFirstLevel={handleEditorSaveAsFirstLevel}
+            editingCampaignWorldLabel={
+              editingCampaignWorld
+                ? `World ${editingCampaignWorld.worldNumber}`
+                : null
+            }
+            onSaveToCampaign={handleEditorSaveToCampaign}
+            onExportLevel={handleEditorExportLevel}
+            onExportDat={handleEditorExportDat}
+            onPlayLevel={handlePlayFromEditor}
+            onReturnToMainMenu={handleReturnToMainMenu}
+            onDismissError={handleDismissError}
+          />
+        </main>
+      </ErrorBoundary>
+    );
+  }
+
+  return (
+    <ErrorBoundary onReset={handleReturnToMainMenu}>
+      <main
+        className="relative h-screen w-screen overflow-hidden bg-[#182233]"
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {/* Dedicated WebGL Mount Container */}
+        <div
+          key="game-canvas"
+          ref={gameCanvasMountRef}
+          className="h-full w-full bg-[#182233]"
+          aria-label="Bastion Ridge 3D battlefield canvas"
+        />
+
+        {/* Semantic React HUD Overlay */}
+        <GameHud
+          tribe={tribe}
+          general={general}
+          minimap={minimap}
+          hoveredHut={hoveredHut}
+          hoveredWood={hoveredWood}
+          selectedHut={selectedHut}
+          placement={placement}
+          selectionBox={selectionBox}
+          notice={notice}
+          loadError={loadError}
+          edgeScroll={edgeScroll}
+          gridVisible={gridVisible}
+          edgeScrollEnabled={edgeScrollEnabled}
+          soundEnabled={soundEnabled}
+          musicEnabled={musicEnabled}
+          contextLost={contextLost}
+          onToggleGrid={handleToggleGrid}
+          onToggleEdgeScroll={handleToggleEdgeScroll}
+          onToggleSound={handleToggleSound}
+          onToggleMusic={handleToggleMusic}
+          onFocusPrimary={handleFocusPrimary}
+          onFocusWorld={handleFocusWorld}
+          onSelectGeneral={handleSelectGeneral}
+          onZoomToGeneral={handleZoomToGeneral}
+          onSelectSpell={handleSelectSpell}
+          onToggleSpellCharging={handleToggleSpellCharging}
+          onToggleGuard={handleToggleGuard}
+          onTriggerCallToArms={handleTriggerCallToArms}
+          onToggleCirclePatrol={handleToggleCirclePatrol}
+          onSetPlacementKind={handleSetPlacementKind}
+          onRotatePlacement={handleRotatePlacement}
+          onEjectFromHut={handleEjectFromHut}
+          onSelectFollowersByCategory={handleSelectFollowersByCategory}
+          onFocusFollowersByCategory={handleFocusFollowersByCategory}
+          onEjectFollowerByCategory={handleEjectFollowerByCategory}
+          onToggleTeamAlliance={handleToggleTeamAlliance}
+          onFocusTeam={handleFocusTeam}
+          onToggleGateOpen={handleToggleGateOpen}
+          onDismantleHut={handleDismantleHut}
+          onHoverCardPinChange={handleHoverCardPinChange}
+          onExportDat={handleExportDat}
+          onImportDatFile={handleImportDatFile}
+          onRestartWorld={handleRestartWorld}
+          onOpenLevelEditor={handleOpenLevelEditor}
+          onReturnToMainMenu={handleReturnToMainMenu}
+          onDismissError={handleDismissError}
+          onNotify={showNotice}
+          spectatorInfo={spectatorInfo}
+        />
+
+        {/* In-Game Chat Overlay: Hotkey M = EVERYONE : | Hotkey K = TEAM : */}
+        <InGameChat
+          hutId={activeChatHutId}
+          profile={lobbyProfile}
+          teamGroup={activeChatTeamGroup}
+          isSpectator={Boolean(spectatorInfo)}
+          onNotice={showNotice}
+        />
+      </main>
+    </ErrorBoundary>
+  );
+}
