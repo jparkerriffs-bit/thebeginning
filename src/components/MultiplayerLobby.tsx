@@ -260,6 +260,7 @@ export function MultiplayerLobby({
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busyAction, setBusyAction] = useState(false);
+  const [seatBusy, setSeatBusy] = useState(false);
   const [moderatingKey, setModeratingKey] = useState<string | null>(null);
   const [lobbySyncedLive, setLobbySyncedLive] = useState(false);
   const [refreshingLobby, setRefreshingLobby] = useState(false);
@@ -1309,9 +1310,9 @@ export function MultiplayerLobby({
 
   const handleToggleTribeSeat = useCallback(
     async (slotKey: ToggleableSlotKey, nextEnabled: boolean) => {
-      if (!profile || !activeHut || busyAction) return;
+      if (!profile || !activeHut || busyAction || seatBusy) return;
       setStatusBanner(null);
-      setBusyAction(true);
+      setSeatBusy(true);
       try {
         await toggleHutTribeSlot(activeHut.id, profile.uid, slotKey, nextEnabled);
       } catch (error) {
@@ -1319,10 +1320,10 @@ export function MultiplayerLobby({
           error instanceof Error ? error.message : 'Could not update tribe seat.',
         );
       } finally {
-        setBusyAction(false);
+        setSeatBusy(false);
       }
     },
-    [profile, activeHut, busyAction],
+    [profile, activeHut, busyAction, seatBusy],
   );
 
   const handleJoinHutClick = useCallback(
@@ -1995,6 +1996,7 @@ export function MultiplayerLobby({
               canLaunch={canLaunch}
               neededPlayers={neededPlayers}
               busyAction={busyAction}
+              seatBusyAction={seatBusy}
               publishedMaps={publishedMaps}
               pendingInboxCount={hasInboxAccess ? pendingInboxCount : 0}
               onUpdateSettings={handleUpdateHutSettings}

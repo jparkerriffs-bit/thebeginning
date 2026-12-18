@@ -58,6 +58,7 @@ interface HutStagingBarProps {
   canLaunch: boolean;
   neededPlayers: number;
   busyAction: boolean;
+  seatBusyAction?: boolean;
   publishedMaps?: MapSubmissionRecord[];
   pendingInboxCount?: number;
   onUpdateSettings: (patch: HutSettingsPatch) => void;
@@ -1160,6 +1161,7 @@ export function HutStagingBar({
   canLaunch,
   neededPlayers,
   busyAction,
+  seatBusyAction = false,
   publishedMaps = [],
   pendingInboxCount = 0,
   onUpdateSettings,
@@ -1511,7 +1513,7 @@ export function HutStagingBar({
                       onClick={() =>
                         lastEnabledKey && onToggleSeat(lastEnabledKey, false)
                       }
-                      disabled={!lastEnabledKey || busyAction}
+                      disabled={!lastEnabledKey || busyAction || seatBusyAction}
                       title="Remove tribe seat"
                       aria-label="Remove tribe seat"
                       className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-rose-500/20 hover:text-rose-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
@@ -1526,7 +1528,7 @@ export function HutStagingBar({
                       onClick={() =>
                         nextDisabledKey && onToggleSeat(nextDisabledKey, true)
                       }
-                      disabled={!nextDisabledKey || busyAction}
+                      disabled={!nextDisabledKey || busyAction || seatBusyAction}
                       title="Add tribe seat"
                       aria-label="Add tribe seat"
                       className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-amber-500/20 hover:text-amber-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
