@@ -1833,6 +1833,7 @@ export function MatchMakerVillageCanvas({
     let lastHoverCheck = 0;
     let pointerDownX = 0;
     let pointerDownY = 0;
+    let canvasPointerDown = false;
     let isDraggingYaw = false;
     let dragStartX = 0;
     let dragStartYaw = 0;
@@ -1871,6 +1872,7 @@ export function MatchMakerVillageCanvas({
     };
 
     const handlePointerDown = (e: PointerEvent) => {
+      canvasPointerDown = true;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
       if (e.button === 2 || e.button === 1) {
@@ -1881,6 +1883,8 @@ export function MatchMakerVillageCanvas({
     };
 
     const handlePointerUp = (e: PointerEvent) => {
+      if (!canvasPointerDown) return;
+      canvasPointerDown = false;
       if (isDraggingYaw) {
         isDraggingYaw = false;
         return;
@@ -1896,6 +1900,7 @@ export function MatchMakerVillageCanvas({
 
     const handlePointerLeave = () => {
       isDraggingYaw = false;
+      canvasPointerDown = false;
       if (hoveredSlotRef.current !== null) {
         hoveredSlotRef.current = null;
         setHoveredSlotIdx(null);
