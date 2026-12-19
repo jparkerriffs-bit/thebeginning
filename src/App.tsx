@@ -126,6 +126,8 @@ export default function App() {
   >('lobby');
   const [portalInitialTab, setPortalInitialTab] = useState<PortalTabId>('main');
   const [lobbyProfile, setLobbyProfile] = useState<LobbyPlayer | null>(null);
+  const lobbyProfileRef = useRef<LobbyPlayer | null>(null);
+  lobbyProfileRef.current = lobbyProfile;
   const [lobbyIsCreator, setLobbyIsCreator] = useState(false);
   const activeMatchSessionRef = useRef<{
     hutId: string | null;
@@ -308,15 +310,16 @@ export default function App() {
 
   const handleLaunchMultiplayerGame = useCallback(
     (hut: HutRoom) => {
+      const currentProfile = lobbyProfileRef.current;
       setLoadError(null);
       setSpectatorInfo(null);
       setActiveChatHutId(hut.id);
-      const mySeatIdx = getPlayerSeatIndexInHut(hut, lobbyProfile?.uid);
+      const mySeatIdx = getPlayerSeatIndexInHut(hut, currentProfile?.uid);
       setActiveChatTeamGroup(
         mySeatIdx >= 0 ? (hut.slotAlliances[mySeatIdx] ?? 0) : 0,
       );
-      if (lobbyProfile) {
-        void setPlayerInGameStatus(lobbyProfile.uid, true, hut.id, hut.mapName);
+      if (currentProfile) {
+        void setPlayerInGameStatus(currentProfile.uid, true, hut.id, hut.mapName);
       }
       const levelMap =
         hut.mapPack === 'Bastion Ridge Official' &&
@@ -336,7 +339,7 @@ export default function App() {
         (s): s is NonNullable<typeof s> => Boolean(s),
       );
       const opponentNames = seats
-        .filter((s) => s.uid !== lobbyProfile?.uid)
+        .filter((s) => s.uid !== currentProfile?.uid)
         .map((s) => (s.clanTag ? `[${s.clanTag}] ${s.displayName}` : s.displayName));
       const oppSummary =
         opponentNames.length > 0 ? opponentNames.join(', ') : 'AI Rival Tribes';
@@ -348,7 +351,7 @@ export default function App() {
         clanTagMatched: matchedClanTag,
         startedAtMs: Date.now(),
         recorded: false,
-        signedTokenPromise: lobbyProfile
+        signedTokenPromise: currentProfile
           ? issueSignedMatchSession({
               hutId: hut.id,
               mapName: hut.mapName,
@@ -359,14 +362,14 @@ export default function App() {
       };
       const initialTeamAlliances = buildInGameTeamAlliancesForHut(
         hut,
-        lobbyProfile?.uid,
+        currentProfile?.uid,
       );
       const teamSpawnOrder = buildInGameTeamSpawnOrderForHut(
         hut,
-        lobbyProfile?.uid,
+        currentProfile?.uid,
       );
       activeLaunchOptionsRef.current = {
-        generalVariant: getPlayerGeneralForHut(hut, lobbyProfile?.uid),
+        generalVariant: getPlayerGeneralForHut(hut, currentProfile?.uid),
         minActiveTribes: hut.maxPlayers,
         initialTeamAlliances,
         teamSpawnOrder,
@@ -377,7 +380,7 @@ export default function App() {
         `Launching ${hut.mapName} (${hut.playerCount}/${hut.maxPlayers} ${hut.maxPlayers === 1 ? 'player' : 'players'})`,
       );
     },
-    [showNotice, lobbyProfile],
+    [showNotice],
   );
 
   const handleSpectatePlayer = useCallback(
@@ -641,6 +644,7 @@ export default function App() {
     let mapMusic: HTMLAudioElement | null = null;
     let resumeOnGesture: (() => void) | null = null;
     let handleTrackEnded: (() => void) | null = null;
+
     const MUSIC_VOLUME = Math.pow(10, -26 / 20);
     mapMusic = new Audio(playQueue[0]);
     mapMusic.loop = false;

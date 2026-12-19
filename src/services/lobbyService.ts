@@ -964,7 +964,24 @@ export function isOwnerUser(user: User): boolean {
   );
 }
 
-export async function upsertLobbyPlayer(user: User): Promise<LobbyPlayer> {
+export interface UpsertLobbyPlayerResult {
+  profile: LobbyPlayer;
+  wasOnline: boolean;
+  prevUpdatedAtMs: number;
+}
+
+export async function upsertLobbyPlayer(
+  user: User,
+  preserveHutId?: string | null,
+): Promise<LobbyPlayer> {
+  const { profile } = await upsertLobbyPlayerWithMeta(user, preserveHutId);
+  return profile;
+}
+
+export async function upsertLobbyPlayerWithMeta(
+  user: User,
+  preserveHutId?: string | null,
+): Promise<UpsertLobbyPlayerResult> {
   const path = `lobbyPlayers/${user.uid}`;
   const playerRef = doc(db, 'lobbyPlayers', user.uid);
   const owner = isOwnerUser(user);
@@ -991,7 +1008,7 @@ export async function upsertLobbyPlayer(user: User): Promise<LobbyPlayer> {
       online: true,
       muted: false,
       banned: false,
-      currentHutId: null,
+      currentHutId: preserveHutId ?? null,
       updatedAt: serverTimestamp(),
     };
     try {
@@ -1000,15 +1017,19 @@ export async function upsertLobbyPlayer(user: User): Promise<LobbyPlayer> {
       handleFirestoreError(error, OperationType.CREATE, path);
     }
     return {
-      uid: user.uid,
-      displayName: fallbackName,
-      rank,
-      iconId,
-      online: true,
-      muted: false,
-      banned: false,
-      currentHutId: null,
-      updatedAt: null,
+      wasOnline: false,
+      prevUpdatedAtMs: 0,
+      profile: {
+        uid: user.uid,
+        displayName: fallbackName,
+        rank,
+        iconId,
+        online: true,
+        muted: false,
+        banned: false,
+        currentHutId: preserveHutId ?? null,
+        updatedAt: null,
+      },
     };
   }
 
@@ -1016,7 +1037,10 @@ export async function upsertLobbyPlayer(user: User): Promise<LobbyPlayer> {
     uid: user.uid,
     ...(existingSnap.data() as Partial<LobbyPlayer>),
   });
+  const wasOnline = Boolean(data.online);
+  const prevUpdatedAtMs = data.updatedAt?.toMillis() ?? 0;
   const displayName = (data.displayName || fallbackName).slice(0, 32);
+  const nextHutId = preserveHutId ?? data.currentHutId ?? null;
 
   if (owner) {
     try {
@@ -1027,13 +1051,16 @@ export async function upsertLobbyPlayer(user: User): Promise<LobbyPlayer> {
         online: true,
         muted: false,
         banned: false,
-        currentHutId: data.currentHutId ?? null,
+        currentHutId: nextHutId,
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, path);
     }
-      return {
+    return {
+      wasOnline,
+      prevUpdatedAtMs,
+      profile: {
         ...data,
         uid: user.uid,
         displayName,
@@ -1042,37 +1069,45 @@ export async function upsertLobbyPlayer(user: User): Promise<LobbyPlayer> {
         online: true,
         muted: false,
         banned: false,
-        currentHutId: data.currentHutId ?? null,
+        currentHutId: nextHutId,
         clanId: data.clanId ?? null,
         clanTag: sanitizeOptionalClanTag(data.clanTag),
         updatedAt: data.updatedAt,
-      };
-    }
+      },
+    };
+  }
 
-    // Banned players cannot mark themselves online or enter Huts
-    if (data.banned) {
-      return {
+  // Banned players cannot mark themselves online or enter Huts
+  if (data.banned) {
+    return {
+      wasOnline,
+      prevUpdatedAtMs,
+      profile: {
         ...data,
         displayName,
         online: false,
         currentHutId: null,
-      };
-    }
+      },
+    };
+  }
 
-    try {
-      await updateDoc(playerRef, {
-        displayName,
-        online: true,
-        muted: data.muted,
-        banned: false,
-        currentHutId: data.currentHutId ?? null,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    }
+  try {
+    await updateDoc(playerRef, {
+      displayName,
+      online: true,
+      muted: data.muted,
+      banned: false,
+      currentHutId: nextHutId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 
-    return {
+  return {
+    wasOnline,
+    prevUpdatedAtMs,
+    profile: {
       ...data,
       uid: user.uid,
       displayName,
@@ -1081,17 +1116,22 @@ export async function upsertLobbyPlayer(user: User): Promise<LobbyPlayer> {
       online: true,
       muted: data.muted,
       banned: false,
-      currentHutId: data.currentHutId ?? null,
+      currentHutId: nextHutId,
       clanId: data.clanId ?? null,
       clanTag: sanitizeOptionalClanTag(data.clanTag),
       updatedAt: data.updatedAt,
-    };
-  }
+    },
+  };
+}
 
-export async function heartbeatLobbyPresence(uid: string): Promise<void> {
+export async function heartbeatLobbyPresence(
+  uid: string,
+  activeHutId?: string | null,
+): Promise<void> {
   try {
     await updateDoc(doc(db, 'lobbyPlayers', uid), {
       online: true,
+      ...(activeHutId ? { currentHutId: activeHutId } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1222,7 +1262,7 @@ export async function setPlayerOffline(uid: string): Promise<void> {
   }
 }
 
-export async function createHut(profile: LobbyPlayer): Promise<string> {
+export async function createHut(profile: LobbyPlayer): Promise<HutRoom> {
   const safeDisplayName = (profile.displayName?.trim() || 'Shaman').slice(0, 32);
   const autoName = `${safeDisplayName}'s Hut`.slice(0, 48);
   const hutId = makeDocId('hut');
@@ -1237,50 +1277,57 @@ export async function createHut(profile: LobbyPlayer): Promise<string> {
     ...(hostTag ? { clanTag: hostTag } : {}),
   };
 
+  const rawPayload = {
+    name: autoName,
+    mapName: 'Pressured Point' as HutMapName,
+    mapPack: 'Bastion Ridge Official' as HutMapPack,
+    passwordRequired: false,
+    roomCode: '',
+    minGrade: 0,
+    maxGrade: 6,
+    hidePlayerNames: false,
+    nonRanked: false,
+    rankedClanGame: false,
+    gameVersion: '1.0' as HutGameVersion,
+    mods: [] as HutModId[],
+    slotColors: [...DEFAULT_SLOT_COLORS] as SlotColors8,
+    hostUid: profile.uid,
+    status: 'open' as HutStatus,
+    maxPlayers: 8,
+    playerCount: 1,
+    slot1: hostSlot,
+    slot2: null,
+    slot3: null,
+    slot4: null,
+    slot5: null,
+    slot6: null,
+    slot7: null,
+    slot8: null,
+    slot2Enabled: true,
+    slot3Enabled: true,
+    slot4Enabled: true,
+    slot5Enabled: true,
+    slot6Enabled: true,
+    slot7Enabled: true,
+    slot8Enabled: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    launchedAt: null,
+  };
+
   try {
-    await setDoc(doc(db, 'huts', hutId), {
-      name: autoName,
-      mapName: 'Pressured Point' as HutMapName,
-      mapPack: 'Bastion Ridge Official' as HutMapPack,
-      passwordRequired: false,
-      roomCode: '',
-      minGrade: 0,
-      maxGrade: 6,
-      hidePlayerNames: false,
-      nonRanked: false,
-      rankedClanGame: false,
-      gameVersion: '1.0' as HutGameVersion,
-      mods: [],
-      slotColors: [...DEFAULT_SLOT_COLORS],
-      hostUid: profile.uid,
-      status: 'open',
-      maxPlayers: 8,
-      playerCount: 1,
-      slot1: hostSlot,
-      slot2: null,
-      slot3: null,
-      slot4: null,
-      slot5: null,
-      slot6: null,
-      slot7: null,
-      slot8: null,
-      slot2Enabled: true,
-      slot3Enabled: true,
-      slot4Enabled: true,
-      slot5Enabled: true,
-      slot6Enabled: true,
-      slot7Enabled: true,
-      slot8Enabled: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      launchedAt: null,
-    });
+    await setDoc(doc(db, 'huts', hutId), rawPayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 
   await setPlayerCurrentHut(profile.uid, hutId);
-  return hutId;
+  return normalizeHutRoom(hutId, {
+    ...rawPayload,
+    createdAt: null,
+    updatedAt: null,
+    launchedAt: null,
+  });
 }
 
 export async function updateHutSettings(

@@ -113,6 +113,7 @@ import {
   updateHutSettings,
   updatePlayerDisplayName,
   upsertLobbyPlayer,
+  upsertLobbyPlayerWithMeta,
 } from '../services/lobbyService';
 import {
   MapSubmissionRecord,
@@ -299,12 +300,21 @@ export function MultiplayerLobby({
   const lastPresenceRecoverAtRef = useRef(0);
   const activeHutIdRef = useRef<string | null>(null);
   const joiningHutIdRef = useRef<string | null>(null);
-  const creatingHutRef = useRef(false);
-  const cleanedOrphanHutIdsRef = useRef<Set<string>>(new Set());
   const switchingFromHutIdRef = useRef<string | null>(null);
   const syncedRankingUidRef = useRef<string | null>(null);
+  const userRef = useRef<User | null>(user);
+  const profileRef = useRef<LobbyPlayer | null>(profile);
+  const onLaunchGameRef = useRef(onLaunchGame);
 
-  activeHutIdRef.current = activeHutId;
+  userRef.current = user;
+  profileRef.current = profile;
+  onLaunchGameRef.current = onLaunchGame;
+
+  useEffect(() => {
+    activeHutIdRef.current = activeHutId;
+  }, [activeHutId]);
+
+  const userUid = user?.uid ?? null;
 
   if (fatalError) {
     throw fatalError;
@@ -322,9 +332,17 @@ export function MultiplayerLobby({
       if (nextUser) {
         signingOutRef.current = false;
       }
-      setUser(nextUser);
+      setUser((prev) =>
+        prev &&
+        nextUser &&
+        prev.uid === nextUser.uid &&
+        prev.emailVerified === nextUser.emailVerified
+          ? prev
+          : nextUser,
+      );
       setAuthReady(true);
       if (!nextUser) {
+        activeHutIdRef.current = null;
         joiningHutIdRef.current = null;
         setProfile(null);
         setActiveHutId(null);
@@ -338,21 +356,45 @@ export function MultiplayerLobby({
     return unsubscribe;
   }, []);
 
-  // Sync MatchMaker presence profile when signed in
+  // Sync MatchMaker presence profile when signed in (keyed strictly by userUid so token refreshes never tear down an active Hut)
   useEffect(() => {
-    if (!authReady || !user) return;
+    const currentUser = userRef.current;
+    if (!authReady || !userUid || !currentUser) return;
     let cancelled = false;
-    activeUidRef.current = user.uid;
+    activeUidRef.current = userUid;
 
-    upsertLobbyPlayer(user)
-      .then((savedProfile) => {
+    upsertLobbyPlayerWithMeta(currentUser, activeHutIdRef.current)
+      .then(async ({ profile: savedProfile, wasOnline, prevUpdatedAtMs }) => {
         if (cancelled) return;
-        const staleHutId = !savedProfile.banned ? savedProfile.currentHutId : null;
+        const existingHutId = !savedProfile.banned
+          ? savedProfile.currentHutId
+          : null;
+
+        // Only treat a prior currentHutId as abandoned if the hut no longer exists,
+        // is already closed, or the previous session went offline / stopped heartbeating.
+        // Never close a freshly active Hut (e.g. hosted in another tab or window).
+        let clearStaleHut = false;
+        let closeAbandonedHut = false;
+        if (existingHutId && existingHutId !== activeHutIdRef.current) {
+          const existingHut = await getHutById(existingHutId);
+          if (cancelled) return;
+          if (!existingHut || existingHut.status !== 'open') {
+            clearStaleHut = true;
+          } else {
+            const staleAgeMs = Date.now() - prevUpdatedAtMs;
+            const sessionLooksOffline = !wasOnline || staleAgeMs > 90_000;
+            if (sessionLooksOffline) {
+              clearStaleHut = true;
+              closeAbandonedHut = true;
+            }
+          }
+        }
+
         setProfile(
-          staleHutId || savedProfile.inGame
+          clearStaleHut || savedProfile.inGame
             ? {
                 ...savedProfile,
-                currentHutId: null,
+                ...(clearStaleHut ? { currentHutId: null } : {}),
                 inGame: false,
                 inGameHutId: null,
                 inGameMapName: '',
@@ -360,12 +402,15 @@ export function MultiplayerLobby({
             : savedProfile,
         );
         setNameDraft(savedProfile.displayName);
-        setActiveHutId(null);
-        setActiveHut(null);
-        if (staleHutId) {
-          void leaveHut(staleHutId, savedProfile.uid).catch(() =>
-            setPlayerCurrentHut(savedProfile.uid, null).catch(() => {}),
-          );
+
+        if (clearStaleHut && existingHutId) {
+          if (closeAbandonedHut) {
+            void leaveHut(existingHutId, savedProfile.uid).catch(() =>
+              setPlayerCurrentHut(savedProfile.uid, null).catch(() => {}),
+            );
+          } else {
+            void setPlayerCurrentHut(savedProfile.uid, null).catch(() => {});
+          }
         }
         if (savedProfile.inGame) {
           void setPlayerInGameStatus(savedProfile.uid, false, null, '');
@@ -385,7 +430,14 @@ export function MultiplayerLobby({
         ) {
           void leaveHut(activeHutIdRef.current, activeUidRef.current, true);
         }
-        void setPlayerOffline(activeUidRef.current);
+        // If this tab is idle while another tab of the same account is actively in a Hut,
+        // do not mark the shared player document offline or wipe its currentHutId.
+        const otherTabInHut = Boolean(
+          !activeHutIdRef.current && profileRef.current?.currentHutId,
+        );
+        if (!otherTabInHut) {
+          void setPlayerOffline(activeUidRef.current);
+        }
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -403,7 +455,7 @@ export function MultiplayerLobby({
         );
       }
     };
-  }, [authReady, user]);
+  }, [authReady, userUid]);
 
   // Live subscription to own profile so mute/ban/clan status updates immediately
   const profileUid = profile?.uid ?? null;
@@ -479,16 +531,20 @@ export function MultiplayerLobby({
         if (!latest) return;
         setProfile(latest);
         if (latest.banned) {
+          activeHutIdRef.current = null;
           setActiveHutId(null);
           setActiveHut(null);
         } else if (
           !latest.online &&
           !signingOutRef.current &&
-          user &&
+          userRef.current &&
           Date.now() - lastPresenceRecoverAtRef.current > 5000
         ) {
           lastPresenceRecoverAtRef.current = Date.now();
-          void upsertLobbyPlayer(user).catch(() => {});
+          void upsertLobbyPlayer(
+            userRef.current,
+            activeHutIdRef.current,
+          ).catch(() => {});
         }
       },
       (err) => setFatalError(err),
@@ -512,12 +568,15 @@ export function MultiplayerLobby({
     const handleReconnect = () => {
       if (
         !signingOutRef.current &&
-        user &&
+        userRef.current &&
         document.visibilityState === 'visible' &&
         Date.now() - lastPresenceRecoverAtRef.current > 15000
       ) {
         lastPresenceRecoverAtRef.current = Date.now();
-        void upsertLobbyPlayer(user).catch(() => {});
+        void upsertLobbyPlayer(
+          userRef.current,
+          activeHutIdRef.current,
+        ).catch(() => {});
       }
     };
     window.addEventListener('online', handleReconnect);
@@ -530,7 +589,7 @@ export function MultiplayerLobby({
       unsubPrefs();
       unsubPms();
     };
-  }, [authReady, profileUid, user]);
+  }, [authReady, profileUid]);
 
   // Close player right-click context menu on outside click or Escape
   useEffect(() => {
@@ -572,7 +631,7 @@ export function MultiplayerLobby({
     // Periodic presence heartbeat so remote clients always stay online in Firestore
     const heartbeatTimer = window.setInterval(() => {
       if (!signingOutRef.current) {
-        void heartbeatLobbyPresence(profileUid);
+        void heartbeatLobbyPresence(profileUid, activeHutIdRef.current);
       }
     }, 25000);
 
@@ -586,10 +645,11 @@ export function MultiplayerLobby({
   }, [authReady, profileUid, isBanned]);
 
   const handleRefreshLobby = useCallback(async () => {
-    if (!user || refreshingLobby) return;
+    const currentUser = userRef.current;
+    if (!currentUser || refreshingLobby) return;
     setRefreshingLobby(true);
     try {
-      await upsertLobbyPlayer(user);
+      await upsertLobbyPlayer(currentUser, activeHutIdRef.current);
       const serverPlayers = await fetchOnlinePlayersFromServer();
       setOnlinePlayers(serverPlayers);
       setLobbySyncedLive(true);
@@ -602,7 +662,7 @@ export function MultiplayerLobby({
     } finally {
       setRefreshingLobby(false);
     }
-  }, [user, refreshingLobby]);
+  }, [refreshingLobby]);
 
   // Moderator / Admin / Creator live subscription to banned players list for easy unbanning
   useEffect(() => {
@@ -632,11 +692,14 @@ export function MultiplayerLobby({
       activeHutId,
       (hut, fromCache) => {
         const isPendingJoin = joiningHutIdRef.current === activeHutId;
-        // A cached Hut snapshot can predate the committed join and must not
-        // eject the player or discard the active Hut before server sync.
-        if (fromCache && (!hut || hut.status === 'closed')) return;
+        // A cached or pre-propagation snapshot can predate a newly created/joined Hut
+        // and must not eject the player before server sync settles.
+        if ((fromCache || isPendingJoin) && !hut) return;
+        if (fromCache && hut?.status === 'closed') return;
         if (!hut || hut.status === 'closed') {
           if (switchingFromHutIdRef.current === activeHutId) return;
+          activeHutIdRef.current = null;
+          joiningHutIdRef.current = null;
           setActiveHut(null);
           setActiveHutId(null);
           void setPlayerCurrentHut(profileUid, null);
@@ -653,6 +716,7 @@ export function MultiplayerLobby({
         if (!stillInside) {
           if (isPendingJoin || fromCache) return;
           if (switchingFromHutIdRef.current === activeHutId) return;
+          activeHutIdRef.current = null;
           setActiveHut(null);
           setActiveHutId(null);
           void setPlayerCurrentHut(profileUid, null);
@@ -671,7 +735,7 @@ export function MultiplayerLobby({
         if (hut.status === 'launched' && launchedHutRef.current !== hut.id) {
           launchedHutRef.current = hut.id;
           void setPlayerCurrentHut(profileUid, null);
-          onLaunchGame(hut);
+          onLaunchGameRef.current(hut);
         }
       },
       (err) => setFatalError(err),
@@ -680,7 +744,7 @@ export function MultiplayerLobby({
     return () => {
       unsubHut();
     };
-  }, [authReady, profileUid, activeHutId, onLaunchGame]);
+  }, [authReady, profileUid, activeHutId]);
 
   // Auto-scroll MatchMaker chat feed when new messages arrive
   useEffect(() => {
@@ -767,23 +831,9 @@ export function MultiplayerLobby({
     return map;
   }, [onlinePlayers]);
 
-  // Automatically close any orphaned open huts owned by the current user (e.g. from prior refreshes or tabs),
-  // never touching the hut the user is actively creating, joining, or seated inside.
-  useEffect(() => {
-    if (!profileUid || creatingHutRef.current) return;
-    for (const hut of openHuts) {
-      if (
-        hut.hostUid === profileUid &&
-        hut.id !== activeHutId &&
-        hut.id !== activeHutIdRef.current &&
-        hut.id !== joiningHutIdRef.current &&
-        !cleanedOrphanHutIdsRef.current.has(hut.id)
-      ) {
-        cleanedOrphanHutIdsRef.current.add(hut.id);
-        void leaveHut(hut.id, profileUid, true).catch(() => {});
-      }
-    }
-  }, [openHuts, profileUid, activeHutId]);
+  // (Orphaned huts from prior sessions are closed on mount when genuinely offline/stale,
+  // or cleanly closed right before explicitly hosting a new Hut—never reactively from openHuts
+  // so multi-tab / new-host sessions never close each other's freshly hosted Huts.)
 
   // Only display huts whose host is actively online and seated inside that hut (all other huts start empty)
   const visibleOpenHuts = useMemo(() => {
@@ -1129,7 +1179,7 @@ export function MultiplayerLobby({
 
   // Subscribe to approved MatchMaker multiplayer maps and active live streams
   useEffect(() => {
-    if (!user || !profile) {
+    if (!userUid || !profileUid) {
       setPublishedMaps([]);
       setLiveStreams([]);
       return;
@@ -1142,7 +1192,7 @@ export function MultiplayerLobby({
       unsubMaps();
       unsubStreams();
     };
-  }, [user, profile]);
+  }, [userUid, profileUid]);
 
   const liveStreamByUid = useMemo(() => {
     const map = new Map<string, LiveStreamRecord>();
@@ -1206,25 +1256,25 @@ export function MultiplayerLobby({
 
   // Subscribe to pending map submissions count for Creator / Admin / Map Pack Admin notification badge
   useEffect(() => {
-    if (!user || !isMapStaff) {
+    if (!userUid || !isMapStaff) {
       setPendingMapInboxCount(0);
       return;
     }
     return subscribePendingMapSubmissionCount((count) =>
       setPendingMapInboxCount(count),
     );
-  }, [user, isMapStaff]);
+  }, [userUid, isMapStaff]);
 
   // Subscribe to pending clan submissions count for Creator / Admin / Tribal Admin notification badge
   useEffect(() => {
-    if (!user || !isClanStaff) {
+    if (!userUid || !isClanStaff) {
       setPendingClanInboxCount(0);
       return;
     }
     return subscribePendingClanSubmissionCount((count) =>
       setPendingClanInboxCount(count),
     );
-  }, [user, isClanStaff]);
+  }, [userUid, isClanStaff]);
 
   const handleAssignStaffRole = useCallback(
     async (targetUid: string, displayName: string, role: StaffRoleId) => {
@@ -1263,30 +1313,38 @@ export function MultiplayerLobby({
       switchingFromHutIdRef.current = activeHutId;
     }
     try {
-      creatingHutRef.current = true;
       if (wasInHut && activeHutId) {
-        await leaveHut(activeHutId, profile.uid);
+        await leaveHut(activeHutId, profile.uid, true);
         leftPrevious = true;
       }
-      const createdId = await createHut(profile);
-      activeHutIdRef.current = createdId;
-      joiningHutIdRef.current = createdId;
-      setActiveHutId(createdId);
+      // Clean up any prior open huts owned by this user before opening the new Hut
+      const priorOwnedHuts = openHuts.filter(
+        (h) => h.hostUid === profile.uid && h.id !== activeHutId,
+      );
+      for (const oldHut of priorOwnedHuts) {
+        await leaveHut(oldHut.id, profile.uid, true).catch(() => {});
+      }
+
+      const createdHut = await createHut(profile);
+      activeHutIdRef.current = createdHut.id;
+      joiningHutIdRef.current = createdHut.id;
+      setActiveHut(createdHut);
+      setActiveHutId(createdHut.id);
     } catch (error) {
       switchingFromHutIdRef.current = null;
       if (leftPrevious) {
         activeHutIdRef.current = null;
         setActiveHut(null);
         setActiveHutId(null);
+        void setPlayerCurrentHut(profile.uid, null).catch(() => {});
       }
       setStatusBanner(
         error instanceof Error ? error.message : 'Could not open Hut.',
       );
     } finally {
-      creatingHutRef.current = false;
       setBusyAction(false);
     }
-  }, [profile, busyAction, activeHutId, activeHut]);
+  }, [profile, busyAction, activeHutId, activeHut, openHuts]);
 
   const handleUpdateHutSettings = useCallback(
     async (patch: HutSettingsPatch) => {
