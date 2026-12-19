@@ -59,9 +59,12 @@ import {
   createAngularRockGeometry,
   createGrassTuftGeometry,
   createMysticShamanSpawnGroup,
+  createDormantTreeGroup,
   createSculptedPineGeometry,
   createSingleBladeGrassGeometry,
   createSoftAoDiscTexture,
+  createStoneHeadGroup,
+  createStonePillarGroup,
   createWildmanGeometry,
   createWindGrassMaterial,
   createWindPineMaterial,
@@ -1464,6 +1467,27 @@ export class RoundWorldEngine {
             yaw: 0,
           });
         });
+        // Neutral scenery props from classic level files. Only models with a
+        // dedicated mesh are placed; foliage/rocks are covered by autoProps.
+        const sceneryTypeForModel = (model: number): PlaceableObjectType | null => {
+          if (model === 9) return 'scenery-stone-head';
+          if (model === 17) return 'scenery-dormant-tree';
+          if (model === 18 || model === 19) return 'scenery-pillar';
+          return null;
+        };
+        (entities.scenery ?? []).forEach((prop, index) => {
+          const type = sceneryTypeForModel(prop.model);
+          if (!type) return;
+          this.placedObjects.push({
+            id: `level-scenery-${index}`,
+            type,
+            team: 1,
+            label: type === 'scenery-stone-head' ? 'Stone Head / Totem' : type === 'scenery-dormant-tree' ? 'Dormant Tree' : 'Stone Pillar',
+            dir: pointToDir(prop.x, prop.z),
+            yaw: (index * 2.399963) % (Math.PI * 2),
+            variant: prop.variant ?? 0,
+          });
+        });
         this.resetPlacedObjectHistory();
         this.callbacks.onPlacedObjectsChange?.([...this.placedObjects]);
       }
@@ -2802,6 +2826,12 @@ export class RoundWorldEngine {
       } else if (isUnitType(item.type)) {
         obj = new THREE.Group();
         obj.add(this.createPlacedUnitSprite(item, propScale));
+      } else if (item.type === 'scenery-stone-head') {
+        obj = createStoneHeadGroup();
+      } else if (item.type === 'scenery-dormant-tree') {
+        obj = createDormantTreeGroup();
+      } else if (item.type === 'scenery-pillar') {
+        obj = createStonePillarGroup(item.variant ?? 0);
       } else {
         const teamByHutType: Partial<Record<PlaceableObjectType, BuildingTeam>> = {
           'hut-blue': 1,

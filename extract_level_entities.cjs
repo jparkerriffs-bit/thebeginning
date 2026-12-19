@@ -19,12 +19,17 @@ const CLASSIC_MAP_INSET = 24;
 const ACTIVE_SPAN = 256 - CLASSIC_MAP_INSET * 2;
 // Cyclic rolls matching convert_levels.cjs — see classic_rolls.json.
 const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.json'), 'utf8'));
+// Fine world-space shifts matching convert_levels.cjs fine offsets —
+// applied to every decoded entity position so units stay on their terrain.
+const FINE_OFF_W = JSON.parse(
+  fs.readFileSync(path.join(__dirname, 'classic_fine_offsets.json'), 'utf8')
+).world;
 
 function rollCell(v, r) {
   return ((v - r) % 128 + 128) % 128;
 }
 
-function toWorld(x, y, roll) {
+function toWorld(x, y, roll, fine) {
   // Entity coords are in the ORIGINAL (unrolled) 128-cell space; the
   // heightmap was rolled by (roll.x, roll.z), so shift cells to match.
   const cx = Math.max(0, Math.min(127, rollCell(Math.floor(x / 2), roll.x)));
@@ -34,8 +39,8 @@ function toWorld(x, y, roll) {
   const gx = CLASSIC_MAP_INSET + ((cx + 1) / 128) * ACTIVE_SPAN - 0.5;
   const gz = CLASSIC_MAP_INSET + ((cz + 1) / 128) * ACTIVE_SPAN - 0.5;
   return {
-    x: Math.round(gx * CELL_X - HALF_X * 100) / 100,
-    z: Math.round((gz * CELL_Z + MIN_Z) * 100) / 100,
+    x: Math.round((gx * CELL_X - HALF_X + (fine ? fine.x : 0)) * 100) / 100,
+    z: Math.round((gz * CELL_Z + MIN_Z + (fine ? fine.z : 0)) * 100) / 100,
     cx,
     cz,
   };
@@ -55,7 +60,7 @@ const BUILDING_MODELS = {
 const COLORS = ['blue', 'red', 'yellow', 'green'];
 const TREE_TIERS = { 1: 'small', 2: 'small', 3: 'medium', 4: 'medium', 5: 'large', 6: 'giant' };
 
-function extract(datPath, roll) {
+function extract(datPath, roll, fine) {
   const b = fs.readFileSync(datPath);
   const rawHeights = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + 0x8000));
   // Rolled heights matching convert_levels.cjs so landAt() agrees with
@@ -83,7 +88,7 @@ function extract(datPath, roll) {
     discoveries: [],
     scenery: [],
   };
-  const ownerPts = {}; // owner -> {huts:[], units:[], shamans:[]}
+  const ownerPts = {}; // owner -> {huts:[], units:[], shamans:[], buildings:[]}
   const stats = { total: 0, offLand: {} };
 
   const bump = (cat, ok) => {
@@ -106,7 +111,7 @@ function extract(datPath, roll) {
     const y = b.readInt16BE(off + 5);
     // Skip unused/corrupt slots with out-of-range coordinates
     if (x < 0 || x > 255 || y < 0 || y > 255) continue;
-    const w = toWorld(x, y, roll);
+    const w = toWorld(x, y, roll, fine);
     const ok = landAt(w.cx, w.cz);
     const color = owner >= 0 && owner < 4 ? COLORS[owner] : null;
 
@@ -116,25 +121,27 @@ function extract(datPath, roll) {
     } else if (type === 2 && (model === 1 || model === 2 || model === 3)) {
       out.huts.push({ x: w.x, z: w.z, stage: model });
       bump('huts', ok);
-      if (owner >= 0 && owner < 4) (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [] }).huts.push(w);
+      if (owner >= 0 && owner < 4) (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [], buildings: [] }).huts.push(w);
     } else if (type === 2 && BUILDING_MODELS[model] && color) {
       out.levelBuildings.push({ x: w.x, z: w.z, modelId: `${BUILDING_MODELS[model]}_${color}`, rotY: 0 });
       bump('buildings', ok);
-      if (owner >= 0 && owner < 4) (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [] }).huts.push(w);
+      if (owner >= 0 && owner < 4) (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [], buildings: [] }).buildings.push(w);
     } else if (type === 1) {
       if (model === 1) {
         out.wildmen.push({ x: w.x, z: w.z });
         bump('wildmen', ok);
-      } else if (model === 2 || model === 3) {
+      } else if ((model === 2 || model === 3 || model === 4 || model === 5 || model === 6) && owner >= 0 && owner < 4) {
+        // Brave/Warrior/Preacher/Spy/Firewarrior — all starting military units
         out.knights.push({ x: w.x, z: w.z });
         bump('knights', ok);
-        if (owner >= 0 && owner < 4) (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [] }).units.push(w);
+        (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [], buildings: [] }).units.push(w);
       } else if (model === 7 && owner >= 0 && owner < 4) {
-        (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [] }).shamans.push(w);
+        (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [], buildings: [] }).shamans.push(w);
       }
     } else if (type === 5) {
       // Non-tree scenery: stone heads, totems, pillars, portals, etc.
-      out.scenery.push({ x: w.x, z: w.z, model });
+      // Model 18/19 carry a variant byte at offset 16 (top/sub-level scenery num).
+      out.scenery.push({ x: w.x, z: w.z, model, variant: model >= 18 ? b[off + 16] : 0 });
       bump('scenery', ok);
     } else if (type === 6 && model === 6) {
       // Trigger record (all fields big-endian, 0-based byte offsets)
@@ -179,14 +186,17 @@ function extract(datPath, roll) {
     }
   }
 
-  // Infer spawn/general per tribe: shaman position, else hut centroid, else unit centroid
+  // Infer spawn/general per tribe. The shaman is the tribe leader and marks
+  // the canonical start position; fall back to the starting-army centroid,
+  // then hut/building clusters. (Huts now excludes towers/temples so distant
+  // structures can't drag the spawn off the settlement.)
   const centroid = (pts) => pts.length
     ? { x: pts.reduce((s, p) => s + p.x, 0) / pts.length, z: pts.reduce((s, p) => s + p.z, 0) / pts.length }
     : null;
   for (const [o, d] of Object.entries(ownerPts)) {
     const team = 'team' + (Number(o) + 1);
-    const general = d.shamans[0] ? { x: d.shamans[0].x, z: d.shamans[0].z } : centroid(d.huts) || centroid(d.units);
-    const spawn = centroid(d.huts) || centroid(d.units) || general;
+    const general = d.shamans[0] ? { x: d.shamans[0].x, z: d.shamans[0].z } : centroid(d.units) || centroid(d.huts) || centroid(d.buildings);
+    const spawn = d.shamans[0] || centroid(d.units) || centroid(d.huts) || centroid(d.buildings) || general;
     if (general) out.generals[team] = { x: Math.round(general.x * 100) / 100, z: Math.round(general.z * 100) / 100 };
     if (spawn) out.spawns[team] = { x: Math.round(spawn.x * 100) / 100, z: Math.round(spawn.z * 100) / 100 };
   }
@@ -200,7 +210,7 @@ for (let i = 0; i < LEVELS; i++) {
   const p = path.join(SRC, `levl${n}.dat`);
   if (!fs.existsSync(p)) { parts.push('null'); continue; }
   const roll = ROLLS[String(i + 1)] || { x: 0, z: 0 };
-  const { out, stats } = extract(p, roll);
+  const { out, stats } = extract(p, roll, FINE_OFF_W[i + 1]);
   const offTotal = Object.values(stats.offLand).reduce((a, b) => a + b, 0);
   console.log(`levl${n}: objs=${stats.total} trees=${out.trees.length} huts=${out.huts.length} bldgs=${out.levelBuildings.length} knights=${out.knights.length} wildmen=${out.wildmen.length} trig=${out.triggers.length} fx=${out.effects.length} disc=${out.discoveries.length} scen=${out.scenery.length} spawns=${Object.keys(out.spawns).join(',')} offLand=${offTotal}${offTotal ? ' ' + JSON.stringify(stats.offLand) : ''}`);
   parts.push(JSON.stringify(out));
@@ -256,7 +266,7 @@ export interface ClassicLevelEntityData {
     triggerType: number;
     mana: number;
   }[];
-  scenery: { x: number; z: number; model: number }[];
+  scenery: { x: number; z: number; model: number; variant: number }[];
 }
 
 export const CLASSIC_LEVEL_ENTITIES: readonly (ClassicLevelEntityData | null)[] = [

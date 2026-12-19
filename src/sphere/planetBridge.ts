@@ -173,9 +173,19 @@ function buildSphereSource(level: LevelHeightmap): ImportedHeightmapSource {
     seaLevelWord: level.seaLevelWord,
     heightScale: level.heightScale,
     rawWords: level.words,
-    // Entities stay empty: the flat game renders its own units/buildings, so
-    // the engine must not duplicate them as placed objects.
-    entities: EMPTY_BASTION_ENTITIES,
+    // Units/buildings stay empty: the flat game renders its own, so the
+    // engine must not duplicate them as placed objects. Scenery props
+    // (stone heads, totems, dormant trees) have no flat-engine equivalent,
+    // so they are passed through as sphere decorations.
+    entities: {
+      ...EMPTY_BASTION_ENTITIES,
+      scenery: (level.entities?.scenery ?? []).map((s) => ({
+        x: s.x,
+        z: s.z,
+        model: s.model,
+        variant: s.variant,
+      })),
+    },
     entityWorldScale: scale,
     entityZOffset: zOffset,
   };

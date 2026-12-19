@@ -1330,3 +1330,143 @@ export function createMysticShamanSpawnGroup(
 }
 
 
+
+/**
+ * Carved stone head / totem worship idol on a stepped plinth — matches the
+ * classic Populous stone head scenery object (model 9).
+ */
+export function createStoneHeadGroup(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'StoneHead';
+
+  const stoneMat = new THREE.MeshStandardMaterial({ color: '#6e6a63', roughness: 0.95, flatShading: true });
+  const darkStoneMat = new THREE.MeshStandardMaterial({ color: '#4c4a45', roughness: 0.97, flatShading: true });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: '#7ef0ff',
+    emissive: '#38bdf8',
+    emissiveIntensity: 1.6,
+    roughness: 0.3,
+  });
+
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.2, 0.5, 6), darkStoneMat);
+  plinth.position.y = 0.12;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  group.add(plinth);
+
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.52, 1.9, 6), stoneMat);
+  pillar.position.y = 1.35;
+  pillar.castShadow = true;
+  group.add(pillar);
+
+  // Carved head block with brow ridge and glowing eyes
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.8), stoneMat);
+  head.position.y = 2.85;
+  head.castShadow = true;
+  group.add(head);
+
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.2, 0.86), darkStoneMat);
+  brow.position.y = 3.22;
+  group.add(brow);
+
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 4), darkStoneMat);
+  nose.position.set(0, 2.82, 0.46);
+  nose.rotation.x = Math.PI / 2.6;
+  group.add(nose);
+
+  for (const sx of [-0.24, 0.24]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), glowMat);
+    eye.position.set(sx, 2.92, 0.41);
+    group.add(eye);
+  }
+
+  // Totem teeth along the base of the head
+  for (let i = -2; i <= 2; i++) {
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 4), darkStoneMat);
+    tooth.position.set(i * 0.17, 2.28, 0.42);
+    tooth.rotation.x = Math.PI;
+    group.add(tooth);
+  }
+
+  return group;
+}
+
+/**
+ * Bare dead tree — classic dormant-tree scenery (model 17).
+ */
+export function createDormantTreeGroup(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'DormantTree';
+
+  const barkMat = new THREE.MeshStandardMaterial({ color: '#5a4632', roughness: 1, flatShading: true });
+
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.3, 2.6, 6), barkMat);
+  trunk.position.y = 1.3;
+  trunk.rotation.z = 0.12;
+  trunk.castShadow = true;
+  group.add(trunk);
+
+  const branchGeo = new THREE.CylinderGeometry(0.05, 0.11, 1.5, 5);
+  const branches: Array<[number, number, number, number]> = [
+    [0.9, 1.1, 0.7, -0.9],
+    [-0.8, 1.6, -0.5, 0.8],
+    [0.5, 2.0, -0.8, 0.5],
+    [-0.4, 2.3, 0.6, -0.6],
+  ];
+  for (const [bx, by, bz, tilt] of branches) {
+    const branch = new THREE.Mesh(branchGeo, barkMat);
+    branch.position.set(bx, by, bz);
+    branch.rotation.z = tilt;
+    branch.rotation.x = bx * 0.4;
+    branch.castShadow = true;
+    group.add(branch);
+  }
+
+  return group;
+}
+
+/**
+ * Weathered standing stone pillar / rock spire — classic top-level scenery
+ * (models 18/19, variants 39-44).
+ */
+export function createStonePillarGroup(variant = 0): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'StonePillar';
+
+  const stoneMat = new THREE.MeshStandardMaterial({ color: '#5f6470', roughness: 0.94, flatShading: true });
+  const mossMat = new THREE.MeshStandardMaterial({ color: '#4a5d43', roughness: 1, flatShading: true });
+
+  const height = 2.2 + (variant % 3) * 0.9;
+  const radius = 0.42 + (variant % 2) * 0.18;
+
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.55, radius, height, 5), stoneMat);
+  pillar.position.y = height / 2;
+  pillar.rotation.y = variant * 0.7;
+  pillar.castShadow = true;
+  pillar.receiveShadow = true;
+  group.add(pillar);
+
+  // Chunky capstone
+  const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.85, 0), stoneMat);
+  cap.position.y = height + radius * 0.35;
+  cap.scale.y = 0.7;
+  cap.castShadow = true;
+  group.add(cap);
+
+  // Moss patch near the base
+  const moss = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.9, 0), mossMat);
+  moss.position.y = radius * 0.8;
+  moss.scale.set(1.1, 0.4, 1.1);
+  group.add(moss);
+
+  // Extra flank rock for taller variants
+  if (variant >= 3) {
+    const flank = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.7, 0), stoneMat);
+    flank.position.set(radius * 1.3, radius * 0.6, radius * 0.4);
+    flank.scale.y = 1.6;
+    flank.castShadow = true;
+    group.add(flank);
+  }
+
+  return group;
+}

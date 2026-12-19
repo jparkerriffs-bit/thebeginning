@@ -9,6 +9,12 @@ const LEVELS = 25;
 // edge-adjacent land would land on opposite sides of the dome. Rolling the
 // source grid moves the unavoidable cut to the lowest-land column/row pair.
 const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.json'), 'utf8'));
+// Fine sub-cell offsets (in 128-source-cell units) translating each map's
+// land centroid onto the dome center without rotating it. Computed by
+// compute_fine_offsets.cjs; entity shifts live in classic_fine_offsets.json.
+const FINE_OFF = JSON.parse(
+  fs.readFileSync(path.join(__dirname, 'classic_fine_offsets.json'), 'utf8')
+).fine;
 
 // Inset margin (in 256-grid cells) so land never touches the world edge.
 // Multiplayer maps keep a water border; the spherical projection pinches
@@ -17,7 +23,7 @@ const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.jso
 const CLASSIC_MAP_INSET = 24;
 const ACTIVE_SPAN = 256 - CLASSIC_MAP_INSET * 2; // 208
 
-function convert(datPath, roll) {
+function convert(datPath, roll, fine) {
   const b = fs.readFileSync(datPath);
   // Land heights: 0x0 - 0x7FFF = 16384 signed WORDs = 128x128
   const raw = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + 0x8000));
@@ -55,8 +61,8 @@ function convert(datPath, roll) {
       if (gx >= CLASSIC_MAP_INSET && gx < 256 - CLASSIC_MAP_INSET &&
           gz >= CLASSIC_MAP_INSET && gz < 256 - CLASSIC_MAP_INSET) {
         // Map the active span onto the 128x128 source grid
-        const fx = ((gx - CLASSIC_MAP_INSET + 0.5) / ACTIVE_SPAN) * 128 - 0.5;
-        const fz = ((gz - CLASSIC_MAP_INSET + 0.5) / ACTIVE_SPAN) * 128 - 0.5;
+        const fx = ((gx - CLASSIC_MAP_INSET + 0.5) / ACTIVE_SPAN) * 128 - 0.5 + (fine ? fine.x : 0);
+        const fz = ((gz - CLASSIC_MAP_INSET + 0.5) / ACTIVE_SPAN) * 128 - 0.5 + (fine ? fine.z : 0);
         const h = sample(fx, fz);
         // Original: 0 = sea level, >0 = land height (max ~1408).
         // Water cells get a fixed seabed depth below our sea level (120);
@@ -84,7 +90,7 @@ for (let i = 0; i < LEVELS; i++) {
     continue;
   }
   const roll = ROLLS[String(i + 1)] || { x: 0, z: 0 };
-  parts.push(JSON.stringify(convert(p, roll)));
+  parts.push(JSON.stringify(convert(p, roll, FINE_OFF[i + 1])));
   console.log('converted levl' + n, 'roll', roll.x + ',' + roll.z);
 }
 

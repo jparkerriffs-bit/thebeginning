@@ -103,6 +103,16 @@ export interface BastionTreeEntity {
   rotY?: number;
 }
 
+export interface BastionSceneryEntity {
+  x: number;
+  z: number;
+  /** Original Populous scenery model id (5=scenery type): 9=stone head/totem,
+   *  17=dormant tree, 18=top-level pillar/rock, etc. */
+  model: number;
+  /** Variant byte for models 18/19 (pillar/rock style 39-44). */
+  variant?: number;
+}
+
 export interface BastionLevelEntities {
   spawns: Array<{ team: number; x: number; z: number }>;
   generals: Array<{ team: number; x: number; z: number }>;
@@ -110,6 +120,7 @@ export interface BastionLevelEntities {
   wildmen: BastionEntityPoint[];
   huts: BastionEntityPoint[];
   knights: BastionEntityPoint[];
+  scenery?: BastionSceneryEntity[];
 }
 
 export interface BastionLevelData {
@@ -166,7 +177,10 @@ export type PlaceableObjectType =
   | 'hut-blue'
   | 'hut-green'
   | 'hut-red'
-  | 'hut-yellow';
+  | 'hut-yellow'
+  | 'scenery-stone-head'
+  | 'scenery-dormant-tree'
+  | 'scenery-pillar';
 
 export interface PlacedWorldObject {
   id: string;
@@ -175,6 +189,8 @@ export interface PlacedWorldObject {
   label: string;
   dir: [number, number, number];
   yaw: number;
+  /** Optional scenery variant (e.g. pillar style from classic level files). */
+  variant?: number;
 }
 
 export interface SerializedPlanetV1 {

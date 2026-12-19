@@ -233,6 +233,7 @@ function buildClassicEntities(
     entities.trees = data.trees.map((t) => ({ ...t }));
     entities.huts = data.huts.map((h) => ({ ...h }));
     entities.levelBuildings = data.levelBuildings.map((b) => ({ ...b }));
+    entities.scenery = data.scenery.map((s) => ({ ...s }));
     return entities;
   }
 

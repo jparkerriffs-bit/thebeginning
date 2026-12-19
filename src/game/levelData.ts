@@ -127,6 +127,9 @@ export interface LevelEntitiesData {
   trees: LevelTreePlacement[];
   huts: LevelHutPlacement[];
   levelBuildings?: LevelBuildingPlacement[];
+  /** Neutral scenery props decoded from classic level files (stone heads,
+   *  totems, dormant trees, pillars). Rendered as sphere decorations. */
+  scenery?: { x: number; z: number; model: number; variant: number }[];
   hideGeneralSpawnPoints?: boolean;
   suppressDefaultWildmen?: boolean;
   disableRivalBaseBuilding?: boolean;
@@ -188,6 +191,7 @@ export function cloneLevelEntities(
     levelBuildings: (entities.levelBuildings ?? []).map((building) => ({
       ...building,
     })),
+    scenery: (entities.scenery ?? []).map((s) => ({ ...s })),
     ...(entities.hideGeneralSpawnPoints ? { hideGeneralSpawnPoints: true } : {}),
     ...(entities.suppressDefaultWildmen ? { suppressDefaultWildmen: true } : {}),
     ...(entities.disableRivalBaseBuilding

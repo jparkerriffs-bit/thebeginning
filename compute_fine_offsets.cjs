@@ -1,0 +1,73 @@
+// Computes per-level fine offsets that translate each classic map's land
+// centroid onto the dome center (world 0,-38) WITHOUT rotating it.
+// fine.x/fine.z are in 128-source-cell units applied to the heightmap
+// sampling; world.x/world.z are the identical shift applied to entities.
+const fs = require('fs');
+const path = require('path');
+
+const SRC = 'C:/Program Files (x86)/Bullfrog/Populous/levels';
+const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.json'), 'utf8'));
+
+const CELL_X = 342.6 / 255, HALF_X = 171.3;
+const CELL_Z = 288.6 / 255, MIN_Z = -182.3;
+const INSET = 24, ASPAN = 208;
+const SCL_X = (ASPAN / 128) * CELL_X; // world units per rolled-128 x cell
+const SCL_Z = (ASPAN / 128) * CELL_Z;
+
+// rolled col c -> 256-grid gx -> world x  (fine = 0)
+const colToWorldX = (c) => (INSET + ((c + 0.5) / 128) * ASPAN - 0.5) * CELL_X - HALF_X;
+const rowToWorldZ = (r) => (INSET + ((r + 0.5) / 128) * ASPAN - 0.5) * CELL_Z + MIN_Z;
+
+const fine = {}, fineW = {};
+for (let n = 1; n <= 25; n++) {
+  const b = fs.readFileSync(path.join(SRC, `levl20${String(n).padStart(2, '0')}.dat`));
+  const raw = new Int16Array(b.slice(0, 0x8000).buffer.slice(0, 0x8000));
+  const r = ROLLS[String(n)];
+  const at = (x, y) => raw[(((y + r.z) % 128 + 128) % 128) * 128 + (((x + r.x) % 128 + 128) % 128)];
+
+  // Land centroid (h > 20 ~ word > 130) and full land bbox (h > 0 ~ word > 120)
+  let sx = 0, sz = 0, cnt = 0;
+  let cminx = 999, cmaxx = -1, cminy = 999, cmaxy = -1;
+  let bminx = 999, bmaxx = -1, bminy = 999, bmaxy = -1;
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+    const h = at(x, y);
+    if (h > 20) {
+      sx += x; sz += y; cnt++;
+      if (x < cminx) cminx = x; if (x > cmaxx) cmaxx = x;
+      if (y < cminy) cminy = y; if (y > cmaxy) cmaxy = y;
+    }
+    if (h > 0) {
+      if (x < bminx) bminx = x; if (x > bmaxx) bmaxx = x;
+      if (y < bminy) bminy = y; if (y > bmaxy) bmaxy = y;
+    }
+  }
+  const mcx = sx / cnt, mcz = sz / cnt;
+  const wcx = colToWorldX(mcx), wcz = rowToWorldZ(mcz);
+
+  // Desired world shift: land centroid -> (0, -38)
+  const wdx = -wcx, wdz = -38 - wcz;
+  // Terrain achieves world shift = (-fine.x * SCL_X, -fine.z * SCL_Z)
+  let fx = wdx / -SCL_X, fz = wdz / -SCL_Z;
+
+  // Clamp so the visible sample window keeps ALL land (h>0) inside.
+  // Output gx samples fx = base + fine.x over approx [-0.2, 127.2]; content at
+  // rolled col c is visible iff c in [fine.x - 0.2, fine.x + 127.2].
+  const clampFine = (f, lo, hi) => {
+    // need [lo,hi] subset of [f-0.2, f+127.2]  =>  f <= lo+0.2 and f >= hi-127.2
+    const fLo = hi - 127.2, fHi = lo + 0.2;
+    return Math.max(fLo, Math.min(fHi, f));
+  };
+  fx = clampFine(fx, bminx, bmaxx);
+  fz = clampFine(fz, bminy, bmaxy);
+
+  fine[n] = { x: +fx.toFixed(2), z: +fz.toFixed(2) };
+  // Entities must shift by the ACHIEVED terrain shift (post-clamp), not the
+  // desired one, or they desync from the heightmap.
+  fineW[n] = { x: +(-fx * SCL_X).toFixed(2), z: +(-fz * SCL_Z).toFixed(2) };
+  const visX0 = fx - 0.2, visX1 = fx + 127.2;
+  const visZ0 = fz - 0.2, visZ1 = fz + 127.2;
+  const ok = bminx >= visX0 - 0.5 && bmaxx <= visX1 + 0.5 && bminy >= visZ0 - 0.5 && bmaxy <= visZ1 + 0.5;
+  console.log(`L${String(n).padStart(2, '0')} fine(${fx.toFixed(1)},${fz.toFixed(1)}) worldShift(${wdx.toFixed(1)},${wdz.toFixed(1)}) landBBox(${bminx}-${bmaxx},${bminy}-${bmaxy}) visWin(${visX0.toFixed(0)}-${visX1.toFixed(0)},${visZ0.toFixed(0)}-${visZ1.toFixed(0)}) ${ok ? 'OK' : 'CLIPPED'}`);
+}
+fs.writeFileSync(path.join(__dirname, 'classic_fine_offsets.json'), JSON.stringify({ fine, world: fineW }));
+console.log('wrote classic_fine_offsets.json');
