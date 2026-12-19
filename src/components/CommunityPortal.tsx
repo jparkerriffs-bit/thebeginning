@@ -1,25 +1,33 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bot,
   Check,
   ChevronRight,
+  CloudRain,
+  Coins,
+  Crown,
   Download,
   ExternalLink,
   Eye,
   Flag,
+  Globe,
   Inbox,
+  Map,
   MessageSquare,
   Newspaper,
   Plus,
   Radio,
   RefreshCw,
   Shield,
+  Sparkles,
   Swords,
   Trash2,
   Trophy,
   Tv,
   Upload,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import { LevelHeightmap, parseLevelFile } from '../game/levelData';
@@ -118,11 +126,90 @@ interface CommunityPortalProps {
 
 const PORTAL_NAV: ReadonlyArray<{ id: PortalTabId; label: string }> = [
   { id: 'main', label: 'Main Page' },
-  { id: 'news', label: 'News' },
+  { id: 'news', label: 'Welcome' },
   { id: 'forum', label: 'Forum' },
   { id: 'downloads', label: 'Downloads' },
   { id: 'links', label: 'Links' },
   { id: 'clans', label: 'Clans' },
+];
+
+const LANDING_FEATURES: ReadonlyArray<{
+  icon: typeof Globe;
+  title: string;
+  body: string;
+}> = [
+  {
+    icon: Globe,
+    title: 'A World Reforged',
+    body: 'Battles play out across a living spherical planet — rolling terrain, GPU-driven weather, and a shaman’s-eye view of the realm below.',
+  },
+  {
+    icon: Users,
+    title: 'The MatchMaker Village',
+    body: 'A persistent 3D village hub where every hut is a lobby. Create or join games for up to 8 players, set alliances or free-for-all, rotate spawns, and pick your mods.',
+  },
+  {
+    icon: Crown,
+    title: 'Eight Legendary Generals',
+    body: 'Black Wizard, Crimson Shaman, Sunlight Wizard, Green Wizard, Solar Warlord, Jade Oracle, Iron Dreadlord, and Jotunn God of Ice & Snow — each with distinct presence on the field.',
+  },
+  {
+    icon: Wand2,
+    title: 'The Full Spellbook',
+    body: 'All 12 classic spells — Convert, Blast, Ghost Army, Swarm, Landbridge, Lightning, Tornado, Flatten, Earthquake, Erode, Firestorm, and Volcano — with a rebindable hotkey editor and Guard Tower range bonuses.',
+  },
+  {
+    icon: Coins,
+    title: 'Authentic Populous Economy',
+    body: 'Grow tribes to the 199 population cap for maximum mana, train Knights, Warriors, and Firewarriors, and queue up to 6 gather-and-drop orders per Knight.',
+  },
+  {
+    icon: Shield,
+    title: 'Tribes, Alliances & Ranked Ladder',
+    body: 'Eight tribe colors, FFA or four alliance groups, and an old-school win/loss ratio ladder that records every ranked match.',
+  },
+  {
+    icon: Trophy,
+    title: 'Clans & Clan Wars',
+    body: 'Forge a clan, wear your [TAG] in the MatchMaker, and unlock Ranked Clan Games when two or more tagged players share a hut.',
+  },
+  {
+    icon: Bot,
+    title: 'Singleplayer Campaign',
+    body: 'Face AI tribes across custom campaign worlds in Standard, Hard, or Master difficulty — with a peaceful 3-minute opening and fair expansion up to the pop cap.',
+  },
+  {
+    icon: Map,
+    title: 'Level Editor & Custom Maps',
+    body: 'Build worlds in the Level Editor, export .json/.dat files, and submit them for staff review — approved maps go live in the MatchMaker Level dropdown.',
+  },
+  {
+    icon: CloudRain,
+    title: 'Living Atmosphere',
+    body: 'Dynamic spherical weather, tribal totem iconography, and a fully orchestrated soundtrack that shuffles across every map you play.',
+  },
+];
+
+const LANDING_MODES: ReadonlyArray<{
+  icon: typeof Swords;
+  title: string;
+  body: string;
+}> = [
+  {
+    icon: Swords,
+    title: 'Multiplayer Huts',
+    body: 'Gather your warband in a village hut and launch ranked or casual matches on Pressured Point or any community map.',
+  },
+  {
+    icon: Bot,
+    title: 'AI Skirmish & Training',
+    body: 'Practice spell timings and build orders against AI generals that expand, raid, and defend like real opponents.',
+  },
+  {
+    icon: Sparkles,
+    title: 'Community Creations',
+    body: 'Download approved custom maps, watch live streams embedded in the portal, and discuss tactics in the Forum.',
+  },
 ];
 
 function formatDate(ts: { toDate: () => Date } | null): string {
@@ -143,8 +230,8 @@ export function CommunityPortal({
   isCreator,
   initialTab = 'main',
   onReturnToMatchMaker,
-  onOpenCampaign: _onOpenCampaign,
-  onOpenLevelEditor: _onOpenLevelEditor,
+  onOpenCampaign,
+  onOpenLevelEditor,
   onProfileClanUpdated,
 }: CommunityPortalProps) {
   const [activeTab, setActiveTab] = useState<PortalTabId>(initialTab);
@@ -1664,13 +1751,152 @@ export function CommunityPortal({
 
           {/* ======================= NEWS ======================= */}
           {activeTab === 'news' && (
-            <div className="space-y-5">
+            <div className="space-y-10">
+              {/* ============ LANDING HERO ============ */}
+              <section className="relative overflow-hidden rounded-3xl border border-[#f6c959]/20 bg-[#0d1726]/70 px-6 py-12 text-center shadow-[0_20px_60px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md sm:px-12 sm:py-16">
+                <div className="pointer-events-none absolute -top-28 left-1/2 h-72 w-[42rem] max-w-full -translate-x-1/2 rounded-full bg-[#f6c959]/10 blur-3xl" />
+                <div className="pointer-events-none absolute -bottom-32 -left-20 h-60 w-60 rounded-full bg-[#62a9e8]/10 blur-3xl" />
+                <div className="pointer-events-none absolute -bottom-32 -right-20 h-60 w-60 rounded-full bg-[#f6c959]/10 blur-3xl" />
+                <div className="relative">
+                  <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#f6c959]/40 bg-[#f6c959]/10 text-[#f6c959] shadow-[0_0_30px_rgba(246,201,89,0.25)]">
+                    <Globe className="h-8 w-8" />
+                  </div>
+                  <h2 className="font-display text-4xl font-bold tracking-[-0.02em] text-[#f7f9fc] sm:text-5xl">
+                    Reincarnated{' '}
+                    <span className="bg-gradient-to-r from-[#f6c959] to-[#ffe8ad] bg-clip-text text-transparent">
+                      The Ending
+                    </span>
+                  </h2>
+                  <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-[#a1a1aa] sm:text-base">
+                    A faithful, ground-up reimagining of Populous — real-time
+                    tribe warfare across a spherical world, forged in the
+                    MatchMaker village and tempered by ranked ladders, clans,
+                    campaigns, and a community of mapmakers.
+                  </p>
+                  <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={onReturnToMatchMaker}
+                      className="cursor-pointer rounded-xl border border-[#f6c959]/60 bg-gradient-to-b from-[#f3cb60] to-[#c7952d] px-6 py-2.5 text-sm font-bold tracking-wide text-[#10141c] shadow-[0_8px_24px_rgba(246,201,89,0.3)] transition-[filter,box-shadow] hover:brightness-110 hover:shadow-[0_8px_30px_rgba(246,201,89,0.45)]"
+                    >
+                      Enter the MatchMaker
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onOpenCampaign}
+                      className="cursor-pointer rounded-xl border border-white/15 bg-white/[0.06] px-6 py-2.5 text-sm font-semibold text-[#e6edf5] backdrop-blur-sm transition-colors hover:border-white/25 hover:bg-white/[0.1]"
+                    >
+                      Singleplayer Campaign
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onOpenLevelEditor}
+                      className="cursor-pointer rounded-xl border border-white/15 bg-white/[0.06] px-6 py-2.5 text-sm font-semibold text-[#e6edf5] backdrop-blur-sm transition-colors hover:border-white/25 hover:bg-white/[0.1]"
+                    >
+                      Level Editor
+                    </button>
+                  </div>
+                  <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
+                    {[
+                      '8 Generals',
+                      '12 Spells',
+                      '199 Pop Cap',
+                      '8 Tribe Colors',
+                      '8-Player Huts',
+                      'Ranked Ladder',
+                    ].map((chip) => (
+                      <span
+                        key={chip}
+                        className="rounded-full border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] font-semibold text-[#a1a1aa]"
+                      >
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              {/* ============ FEATURE GRID ============ */}
+              <section>
+                <div className="mb-4 flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f6c959]/10 text-[#f6c959]">
+                    <Sparkles className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h3 className="font-display text-base font-bold tracking-[-0.01em] text-[#f2f6fb]">
+                      Everything In The Box
+                    </h3>
+                    <p className="text-[11px] text-[#a1a1aa]">
+                      The systems that make this its own game.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {LANDING_FEATURES.map((feature) => {
+                    const FeatureIcon = feature.icon;
+                    return (
+                      <article
+                        key={feature.title}
+                        className="group rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md transition-colors hover:border-[#f6c959]/30"
+                      >
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#f6c959]/25 bg-[#f6c959]/10 text-[#f6c959] transition-transform group-hover:scale-105">
+                          <FeatureIcon className="h-5 w-5" />
+                        </span>
+                        <h4 className="mt-3 font-display text-sm font-bold text-[#f2f6fb]">
+                          {feature.title}
+                        </h4>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#a1a1aa]">
+                          {feature.body}
+                        </p>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* ============ MODES ============ */}
+              <section>
+                <div className="mb-4 flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#62a9e8]/10 text-[#62a9e8]">
+                    <Swords className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h3 className="font-display text-base font-bold tracking-[-0.01em] text-[#f2f6fb]">
+                      Three Ways To Play
+                    </h3>
+                    <p className="text-[11px] text-[#a1a1aa]">
+                      Whether you came for war, practice, or creation.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  {LANDING_MODES.map((mode) => {
+                    const ModeIcon = mode.icon;
+                    return (
+                      <article
+                        key={mode.title}
+                        className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md"
+                      >
+                        <ModeIcon className="h-5 w-5 text-[#62a9e8]" />
+                        <h4 className="mt-3 font-display text-sm font-bold text-[#f2f6fb]">
+                          {mode.title}
+                        </h4>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#a1a1aa]">
+                          {mode.body}
+                        </p>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* ============ DISPATCHES ============ */}
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#f7f9fc]">
-                    News & Patch Dispatches
+                  <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#f7f9fc]">
+                    Dispatches
                   </h2>
-                  <p className="text-xs text-[#8ba0b8]">
+                  <p className="text-xs text-[#a1a1aa]">
                     Official updates, ladder seasons, and community tournaments.
                   </p>
                 </div>
