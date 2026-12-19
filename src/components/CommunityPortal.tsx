@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -180,6 +180,7 @@ export function CommunityPortal({
   const [replyDraft, setReplyDraft] = useState('');
 
   // Clans state
+  const clanNameInputRef = useRef<HTMLInputElement | null>(null);
   const [clanNameDraft, setClanNameDraft] = useState('');
   const [clanTagDraft, setClanTagDraft] = useState('');
   const [clanDescDraft, setClanDescDraft] = useState('');
@@ -975,10 +976,10 @@ export function CommunityPortal({
                   setSelectedPost(null);
                   setErrorMessage(null);
                 }}
-                className={`cursor-pointer whitespace-nowrap border-b-2 px-3 py-1.5 text-xs font-semibold tracking-wide transition-colors ${
+                className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all ${
                   active
-                    ? 'border-[#f6c959] text-[#fff2c2]'
-                    : 'border-transparent text-[#96abc2] hover:text-[#e6edf5]'
+                    ? 'bg-[#f6c959]/15 text-[#ffe8ad] shadow-[inset_0_0_0_1px_rgba(246,201,89,0.35),0_0_14px_rgba(246,201,89,0.18)]'
+                    : 'text-[#96abc2] hover:bg-white/[0.06] hover:text-[#e6edf5]'
                 }`}
               >
                 {item.label}
@@ -998,10 +999,10 @@ export function CommunityPortal({
                 setSelectedPost(null);
                 setErrorMessage(null);
               }}
-              className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-1.5 text-xs font-semibold tracking-wide transition-colors ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all ${
                 activeTab === 'inbox'
-                  ? 'border-[#f6c959] text-[#fff2c2]'
-                  : 'border-transparent text-[#96abc2] hover:text-[#e6edf5]'
+                  ? 'bg-[#f6c959]/15 text-[#ffe8ad] shadow-[inset_0_0_0_1px_rgba(246,201,89,0.35),0_0_14px_rgba(246,201,89,0.18)]'
+                  : 'text-[#96abc2] hover:bg-white/[0.06] hover:text-[#e6edf5]'
               }`}
             >
               <Inbox className="h-3.5 w-3.5" />
@@ -1040,28 +1041,30 @@ export function CommunityPortal({
       {/* Main Scrollable Content */}
       <main className="flex-1 overflow-y-auto px-5 py-6">
         <div className="mx-auto max-w-6xl space-y-6">
-          {/* Status / Error Banner */}
+          {/* Floating Status / Error Toasts */}
           {errorMessage && (
-            <div className="flex items-center justify-between rounded border border-red-500/50 bg-red-950/40 px-4 py-2.5 text-xs text-red-200">
-              <span>{errorMessage}</span>
+            <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-red-400/25 border-l-4 border-l-red-400/70 bg-[#1a0f14]/90 py-2.5 pl-4 pr-3 text-xs text-red-100 shadow-2xl backdrop-blur-md">
+              <span className="flex-1">{errorMessage}</span>
               <button
                 type="button"
                 onClick={() => setErrorMessage(null)}
-                className="cursor-pointer text-red-300 hover:text-white"
+                className="cursor-pointer rounded-full p-1 text-red-300/80 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label="Dismiss error"
               >
-                Dismiss
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
           {statusMessage && (
-            <div className="flex items-center justify-between rounded border border-emerald-500/40 bg-emerald-950/35 px-4 py-2.5 text-xs text-emerald-200">
-              <span>{statusMessage}</span>
+            <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-emerald-400/25 border-l-4 border-l-emerald-400/70 bg-[#0d1a14]/90 py-2.5 pl-4 pr-3 text-xs text-emerald-100 shadow-2xl backdrop-blur-md">
+              <span className="flex-1">{statusMessage}</span>
               <button
                 type="button"
                 onClick={() => setStatusMessage(null)}
-                className="cursor-pointer text-emerald-300 hover:text-white"
+                className="cursor-pointer rounded-full p-1 text-emerald-300/80 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label="Dismiss message"
               >
-                Dismiss
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
@@ -2823,16 +2826,16 @@ export function CommunityPortal({
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#f7f9fc]">
+                  <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#f7f9fc]">
                     Clans & MatchMaker Clan Tags
                   </h2>
-                  <p className="text-xs text-[#8ba0b8]">
+                  <p className="text-xs text-[#a1a1aa]">
                     Create a clan, equip your [TAG] in MatchMaker, and unlock
                     Ranked Clan Games whenever teammates share a tag in a Hut.
                   </p>
                 </div>
                 {myClan && profile && (
-                  <div className="flex flex-wrap items-center gap-2 rounded border border-[#c8a048]/50 bg-[#1a150b] px-3.5 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#f6c959]/25 bg-[#f6c959]/[0.07] px-4 py-2.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md">
                     <Shield className="h-4 w-4 text-[#f6c959]" />
                     <span className="font-semibold text-[#ffe8ad]">
                       [{myClan.tag}] {myClan.name}
@@ -2841,7 +2844,7 @@ export function CommunityPortal({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleToggleWearTag()}
-                      className="cursor-pointer rounded border border-[#c8a048]/70 bg-[#2e230f] px-2.5 py-1 text-[11px] font-semibold text-[#ffe399] hover:bg-[#3f3015] disabled:opacity-50"
+                      className="cursor-pointer rounded-lg border border-[#f6c959]/40 bg-[#f6c959]/10 px-3 py-1 text-[11px] font-semibold text-[#ffe399] transition-colors hover:bg-[#f6c959]/20 disabled:opacity-50"
                     >
                       {profile.clanTag ? 'Hide Tag in MatchMaker' : 'Wear Tag in MatchMaker'}
                     </button>
@@ -2849,7 +2852,7 @@ export function CommunityPortal({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleLeaveClan(myClan)}
-                      className="cursor-pointer rounded border border-rose-500/40 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-950/50 disabled:opacity-50"
+                      className="cursor-pointer rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-1 text-[11px] font-semibold text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
                     >
                       Leave Clan
                     </button>
@@ -2859,32 +2862,60 @@ export function CommunityPortal({
 
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 {/* Left 2 cols: Clan Leaderboard & Roster */}
-                <section className="lg:col-span-2 rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px]">
-                  <div className="flex items-center justify-between border-b border-[#1d2b3c] px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <Users className="h-4 w-4 text-[#f6c959]" />
-                      <h3 className="text-sm font-bold text-[#f2f6fb]">
-                        Clan Standings (Win/Loss Ratio)
+                <section className="lg:col-span-2 rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f6c959]/10 text-[#f6c959]">
+                        <Users className="h-4 w-4" />
+                      </span>
+                      <h3 className="font-display text-sm font-bold tracking-[-0.01em] text-[#f2f6fb]">
+                        Clan Standings
                       </h3>
+                      <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-[#a1a1aa]">
+                        Win/Loss Ratio
+                      </span>
                     </div>
-                    <span className="text-[11px] text-[#8398b0] tabular-nums">
+                    <span className="text-[11px] text-[#a1a1aa] tabular-nums">
                       {clans.length} {clans.length === 1 ? 'clan' : 'clans'}
                     </span>
                   </div>
 
                   {clans.length === 0 ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#8398b0]">
-                      No clans exist yet. Use the form on the right to establish
-                      the first Clan of Reincarnated The Ending!
+                    <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+                      <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] text-[#5b7191]">
+                        <Shield className="h-7 w-7" />
+                      </span>
+                      <div>
+                        <div className="font-display text-base font-bold tracking-[-0.01em] text-[#e8eef6]">
+                          No Clans Forged Yet
+                        </div>
+                        <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#a1a1aa]">
+                          Be the first to found a clan — name it, tag it, and
+                          wear your [TAG] in MatchMaker.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clanNameInputRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'center',
+                          });
+                          clanNameInputRef.current?.focus();
+                        }}
+                        className="cursor-pointer rounded-lg border border-[#f6c959]/40 bg-[#f6c959]/10 px-4 py-1.5 text-xs font-semibold text-[#ffe399] transition-colors hover:bg-[#f6c959]/20"
+                      >
+                        Forge Your Clan
+                      </button>
                     </div>
                   ) : (
-                    <div className="divide-y divide-[#172230]">
+                    <div className="divide-y divide-white/[0.05] px-2 py-1">
                       {clans.map((clan, idx) => {
                         const isMember = profile?.clanId === clan.id;
                         const isExpanded = selectedClanId === clan.id;
                         const ratio = computeWinLossRatio(clan.wins, clan.losses);
                         return (
-                          <div key={clan.id} className="px-4 py-3.5">
+                          <div key={clan.id} className="rounded-xl px-3 py-3.5 transition-colors hover:bg-white/[0.03]">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="min-w-0 space-y-0.5">
                                 <div className="flex items-center gap-2">
@@ -2898,7 +2929,7 @@ export function CommunityPortal({
                                     {clan.name}
                                   </span>
                                 </div>
-                                <div className="text-[11px] text-[#8398b0] tabular-nums">
+                                <div className="text-[11px] text-[#a1a1aa] tabular-nums">
                                   Leader: {clan.leaderName} · {clan.memberCount}{' '}
                                   {clan.memberCount === 1 ? 'member' : 'members'}{' '}
                                   · {clan.wins}W-{clan.losses}L · Ratio{' '}
@@ -2907,7 +2938,7 @@ export function CommunityPortal({
                                   </span>
                                 </div>
                                 {clan.description && (
-                                  <p className="pt-1 text-xs text-[#a5b8cc]">
+                                  <p className="pt-1 text-xs text-[#a1a1aa]">
                                     {clan.description}
                                   </p>
                                 )}
@@ -2917,7 +2948,7 @@ export function CommunityPortal({
                                 <button
                                   type="button"
                                   onClick={() => void handleInspectClan(clan.id)}
-                                  className="cursor-pointer rounded border border-[#2a3c52] bg-[#101926] px-2.5 py-1 text-[11px] font-semibold text-[#b8cae0] hover:border-[#4c6a8e]"
+                                  className="cursor-pointer rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] font-semibold text-[#c3d2e4] transition-colors hover:border-white/20 hover:bg-white/[0.09]"
                                 >
                                   {isExpanded ? 'Hide Roster' : 'Roster'}
                                 </button>
@@ -2926,7 +2957,7 @@ export function CommunityPortal({
                                     type="button"
                                     disabled={busy}
                                     onClick={() => void handleJoinClan(clan)}
-                                    className="cursor-pointer rounded border border-[#c8a048]/80 bg-[#2a200e] px-3 py-1 text-[11px] font-semibold text-[#ffe399] hover:bg-[#3a2c13] disabled:opacity-50"
+                                    className="cursor-pointer rounded-lg border border-[#f6c959]/50 bg-[#f6c959]/15 px-3.5 py-1 text-[11px] font-semibold text-[#ffe8ad] transition-colors hover:bg-[#f6c959]/25 disabled:opacity-50"
                                   >
                                     Join & Wear [{clan.tag}]
                                   </button>
@@ -2940,16 +2971,16 @@ export function CommunityPortal({
                             </div>
 
                             {isExpanded && (
-                              <div className="mt-3 rounded border border-[#1d2b3c] bg-[#080e16] p-3">
-                                <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#7f95ad]">
+                              <div className="mt-3 rounded-xl border border-white/[0.07] bg-black/30 p-3.5 backdrop-blur-sm">
+                                <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#8ba0b8]">
                                   Clan Roster
                                 </div>
                                 {loadingClanMembers ? (
-                                  <div className="text-xs text-[#8398b0]">
+                                  <div className="text-xs text-[#a1a1aa]">
                                     Loading members...
                                   </div>
                                 ) : selectedClanMembers.length === 0 ? (
-                                  <div className="text-xs text-[#8398b0]">
+                                  <div className="text-xs text-[#a1a1aa]">
                                     No member records found.
                                   </div>
                                 ) : (
@@ -2957,7 +2988,7 @@ export function CommunityPortal({
                                     {selectedClanMembers.map((m) => (
                                       <div
                                         key={m.uid}
-                                        className="flex items-center justify-between rounded bg-[#0e1622] px-2.5 py-1.5 text-xs"
+                                        className="flex items-center justify-between rounded-lg bg-white/[0.05] px-3 py-1.5 text-xs"
                                       >
                                         <span className="font-semibold text-[#e6eff8]">
                                           {m.displayName}
@@ -2979,25 +3010,26 @@ export function CommunityPortal({
                 </section>
 
                 {/* Right Col: Submit a New Clan for Staff Approval */}
-                <section className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] p-5 h-fit space-y-4">
+                <section className="h-fit space-y-4 rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 p-6 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
                   <div>
-                    <h3 className="text-sm font-bold text-[#f2f6fb]">
+                    <h3 className="font-display text-sm font-bold tracking-[-0.01em] text-[#f2f6fb]">
                       Submit a New Clan
                     </h3>
-                    <p className="mt-1 text-[11px] text-[#8398b0]">
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#a1a1aa]">
                       New clans are sent to the Admin, Tribal Admin, and Creator
                       Inbox for approval before your [TAG] unlocks in MatchMaker.
                     </p>
                   </div>
                   <form
                     onSubmit={handleCreateClan}
-                    className="space-y-3"
+                    className="space-y-3.5"
                   >
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                      <label className="mb-1.5 block text-[11px] font-semibold text-[#a1a1aa]">
                         Clan Name
                       </label>
                       <input
+                        ref={clanNameInputRef}
                         type="text"
                         required
                         minLength={2}
@@ -3005,11 +3037,11 @@ export function CommunityPortal({
                         value={clanNameDraft}
                         onChange={(e) => setClanNameDraft(e.target.value)}
                         placeholder="Obsidian Covenant"
-                        className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                        className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white transition-shadow placeholder:text-[#64748b] focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                      <label className="mb-1.5 block text-[11px] font-semibold text-[#a1a1aa]">
                         Clan Tag (2–5 uppercase letters/numbers)
                       </label>
                       <input
@@ -3027,11 +3059,11 @@ export function CommunityPortal({
                           )
                         }
                         placeholder="OBS"
-                        className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-1.5 font-mono text-xs uppercase text-[#ffe399] focus:border-[#f6c959] focus:outline-none"
+                        className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 font-mono text-xs uppercase text-[#ffe8ad] transition-shadow placeholder:text-[#64748b] focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                      <label className="mb-1.5 block text-[11px] font-semibold text-[#a1a1aa]">
                         Motto / Description
                       </label>
                       <textarea
@@ -3040,13 +3072,13 @@ export function CommunityPortal({
                         value={clanDescDraft}
                         onChange={(e) => setClanDescDraft(e.target.value)}
                         placeholder="Competitive Pressured Point players..."
-                        className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-2 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                        className="w-full resize-none rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white transition-shadow placeholder:text-[#64748b] focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={busy || !profile}
-                      className="w-full cursor-pointer rounded border border-[#c8a048] bg-[#2a200e] px-4 py-2 text-xs font-bold text-[#ffe399] hover:bg-[#3a2c13] disabled:opacity-50"
+                      className="w-full cursor-pointer rounded-xl border border-[#f6c959]/60 bg-gradient-to-b from-[#f3cb60] to-[#c7952d] px-4 py-2.5 text-xs font-bold tracking-wide text-[#10141c] shadow-[0_6px_18px_rgba(246,201,89,0.25)] transition-[filter,box-shadow] hover:brightness-110 hover:shadow-[0_6px_22px_rgba(246,201,89,0.4)] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {busy
                         ? 'Submitting Clan...'
@@ -3058,8 +3090,8 @@ export function CommunityPortal({
                     myClanSubmissions.some(
                       (c) => c.approvalStatus !== 'approved',
                     ) && (
-                      <div className="space-y-2 border-t border-[#1d2b3c] pt-3">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#8ba0b8]">
+                      <div className="space-y-2 border-t border-white/[0.07] pt-4">
+                        <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#8ba0b8]">
                           Your Pending / Reviewed Clan Requests
                         </div>
                         {myClanSubmissions
@@ -3067,7 +3099,7 @@ export function CommunityPortal({
                           .map((c) => (
                             <div
                               key={c.id}
-                              className="flex items-center justify-between gap-2 rounded border border-[#1d2b3c] bg-[#080e16] px-2.5 py-2 text-[11px]"
+                              className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.04] px-3 py-2.5 text-[11px]"
                             >
                               <div className="min-w-0">
                                 <div className="truncate font-semibold text-[#eef4fa]">
@@ -3076,7 +3108,7 @@ export function CommunityPortal({
                                   </span>{' '}
                                   {c.name}
                                 </div>
-                                <div className="text-[10px] text-[#8398b0]">
+                                <div className="text-[10px] text-[#a1a1aa]">
                                   {c.approvalStatus === 'pending'
                                     ? 'Pending Admin / Tribal Admin / Creator review'
                                     : `Denied${c.reviewNote ? ` · ${c.reviewNote}` : ''}`}
@@ -3089,7 +3121,7 @@ export function CommunityPortal({
                                   void handleDeleteClanSubmission(c)
                                 }
                                 title="Withdraw clan request"
-                                className="cursor-pointer rounded border border-rose-500/40 bg-rose-950/30 p-1 text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
+                                className="cursor-pointer rounded-lg border border-rose-400/30 bg-rose-500/10 p-1.5 text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
