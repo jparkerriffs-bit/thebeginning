@@ -17,10 +17,18 @@ const MIN_Z = -182.3; // WORLD_MIN_Z
 // heightmap is inset by this many cells on every side.
 const CLASSIC_MAP_INSET = 24;
 const ACTIVE_SPAN = 256 - CLASSIC_MAP_INSET * 2;
+// Cyclic rolls matching convert_levels.cjs — see classic_rolls.json.
+const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.json'), 'utf8'));
 
-function toWorld(x, y) {
-  const cx = Math.max(0, Math.min(127, Math.floor(x / 2)));
-  const cz = Math.max(0, Math.min(127, Math.floor(y / 2)));
+function rollCell(v, r) {
+  return ((v - r) % 128 + 128) % 128;
+}
+
+function toWorld(x, y, roll) {
+  // Entity coords are in the ORIGINAL (unrolled) 128-cell space; the
+  // heightmap was rolled by (roll.x, roll.z), so shift cells to match.
+  const cx = Math.max(0, Math.min(127, rollCell(Math.floor(x / 2), roll.x)));
+  const cz = Math.max(0, Math.min(127, rollCell(Math.floor(y / 2), roll.z)));
   // Cell center in source space is u = cx + 0.5; grid pos follows the
   // same inset mapping used for the heightmap.
   const gx = CLASSIC_MAP_INSET + ((cx + 1) / 128) * ACTIVE_SPAN - 0.5;
@@ -47,9 +55,17 @@ const BUILDING_MODELS = {
 const COLORS = ['blue', 'red', 'yellow', 'green'];
 const TREE_TIERS = { 1: 'small', 2: 'small', 3: 'medium', 4: 'medium', 5: 'large', 6: 'giant' };
 
-function extract(datPath) {
+function extract(datPath, roll) {
   const b = fs.readFileSync(datPath);
-  const heights = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + 0x8000));
+  const rawHeights = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + 0x8000));
+  // Rolled heights matching convert_levels.cjs so landAt() agrees with
+  // the rolled cell coords produced by toWorld().
+  const heights = new Int16Array(128 * 128);
+  for (let z = 0; z < 128; z++) {
+    for (let x = 0; x < 128; x++) {
+      heights[z * 128 + x] = rawHeights[(((z + roll.z) % 128 + 128) % 128) * 128 + (((x + roll.x) % 128 + 128) % 128)];
+    }
+  }
   const landAt = (cx, cz) => heights[cz * 128 + cx] > 8;
 
   const start = 0x14043;
@@ -90,7 +106,7 @@ function extract(datPath) {
     const y = b.readInt16BE(off + 5);
     // Skip unused/corrupt slots with out-of-range coordinates
     if (x < 0 || x > 255 || y < 0 || y > 255) continue;
-    const w = toWorld(x, y);
+    const w = toWorld(x, y, roll);
     const ok = landAt(w.cx, w.cz);
     const color = owner >= 0 && owner < 4 ? COLORS[owner] : null;
 
@@ -183,7 +199,8 @@ for (let i = 0; i < LEVELS; i++) {
   const n = 2001 + i;
   const p = path.join(SRC, `levl${n}.dat`);
   if (!fs.existsSync(p)) { parts.push('null'); continue; }
-  const { out, stats } = extract(p);
+  const roll = ROLLS[String(i + 1)] || { x: 0, z: 0 };
+  const { out, stats } = extract(p, roll);
   const offTotal = Object.values(stats.offLand).reduce((a, b) => a + b, 0);
   console.log(`levl${n}: objs=${stats.total} trees=${out.trees.length} huts=${out.huts.length} bldgs=${out.levelBuildings.length} knights=${out.knights.length} wildmen=${out.wildmen.length} trig=${out.triggers.length} fx=${out.effects.length} disc=${out.discoveries.length} scen=${out.scenery.length} spawns=${Object.keys(out.spawns).join(',')} offLand=${offTotal}${offTotal ? ' ' + JSON.stringify(stats.offLand) : ''}`);
   parts.push(JSON.stringify(out));

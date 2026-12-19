@@ -4,6 +4,11 @@ const path = require('path');
 const SRC = 'C:/Program Files (x86)/Bullfrog/Populous/levels';
 const OUT = 'src/game/classicLevelData.ts';
 const LEVELS = 25;
+// Cyclic rolls (in 128-cell units) chosen so the map seam falls in ocean.
+// Original maps wrap at their edges; the sphere projection is a disk, so
+// edge-adjacent land would land on opposite sides of the dome. Rolling the
+// source grid moves the unavoidable cut to the lowest-land column/row pair.
+const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.json'), 'utf8'));
 
 // Inset margin (in 256-grid cells) so land never touches the world edge.
 // Multiplayer maps keep a water border; the spherical projection pinches
@@ -12,10 +17,17 @@ const LEVELS = 25;
 const CLASSIC_MAP_INSET = 24;
 const ACTIVE_SPAN = 256 - CLASSIC_MAP_INSET * 2; // 208
 
-function convert(datPath) {
+function convert(datPath, roll) {
   const b = fs.readFileSync(datPath);
   // Land heights: 0x0 - 0x7FFF = 16384 signed WORDs = 128x128
-  const src = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + 0x8000));
+  const raw = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + 0x8000));
+  // Roll the source cyclically: rsrc[z][x] = raw[(z+rz)%128][(x+rx)%128]
+  const src = new Int16Array(128 * 128);
+  for (let z = 0; z < 128; z++) {
+    for (let x = 0; x < 128; x++) {
+      src[z * 128 + x] = raw[(((z + roll.z) % 128 + 128) % 128) * 128 + (((x + roll.x) % 128 + 128) % 128)];
+    }
+  }
   const out = new Uint16Array(256 * 256);
   let maxWord = 0;
 
@@ -71,8 +83,9 @@ for (let i = 0; i < LEVELS; i++) {
     parts.push('null');
     continue;
   }
-  parts.push(JSON.stringify(convert(p)));
-  console.log('converted levl' + n);
+  const roll = ROLLS[String(i + 1)] || { x: 0, z: 0 };
+  parts.push(JSON.stringify(convert(p, roll)));
+  console.log('converted levl' + n, 'roll', roll.x + ',' + roll.z);
 }
 
 const ts = `// AUTO-GENERATED from original Populous levl2001-levl2025.dat level files.

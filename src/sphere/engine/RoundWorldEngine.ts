@@ -1367,8 +1367,15 @@ export class RoundWorldEngine {
 
   private unitDirToBastionUV(dx: number, dy: number, dz: number): { u01: number; v01: number } {
     const horiz = Math.hypot(dx, dz);
-    if (horiz < 1e-6 || dy <= 1e-6) {
-      return { u01: 0.5, v01: 0.5 };
+    if (horiz < 1e-6) {
+      // Zenith samples the map center; the nadir pole is open ocean.
+      return dy > 0 ? { u01: 0.5, v01: 0.5 } : { u01: -1, v01: -1 };
+    }
+    if (dy <= 1e-6) {
+      // At or below the horizon the gnomonic projection leaves the map
+      // entirely — return an out-of-range UV so samplers yield open ocean
+      // instead of collapsing every far-side vertex onto the map's center.
+      return { u01: -1, v01: -1 };
     }
     const tangentScale = Math.tan(BASTION_CAP_ANGLE) * dy;
     return {
