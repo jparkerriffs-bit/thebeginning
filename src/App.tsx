@@ -1184,8 +1184,6 @@ export default function App() {
           returnLabel="MatchMaker"
           onBack={() => setScreen('lobby')}
           onPlayLevel={handlePlayCampaignLevel}
-          onEditCampaignWorld={handleEditCampaignWorld}
-          onOpenLevelEditor={handleOpenLevelEditor}
         />
       </ErrorBoundary>
     );
