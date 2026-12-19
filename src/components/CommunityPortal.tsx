@@ -951,7 +951,7 @@ export function CommunityPortal({
       {/* Crisp 3-Zone Top Bar */}
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[#d6ae55]/25 bg-[#0b1320]/82 px-5 py-3 backdrop-blur-sm">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#c8a048]/60 bg-[#1a150a] text-[#f6c959]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#f6c959]/60 bg-[#1a150a] text-[#f6c959]">
             <Swords className="h-4 w-4" />
           </div>
           <div className="min-w-0">
@@ -979,7 +979,7 @@ export function CommunityPortal({
                 className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all ${
                   active
                     ? 'bg-[#f6c959]/15 text-[#ffe8ad] shadow-[inset_0_0_0_1px_rgba(246,201,89,0.35),0_0_14px_rgba(246,201,89,0.18)]'
-                    : 'text-[#96abc2] hover:bg-white/[0.06] hover:text-[#e6edf5]'
+                    : 'text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#e6edf5]'
                 }`}
               >
                 {item.label}
@@ -1002,7 +1002,7 @@ export function CommunityPortal({
               className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all ${
                 activeTab === 'inbox'
                   ? 'bg-[#f6c959]/15 text-[#ffe8ad] shadow-[inset_0_0_0_1px_rgba(246,201,89,0.35),0_0_14px_rgba(246,201,89,0.18)]'
-                  : 'text-[#96abc2] hover:bg-white/[0.06] hover:text-[#e6edf5]'
+                  : 'text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#e6edf5]'
               }`}
             >
               <Inbox className="h-3.5 w-3.5" />
@@ -1022,7 +1022,7 @@ export function CommunityPortal({
             onClick={() => void loadAllPortalData()}
             disabled={loading}
             title="Refresh portal data"
-            className="flex cursor-pointer items-center gap-1.5 rounded border border-[#2a3c52] bg-[#101926] px-2.5 py-1.5 text-xs font-medium text-[#b7c8db] hover:border-[#4b6787] hover:text-white disabled:opacity-50"
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#a1a1aa] hover:border-white/25 hover:text-white disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Refresh</span>
@@ -1030,7 +1030,7 @@ export function CommunityPortal({
           <button
             type="button"
             onClick={onReturnToMatchMaker}
-            className="flex cursor-pointer items-center gap-1.5 rounded border border-[#c8a048]/70 bg-[#2a200e] px-3 py-1.5 text-xs font-semibold text-[#ffe399] hover:bg-[#3a2c13]"
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/70 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to MatchMaker</span>
@@ -1095,7 +1095,7 @@ export function CommunityPortal({
                     <h2 className="font-display text-base font-bold tracking-wide text-[#f7f9fc]">
                       Live Streams
                     </h2>
-                    <span className="rounded border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#c5d6e8]">
+                    <span className="rounded-lg border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#c3d2e4]">
                       {liveStreams.length}{' '}
                       {liveStreams.length === 1 ? 'live' : 'live'}
                     </span>
@@ -1112,7 +1112,7 @@ export function CommunityPortal({
                             myLiveStream.displayName,
                           )
                         }
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-rose-500/60 bg-rose-950/50 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-50"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-500/60 bg-rose-950/50 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" />
                         <span>End My Stream</span>
@@ -1129,7 +1129,7 @@ export function CommunityPortal({
                           }
                           setStreamComposerOpen((v) => !v);
                         }}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-[#c8a048] bg-[#2a200e] px-3 py-1.5 text-xs font-semibold text-[#ffe399] hover:bg-[#3a2c13]"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
                       >
                         <Radio className="h-3.5 w-3.5 text-rose-400" />
                         <span>
@@ -1146,7 +1146,7 @@ export function CommunityPortal({
                     className="space-y-3 border-b border-white/10 bg-[#08101c]/95 px-5 py-4"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="mr-1 text-[11px] font-semibold text-[#9cb0c6]">
+                      <span className="mr-1 text-[11px] font-semibold text-[#a1a1aa]">
                         Platform:
                       </span>
                       {(['twitch', 'youtube', 'kick'] as const).map((plat) => (
@@ -1154,10 +1154,10 @@ export function CommunityPortal({
                           key={plat}
                           type="button"
                           onClick={() => setStreamPlatform(plat)}
-                          className={`cursor-pointer rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                             streamPlatform === plat
                               ? STREAM_PLATFORM_META[plat].badgeClass
-                              : 'border-white/15 bg-[#0e1828] text-[#9eb4ca] hover:text-white'
+                              : 'border-white/15 bg-white/[0.06] text-[#a1a1aa] hover:text-white'
                           }`}
                         >
                           {STREAM_PLATFORM_META[plat].label}
@@ -1166,7 +1166,7 @@ export function CommunityPortal({
                     </div>
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                           Stream Link or Channel Name
                         </label>
                         <input
@@ -1178,11 +1178,11 @@ export function CommunityPortal({
                           placeholder={
                             STREAM_PLATFORM_META[streamPlatform].placeholder
                           }
-                          className="w-full rounded border border-[#2a3c52] bg-[#060c14] px-3 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                           Stream Title
                         </label>
                         <input
@@ -1191,7 +1191,7 @@ export function CommunityPortal({
                           value={streamTitleDraft}
                           onChange={(e) => setStreamTitleDraft(e.target.value)}
                           placeholder="8p Pressured Point Ranked — Come Join MatchMaker!"
-                          className="w-full rounded border border-[#2a3c52] bg-[#060c14] px-3 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                         />
                       </div>
                     </div>
@@ -1199,14 +1199,14 @@ export function CommunityPortal({
                       <button
                         type="button"
                         onClick={() => setStreamComposerOpen(false)}
-                        className="cursor-pointer rounded border border-[#2c3f56] px-3 py-1.5 text-xs text-[#a5b9cf]"
+                        className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#a1a1aa]"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
                         disabled={busy}
-                        className="cursor-pointer rounded border border-[#c8a048] bg-[#c8a048]/25 px-4 py-1.5 text-xs font-semibold text-[#ffe6a3] disabled:opacity-50"
+                        className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
                       >
                         {busy
                           ? 'Going Live...'
@@ -1222,7 +1222,7 @@ export function CommunityPortal({
                   <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-3">
                     {/* Big 16:9 Featured Live Stream Player */}
                     <div className="lg:col-span-2 flex flex-col gap-3">
-                      <div className="relative aspect-video w-full overflow-hidden rounded border border-[#d6ae55]/35 bg-[#050a12] shadow-2xl">
+                      <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-[#d6ae55]/35 bg-[#050a12] shadow-2xl">
                         {(() => {
                           const embedUrl = buildStreamEmbedUrl(featuredStream);
                           if (!embedUrl) {
@@ -1241,7 +1241,7 @@ export function CommunityPortal({
                                   href={featuredStream.streamUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded border border-[#c8a048] bg-[#2a200e] px-4 py-2 text-xs font-semibold text-[#ffe399] hover:bg-[#3a2c13]"
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-4 py-2 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" />
                                   <span>Watch Live Stream</span>
@@ -1262,7 +1262,7 @@ export function CommunityPortal({
                         })()}
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-white/10 bg-[#08101c]/80 px-4 py-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#08101c]/80 px-4 py-2.5">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <RankIcon iconId={featuredStream.iconId} size={24} />
                           <div className="min-w-0">
@@ -1271,7 +1271,7 @@ export function CommunityPortal({
                                 {featuredStream.title}
                               </span>
                               <span
-                                className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                                   STREAM_PLATFORM_META[featuredStream.platform]
                                     .badgeClass
                                 }`}
@@ -1282,9 +1282,9 @@ export function CommunityPortal({
                                 }
                               </span>
                             </div>
-                            <div className="text-[11px] text-[#9eb4ca]">
+                            <div className="text-[11px] text-[#a1a1aa]">
                               Streaming by{' '}
-                              <span className="font-semibold text-[#ffe399]">
+                              <span className="font-semibold text-[#ffe8ad]">
                                 {featuredStream.clanTag
                                   ? `[${featuredStream.clanTag}] `
                                   : ''}
@@ -1299,7 +1299,7 @@ export function CommunityPortal({
                             href={featuredStream.streamUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded border border-[#324863] bg-[#121d2b] px-3 py-1.5 text-xs font-semibold text-[#dce8f5] hover:border-[#f6c959]/70"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-[#dce8f5] hover:border-[#f6c959]/70"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             <span>
@@ -1322,7 +1322,7 @@ export function CommunityPortal({
                                 )
                               }
                               title="Remove live stream"
-                              className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-500/50 bg-rose-950/40 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-950/40 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1332,7 +1332,7 @@ export function CommunityPortal({
                     </div>
 
                     {/* Right Column: Live Streamers Switcher List */}
-                    <div className="flex flex-col rounded border border-white/10 bg-[#08101c]/75">
+                    <div className="flex flex-col rounded-lg border border-white/10 bg-[#08101c]/75">
                       <div className="border-b border-white/10 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#d9b25a]">
                         Live Now ({liveStreams.length})
                       </div>
@@ -1367,10 +1367,10 @@ export function CommunityPortal({
                                     LIVE
                                   </span>
                                 </div>
-                                <div className="truncate text-[11px] text-[#a5b9cf]">
+                                <div className="truncate text-[11px] text-[#a1a1aa]">
                                   {stream.title}
                                 </div>
-                                <div className="text-[10px] text-[#7f95ad]">
+                                <div className="text-[10px] text-[#8ba0b8]">
                                   {STREAM_PLATFORM_META[stream.platform].label} ·{' '}
                                   {stream.channelHandle}
                                 </div>
@@ -1390,7 +1390,7 @@ export function CommunityPortal({
                       <h3 className="font-display text-base font-bold text-[#f7f9fc]">
                         MatchMaker Live Stream Showcase
                       </h3>
-                      <p className="max-w-md text-xs text-[#9cb0c6]">
+                      <p className="max-w-md text-xs text-[#a1a1aa]">
                         No commanders are streaming right now. Streaming a
                         MatchMaker game on Twitch, YouTube Live, or Kick? Share
                         your channel here so everyone can watch live!
@@ -1400,7 +1400,7 @@ export function CommunityPortal({
                       {(['twitch', 'youtube', 'kick'] as const).map((plat) => (
                         <span
                           key={plat}
-                          className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${STREAM_PLATFORM_META[plat].badgeClass}`}
+                          className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold ${STREAM_PLATFORM_META[plat].badgeClass}`}
                         >
                           {STREAM_PLATFORM_META[plat].label}
                         </span>
@@ -1410,7 +1410,7 @@ export function CommunityPortal({
                       <button
                         type="button"
                         onClick={() => setStreamComposerOpen(true)}
-                        className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded border border-[#c8a048] bg-[#2a200e] px-4 py-2 text-xs font-semibold text-[#ffe399] hover:bg-[#3a2c13]"
+                        className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-4 py-2 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
                       >
                         <Radio className="h-3.5 w-3.5 text-rose-400" />
                         <span>Share Your Live Stream</span>
@@ -1430,26 +1430,26 @@ export function CommunityPortal({
               {/* Main 2-Column Layout (Moved Below Streams): Rankings Table + Top Clans / Latest News */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 {/* Left 2 Columns: Stored Old-School W/L Rankings Table */}
-                <section className="lg:col-span-2 rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px]">
-                  <div className="flex items-center justify-between border-b border-[#1d2b3c] px-4 py-3">
+                <section className="lg:col-span-2 rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
+                  <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
                     <div className="flex items-center gap-2">
                       <Trophy className="h-4 w-4 text-[#f6c959]" />
                       <h3 className="text-sm font-bold text-[#f2f6fb]">
                         Global Player Rankings
                       </h3>
                     </div>
-                    <span className="text-[11px] text-[#8398b0] tabular-nums">
+                    <span className="text-[11px] text-[#a1a1aa] tabular-nums">
                       {rankings.length} ranked{' '}
                       {rankings.length === 1 ? 'commander' : 'commanders'}
                     </span>
                   </div>
 
                   {loading ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#8398b0]">
+                    <div className="px-4 py-10 text-center text-xs text-[#a1a1aa]">
                       Loading ladder standings...
                     </div>
                   ) : rankings.length === 0 ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#8398b0]">
+                    <div className="px-4 py-10 text-center text-xs text-[#a1a1aa]">
                       No ranked games recorded yet. Complete a Ranked match in
                       MatchMaker to claim the #1 spot on the ladder.
                     </div>
@@ -1457,7 +1457,7 @@ export function CommunityPortal({
                     <div className="overflow-x-auto">
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
-                          <tr className="border-b border-[#1d2b3c] bg-[#0a1019] text-[10px] font-semibold uppercase tracking-[0.08em] text-[#7e95ad]">
+                          <tr className="border-b border-white/[0.07] bg-[#0a1019] text-[10px] font-semibold uppercase tracking-[0.08em] text-[#a1a1aa]">
                             <th className="px-4 py-2.5">#</th>
                             <th className="px-3 py-2.5">Commander</th>
                             <th className="px-3 py-2.5">Rank Progress</th>
@@ -1468,7 +1468,7 @@ export function CommunityPortal({
                             <th className="px-4 py-2.5 text-right">MMR</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#172230]">
+                        <tbody className="divide-y divide-white/[0.05]">
                           {(() => {
                             const topPctMap = computeRankedTopPercentiles(rankings);
                             return rankings.map((row, idx) => {
@@ -1493,7 +1493,7 @@ export function CommunityPortal({
                                   className={`transition-colors ${
                                     isSelf
                                       ? 'bg-[#1a2433]/80'
-                                      : 'hover:bg-[#111b28]'
+                                      : 'hover:bg-white/[0.04]'
                                   }`}
                                 >
                                   <td className="px-4 py-2.5 font-mono font-bold text-[#c7a959] tabular-nums">
@@ -1509,7 +1509,7 @@ export function CommunityPortal({
                                       <span className="font-semibold text-[#edf3fa]">
                                         {row.displayName}
                                       </span>
-                                      <span className="text-[11px] text-[#7e94ac]">
+                                      <span className="text-[11px] text-[#a1a1aa]">
                                         · {ladder.rank}
                                       </span>
                                     </div>
@@ -1520,7 +1520,7 @@ export function CommunityPortal({
                                       title={ladder.detailLabel}
                                     >
                                       <div className="flex items-center justify-between gap-2 text-[10px]">
-                                        <span className="text-[#96abc2]">
+                                        <span className="text-[#a1a1aa]">
                                           {ladder.isPlacement
                                             ? 'Placement'
                                             : ladder.nextRank
@@ -1553,7 +1553,7 @@ export function CommunityPortal({
                                   <td className="px-3 py-2.5 text-right font-mono font-bold text-[#f7e3a8] tabular-nums">
                                     {ratio.toFixed(2)}
                                   </td>
-                                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-[#78c8ff] tabular-nums">
+                                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-[#f6c959] tabular-nums">
                                     {rating}
                                   </td>
                                 </tr>
@@ -1568,8 +1568,8 @@ export function CommunityPortal({
 
                 {/* Right Column: Top Clans + Latest News */}
                 <aside className="space-y-6">
-                  <section className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px]">
-                    <div className="flex items-center justify-between border-b border-[#1d2b3c] px-4 py-3">
+                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
+                    <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
                       <div className="flex items-center gap-2">
                         <Flag className="h-4 w-4 text-[#f6c959]" />
                         <h3 className="text-sm font-bold text-[#f2f6fb]">
@@ -1579,14 +1579,14 @@ export function CommunityPortal({
                       <button
                         type="button"
                         onClick={() => setActiveTab('clans')}
-                        className="cursor-pointer text-[11px] font-semibold text-[#7ec4ff] hover:underline"
+                        className="cursor-pointer text-[11px] font-semibold text-[#f6c959] hover:underline"
                       >
                         View All
                       </button>
                     </div>
-                    <div className="divide-y divide-[#172230]">
+                    <div className="divide-y divide-white/[0.05]">
                       {clans.length === 0 ? (
-                        <div className="px-4 py-6 text-xs text-[#8398b0]">
+                        <div className="px-4 py-6 text-xs text-[#a1a1aa]">
                           No clans registered yet. Be the first to found a Clan.
                         </div>
                       ) : (
@@ -1605,7 +1605,7 @@ export function CommunityPortal({
                                 </span>
                                 {clan.name}
                               </div>
-                              <div className="text-[11px] text-[#8398b0] tabular-nums">
+                              <div className="text-[11px] text-[#a1a1aa] tabular-nums">
                                 {clan.memberCount}{' '}
                                 {clan.memberCount === 1 ? 'member' : 'members'} ·{' '}
                                 {clan.wins}W-{clan.losses}L
@@ -1620,10 +1620,10 @@ export function CommunityPortal({
                     </div>
                   </section>
 
-                  <section className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px]">
-                    <div className="flex items-center justify-between border-b border-[#1d2b3c] px-4 py-3">
+                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
+                    <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <Newspaper className="h-4 w-4 text-[#7ec4ff]" />
+                        <Newspaper className="h-4 w-4 text-[#f6c959]" />
                         <h3 className="text-sm font-bold text-[#f2f6fb]">
                           Latest News
                         </h3>
@@ -1631,18 +1631,18 @@ export function CommunityPortal({
                       <button
                         type="button"
                         onClick={() => setActiveTab('news')}
-                        className="cursor-pointer text-[11px] font-semibold text-[#7ec4ff] hover:underline"
+                        className="cursor-pointer text-[11px] font-semibold text-[#f6c959] hover:underline"
                       >
                         Archive
                       </button>
                     </div>
-                    <div className="divide-y divide-[#172230]">
+                    <div className="divide-y divide-white/[0.05]">
                       {news.slice(0, 3).map((item) => (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => setActiveTab('news')}
-                          className="block w-full cursor-pointer px-4 py-3 text-left hover:bg-[#111b28]"
+                          className="block w-full cursor-pointer px-4 py-3 text-left hover:bg-white/[0.04]"
                         >
                           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#d9b25a]">
                             {item.tag} · {formatDate(item.createdAt)}
@@ -1650,7 +1650,7 @@ export function CommunityPortal({
                           <div className="mt-0.5 text-xs font-bold text-[#eef4fa]">
                             {item.title}
                           </div>
-                          <p className="mt-1 line-clamp-2 text-[11px] text-[#8ea3b8]">
+                          <p className="mt-1 line-clamp-2 text-[11px] text-[#a1a1aa]">
                             {item.summary}
                           </p>
                         </button>
@@ -1678,7 +1678,7 @@ export function CommunityPortal({
                   <button
                     type="button"
                     onClick={() => setNewsComposerOpen((v) => !v)}
-                    className="flex cursor-pointer items-center gap-1.5 rounded border border-[#c8a048] bg-[#2a200e] px-3 py-1.5 text-xs font-semibold text-[#ffe399] hover:bg-[#3a2c13]"
+                    className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>Publish Article</span>
@@ -1689,11 +1689,11 @@ export function CommunityPortal({
               {isCreator && newsComposerOpen && (
                 <form
                   onSubmit={handlePublishNews}
-                  className="space-y-3 rounded border border-[#31455e] bg-[#0d1622] p-4"
+                  className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0d1726]/60 backdrop-blur-md p-4"
                 >
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                      <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                         Headline
                       </label>
                       <input
@@ -1703,11 +1703,11 @@ export function CommunityPortal({
                         value={newsTitle}
                         onChange={(e) => setNewsTitle(e.target.value)}
                         placeholder="Season 1 Ladder Update"
-                        className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                        className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                      <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                         Category
                       </label>
                       <select
@@ -1715,7 +1715,7 @@ export function CommunityPortal({
                         onChange={(e) =>
                           setNewsTag(e.target.value as NewsTagId)
                         }
-                        className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                        className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                       >
                         <option value="Announcement">Announcement</option>
                         <option value="Patch">Patch</option>
@@ -1725,7 +1725,7 @@ export function CommunityPortal({
                     </div>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                    <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                       Short Summary
                     </label>
                     <input
@@ -1735,11 +1735,11 @@ export function CommunityPortal({
                       value={newsSummary}
                       onChange={(e) => setNewsSummary(e.target.value)}
                       placeholder="Brief highlight shown on the Main Page..."
-                      className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                      className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                    <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                       Full Article
                     </label>
                     <textarea
@@ -1749,21 +1749,21 @@ export function CommunityPortal({
                       value={newsBody}
                       onChange={(e) => setNewsBody(e.target.value)}
                       placeholder="Write the full announcement..."
-                      className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-2 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                      className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                     />
                   </div>
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setNewsComposerOpen(false)}
-                      className="cursor-pointer rounded border border-[#2c3f56] px-3 py-1.5 text-xs text-[#a5b9cf]"
+                      className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#a1a1aa]"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={busy}
-                      className="cursor-pointer rounded border border-[#c8a048] bg-[#c8a048]/25 px-4 py-1.5 text-xs font-semibold text-[#ffe6a3] disabled:opacity-50"
+                      className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
                     >
                       {busy ? 'Publishing...' : 'Publish'}
                     </button>
@@ -1775,7 +1775,7 @@ export function CommunityPortal({
                 {news.map((item) => (
                   <article
                     key={item.id}
-                    className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] p-5"
+                    className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-5"
                   >
                     <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#d9b25a]">
                       {item.tag} · {item.authorName} · {formatDate(item.createdAt)}
@@ -1783,10 +1783,10 @@ export function CommunityPortal({
                     <h3 className="mt-1.5 font-display text-base font-bold text-[#f7f9fc]">
                       {item.title}
                     </h3>
-                    <p className="mt-2 text-xs font-medium text-[#c8d7e8]">
+                    <p className="mt-2 text-xs font-medium text-[#c3d2e4]">
                       {item.summary}
                     </p>
-                    <p className="mt-2.5 whitespace-pre-wrap text-xs leading-relaxed text-[#94a8bf]">
+                    <p className="mt-2.5 whitespace-pre-wrap text-xs leading-relaxed text-[#a1a1aa]">
                       {item.body}
                     </p>
                   </article>
@@ -1803,20 +1803,20 @@ export function CommunityPortal({
                   <button
                     type="button"
                     onClick={() => setSelectedPost(null)}
-                    className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#7ec4ff] hover:underline"
+                    className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#f6c959] hover:underline"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>Back to All Topics</span>
                   </button>
 
-                  <article className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] p-5">
+                  <article className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-5">
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-[#d9b25a]">
                       {selectedPost.category} · {formatDate(selectedPost.createdAt)}
                     </div>
                     <h2 className="mt-1 font-display text-lg font-bold text-[#f7f9fc]">
                       {selectedPost.title}
                     </h2>
-                    <div className="mt-2 flex items-center gap-2 text-xs text-[#9eb2c7]">
+                    <div className="mt-2 flex items-center gap-2 text-xs text-[#a1a1aa]">
                       <RankIcon iconId={selectedPost.authorIconId} size={16} />
                       <span className="font-semibold text-[#eaf2fa]">
                         {selectedPost.authorClanTag
@@ -1826,7 +1826,7 @@ export function CommunityPortal({
                       </span>
                       <span>· {selectedPost.authorRank}</span>
                     </div>
-                    <p className="mt-4 whitespace-pre-wrap border-t border-[#1c2939] pt-4 text-xs leading-relaxed text-[#d4e0ec]">
+                    <p className="mt-4 whitespace-pre-wrap border-t border-[#1c2939] pt-4 text-xs leading-relaxed text-[#c3d2e4]">
                       {selectedPost.body}
                     </p>
                   </article>
@@ -1836,18 +1836,18 @@ export function CommunityPortal({
                       Replies ({postReplies.length})
                     </div>
                     {loadingReplies ? (
-                      <div className="rounded border border-[#1d2b3c] bg-[#0c131d] px-4 py-6 text-xs text-[#8398b0]">
+                      <div className="rounded-xl border border-white/[0.07] bg-white/[0.04] px-4 py-6 text-xs text-[#a1a1aa]">
                         Loading replies...
                       </div>
                     ) : postReplies.length === 0 ? (
-                      <div className="rounded border border-[#1d2b3c] bg-[#0c131d] px-4 py-6 text-xs text-[#8398b0]">
+                      <div className="rounded-xl border border-white/[0.07] bg-white/[0.04] px-4 py-6 text-xs text-[#a1a1aa]">
                         No replies yet. Start the discussion below.
                       </div>
                     ) : (
                       postReplies.map((reply) => (
                         <div
                           key={reply.id}
-                          className="rounded border border-[#1e2c3d] bg-[#0c131d] p-4"
+                          className="rounded-xl border border-white/[0.07] bg-white/[0.04] p-4 backdrop-blur-sm"
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2">
@@ -1858,15 +1858,15 @@ export function CommunityPortal({
                                   : ''}
                                 {reply.authorName}
                               </span>
-                              <span className="text-[11px] text-[#7e94ac]">
+                              <span className="text-[11px] text-[#a1a1aa]">
                                 · {reply.authorRank}
                               </span>
                             </div>
-                            <span className="text-[11px] text-[#70859c]">
+                            <span className="text-[11px] text-[#a1a1aa]">
                               {formatDate(reply.createdAt)}
                             </span>
                           </div>
-                          <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[#c9d6e4]">
+                          <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[#c3d2e4]">
                             {reply.body}
                           </p>
                         </div>
@@ -1876,9 +1876,9 @@ export function CommunityPortal({
                     {profile && (
                       <form
                         onSubmit={handlePostReply}
-                        className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] p-4 space-y-2.5"
+                        className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-4 space-y-2.5"
                       >
-                        <label className="block text-xs font-semibold text-[#b3c5d8]">
+                        <label className="block text-xs font-semibold text-[#c3d2e4]">
                           Post a Reply
                         </label>
                         <textarea
@@ -1888,13 +1888,13 @@ export function CommunityPortal({
                           value={replyDraft}
                           onChange={(e) => setReplyDraft(e.target.value)}
                           placeholder="Share strategy, clan recruitment notes, or feedback..."
-                          className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-2 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                         />
                         <div className="flex justify-end">
                           <button
                             type="submit"
                             disabled={busy}
-                            className="cursor-pointer rounded border border-[#c8a048] bg-[#c8a048]/25 px-4 py-1.5 text-xs font-semibold text-[#ffe6a3] disabled:opacity-50"
+                            className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
                           >
                             {busy ? 'Posting...' : 'Post Reply'}
                           </button>
@@ -1918,7 +1918,7 @@ export function CommunityPortal({
                       <button
                         type="button"
                         onClick={() => setTopicComposerOpen((v) => !v)}
-                        className="flex cursor-pointer items-center gap-1.5 rounded border border-[#c8a048] bg-[#2a200e] px-3 py-1.5 text-xs font-semibold text-[#ffe399] hover:bg-[#3a2c13]"
+                        className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>New Topic</span>
@@ -1927,16 +1927,16 @@ export function CommunityPortal({
                   </div>
 
                   {/* Category Filter Tabs */}
-                  <div className="flex flex-wrap items-center gap-1.5 border-b border-[#1d2b3c] pb-2">
+                  <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] pb-2">
                     {(['All', ...FORUM_CATEGORIES] as const).map((cat) => (
                       <button
                         key={cat}
                         type="button"
                         onClick={() => setForumCategoryFilter(cat)}
-                        className={`cursor-pointer rounded px-3 py-1 text-xs font-semibold transition-colors ${
+                        className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                           forumCategoryFilter === cat
-                            ? 'bg-[#1c2b3d] text-[#ffe399]'
-                            : 'text-[#8ea3b8] hover:text-white'
+                            ? 'bg-[#f6c959]/15 text-[#ffe8ad]'
+                            : 'text-[#a1a1aa] hover:bg-white/[0.06] hover:text-white'
                         }`}
                       >
                         {cat}
@@ -1947,11 +1947,11 @@ export function CommunityPortal({
                   {topicComposerOpen && (
                     <form
                       onSubmit={handleCreateTopic}
-                      className="space-y-3 rounded border border-[#31455e] bg-[#0d1622] p-4"
+                      className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0d1726]/60 backdrop-blur-md p-4"
                     >
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="sm:col-span-2">
-                          <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                          <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                             Topic Title
                           </label>
                           <input
@@ -1961,11 +1961,11 @@ export function CommunityPortal({
                             value={topicTitle}
                             onChange={(e) => setTopicTitle(e.target.value)}
                             placeholder="Best Guard Tower openings on Pressured Point?"
-                            className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                            className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                           />
                         </div>
                         <div>
-                          <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                          <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                             Board
                           </label>
                           <select
@@ -1973,7 +1973,7 @@ export function CommunityPortal({
                             onChange={(e) =>
                               setTopicCategory(e.target.value as ForumCategoryId)
                             }
-                            className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                            className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                           >
                             {FORUM_CATEGORIES.map((cat) => (
                               <option key={cat} value={cat}>
@@ -1984,7 +1984,7 @@ export function CommunityPortal({
                         </div>
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                           Message
                         </label>
                         <textarea
@@ -1994,21 +1994,21 @@ export function CommunityPortal({
                           value={topicBody}
                           onChange={(e) => setTopicBody(e.target.value)}
                           placeholder="Write your post..."
-                          className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-2 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                         />
                       </div>
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => setTopicComposerOpen(false)}
-                          className="cursor-pointer rounded border border-[#2c3f56] px-3 py-1.5 text-xs text-[#a5b9cf]"
+                          className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#a1a1aa]"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
                           disabled={busy}
-                          className="cursor-pointer rounded border border-[#c8a048] bg-[#c8a048]/25 px-4 py-1.5 text-xs font-semibold text-[#ffe6a3] disabled:opacity-50"
+                          className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
                         >
                           {busy ? 'Creating...' : 'Create Topic'}
                         </button>
@@ -2016,9 +2016,9 @@ export function CommunityPortal({
                     </form>
                   )}
 
-                  <div className="divide-y divide-[#172230] rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px]">
+                  <div className="divide-y divide-white/[0.05] rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
                     {filteredForumPosts.length === 0 ? (
-                      <div className="px-4 py-10 text-center text-xs text-[#8398b0]">
+                      <div className="px-4 py-10 text-center text-xs text-[#a1a1aa]">
                         No topics in this board yet. Click New Topic to start one.
                       </div>
                     ) : (
@@ -2027,7 +2027,7 @@ export function CommunityPortal({
                           key={post.id}
                           type="button"
                           onClick={() => void handleOpenPost(post)}
-                          className="flex w-full cursor-pointer items-center justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-[#111b28]"
+                          className="flex w-full cursor-pointer items-center justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.04]"
                         >
                           <div className="min-w-0 space-y-1">
                             <div className="text-[10px] font-semibold uppercase tracking-wider text-[#d9b25a]">
@@ -2036,7 +2036,7 @@ export function CommunityPortal({
                             <div className="truncate text-sm font-bold text-[#eef4fa]">
                               {post.title}
                             </div>
-                            <div className="flex items-center gap-1.5 text-[11px] text-[#8398b0]">
+                            <div className="flex items-center gap-1.5 text-[11px] text-[#a1a1aa]">
                               <RankIcon iconId={post.authorIconId} size={14} />
                               <span>
                                 {post.authorClanTag
@@ -2046,7 +2046,7 @@ export function CommunityPortal({
                               </span>
                             </div>
                           </div>
-                          <div className="flex shrink-0 items-center gap-3 text-xs text-[#9cb0c6] tabular-nums">
+                          <div className="flex shrink-0 items-center gap-3 text-xs text-[#a1a1aa] tabular-nums">
                             <span className="flex items-center gap-1">
                               <MessageSquare className="h-3.5 w-3.5" />
                               {post.replyCount}
@@ -2071,7 +2071,7 @@ export function CommunityPortal({
                 </h2>
               </div>
 
-              <div className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] px-5 py-10 text-center text-xs text-[#8398b0]">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md px-5 py-10 text-center text-xs text-[#a1a1aa]">
                 No downloads available right now.
               </div>
             </div>
@@ -2090,17 +2090,17 @@ export function CommunityPortal({
                 <button
                   type="button"
                   onClick={() => handleOpenMapSubmission('multiplayer')}
-                  className={`flex cursor-pointer items-center justify-between gap-4 rounded border p-5 text-left transition-colors ${
+                  className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border p-5 text-left shadow-[0_8px_24px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors ${
                     mapSubmitKind === 'multiplayer'
-                      ? 'border-[#f6c959] bg-[#172133]'
-                      : 'border-[#233245] bg-[#0c131d] hover:border-[#c8a048]/70 hover:bg-[#101a28]'
+                      ? 'border-[#f6c959]/70 bg-[#f6c959]/10 backdrop-blur-md'
+                      : 'border-white/10 bg-white/[0.05] hover:border-[#f6c959]/60 hover:bg-white/[0.08]'
                   }`}
                 >
                   <div className="space-y-1">
-                    <div className="text-sm font-bold text-[#ffe399]">
+                    <div className="text-sm font-bold text-[#ffe8ad]">
                       Submit Map Multiplayer
                     </div>
-                    <p className="text-xs text-[#8ea3b8]">
+                    <p className="text-xs text-[#a1a1aa]">
                       Submit a custom multiplayer arena map (.json or .dat) for
                       MatchMaker review.
                     </p>
@@ -2111,17 +2111,17 @@ export function CommunityPortal({
                 <button
                   type="button"
                   onClick={() => handleOpenMapSubmission('campaign')}
-                  className={`flex cursor-pointer items-center justify-between gap-4 rounded border p-5 text-left transition-colors ${
+                  className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border p-5 text-left shadow-[0_8px_24px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors ${
                     mapSubmitKind === 'campaign'
-                      ? 'border-[#62a9e8] bg-[#132033]'
-                      : 'border-[#233245] bg-[#0c131d] hover:border-[#62a9e8]/70 hover:bg-[#101a28]'
+                      ? 'border-[#62a9e8]/60 bg-[#62a9e8]/10 backdrop-blur-md'
+                      : 'border-white/10 bg-white/[0.05] hover:border-[#62a9e8]/60 hover:bg-white/[0.08]'
                   }`}
                 >
                   <div className="space-y-1">
                     <div className="text-sm font-bold text-[#dceaff]">
                       Submit Map Singleplayer Campaign
                     </div>
-                    <p className="text-xs text-[#8ea3b8]">
+                    <p className="text-xs text-[#a1a1aa]">
                       Submit a custom Singleplayer Campaign world (.json or
                       .dat) for community campaigns.
                     </p>
@@ -2133,7 +2133,7 @@ export function CommunityPortal({
               {mapSubmitKind && (
                 <form
                   onSubmit={handleSubmitMapForm}
-                  className="space-y-3 rounded border border-[#31455e] bg-[#0d1622] p-5"
+                  className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0d1726]/60 backdrop-blur-md p-5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-sm font-bold text-[#f7f9fc]">
@@ -2144,7 +2144,7 @@ export function CommunityPortal({
                     <button
                       type="button"
                       onClick={() => setMapSubmitKind(null)}
-                      className="cursor-pointer text-xs text-[#8ea3b8] hover:text-white"
+                      className="cursor-pointer text-xs text-[#a1a1aa] hover:text-white"
                     >
                       Close
                     </button>
@@ -2158,7 +2158,7 @@ export function CommunityPortal({
                     <>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="sm:col-span-2">
-                          <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                          <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                             Map Name
                           </label>
                           <input
@@ -2172,13 +2172,13 @@ export function CommunityPortal({
                                 ? 'e.g. Shattered Caldera 8p'
                                 : 'e.g. World 12: Obsidian Coast'
                             }
-                            className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                            className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                           />
                         </div>
                         <div>
                           {mapSubmitKind === 'multiplayer' ? (
                             <>
-                              <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                              <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                                 Tribes
                               </label>
                               <select
@@ -2186,7 +2186,7 @@ export function CommunityPortal({
                                 onChange={(e) =>
                                   setSubmitMapTribes(Number(e.target.value))
                                 }
-                                className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                                className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                               >
                                 {[2, 3, 4, 5, 6, 7, 8].map((n) => (
                                   <option key={n} value={n}>
@@ -2197,7 +2197,7 @@ export function CommunityPortal({
                             </>
                           ) : (
                             <>
-                              <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                              <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                                 Difficulty
                               </label>
                               <select
@@ -2210,7 +2210,7 @@ export function CommunityPortal({
                                       | 'Master',
                                   )
                                 }
-                                className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                                className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                               >
                                 <option value="Standard">Standard</option>
                                 <option value="Hard">Hard</option>
@@ -2222,7 +2222,7 @@ export function CommunityPortal({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                           Map File (.json / .dat)
                         </label>
                         <input
@@ -2233,7 +2233,7 @@ export function CommunityPortal({
                               e.target.files?.[0] ?? null,
                             )
                           }
-                          className="block w-full cursor-pointer rounded border border-[#2a3c52] bg-[#080e16] px-2.5 py-1.5 text-xs text-[#c7d9ec] file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-[#1a283b] file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[#ffe399]"
+                          className="block w-full cursor-pointer rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-[#c3d2e4] file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-white/10 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[#ffe8ad]"
                         />
                         {submitMapFileSummary && (
                           <div className="mt-1 text-[11px] text-emerald-300">
@@ -2243,7 +2243,7 @@ export function CommunityPortal({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-[#9cb0c6]">
+                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
                           Map Description & Notes
                         </label>
                         <textarea
@@ -2257,7 +2257,7 @@ export function CommunityPortal({
                               ? `Describe ${submitMapFileName} — terrain layout, spawn balance, or objectives...`
                               : 'Describe the terrain, spawn layout, or campaign objectives...'
                           }
-                          className="w-full rounded border border-[#2a3c52] bg-[#080e16] px-3 py-2 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                         />
                       </div>
 
@@ -2265,14 +2265,14 @@ export function CommunityPortal({
                         <button
                           type="button"
                           onClick={() => setMapSubmitKind(null)}
-                          className="cursor-pointer rounded border border-[#2c3f56] px-3 py-1.5 text-xs text-[#a5b9cf]"
+                          className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#a1a1aa]"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
                           disabled={busy || !submitMapParsedLevel}
-                          className="cursor-pointer rounded border border-[#c8a048] bg-[#c8a048]/25 px-4 py-1.5 text-xs font-semibold text-[#ffe6a3] disabled:opacity-50"
+                          className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
                         >
                           {busy
                             ? 'Sending to Staff Inbox...'
@@ -2291,7 +2291,7 @@ export function CommunityPortal({
                   <div className="text-xs font-bold uppercase tracking-wider text-[#8ba0b8]">
                     Your Submitted Maps ({mySubmissions.length})
                   </div>
-                  <div className="divide-y divide-[#172230] rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px]">
+                  <div className="divide-y divide-white/[0.05] rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
                     {mySubmissions.map((sub) => (
                       <div
                         key={sub.id}
@@ -2302,27 +2302,27 @@ export function CommunityPortal({
                             <span className="font-bold text-[#eef4fa]">
                               {sub.title}
                             </span>
-                            <span className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-[#9eb4ca]">
+                            <span className="rounded-lg border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-[#a1a1aa]">
                               {sub.mode === 'multiplayer'
                                 ? `Multiplayer · ${sub.tribeCount}p`
                                 : `Campaign · ${sub.difficulty}`}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[#7f95ad]">
+                          <div className="text-[11px] text-[#8ba0b8]">
                             {sub.fileName} · Submitted {formatDate(sub.createdAt)}
                             {sub.reviewNote ? ` · Note: ${sub.reviewNote}` : ''}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <span
-                            className={`rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                            className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
                               sub.publishedToMatchmaker
                                 ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
                                 : sub.status === 'approved'
                                   ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
                                   : sub.status === 'rejected'
                                     ? 'border-rose-400/60 bg-rose-500/15 text-rose-300'
-                                    : 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe399]'
+                                    : 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe8ad]'
                             }`}
                           >
                             {sub.publishedToMatchmaker
@@ -2339,7 +2339,7 @@ export function CommunityPortal({
                               disabled={busy}
                               onClick={() => void handleDeleteSubmission(sub)}
                               title="Withdraw pending submission"
-                              className="cursor-pointer rounded border border-rose-500/40 bg-rose-950/30 p-1 text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
+                              className="cursor-pointer rounded-lg border border-rose-500/40 bg-rose-950/30 p-1 text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -2363,7 +2363,7 @@ export function CommunityPortal({
                   </h2>
                   <p className="text-xs text-[#8ba0b8]">
                     Signed in as{' '}
-                    <span className="font-semibold text-[#ffe399]">
+                    <span className="font-semibold text-[#ffe8ad]">
                       {isCreator
                         ? 'Creator'
                         : STAFF_ROLE_LABEL[profile?.staffRole ?? 'none'] ||
@@ -2378,10 +2378,10 @@ export function CommunityPortal({
                     <button
                       type="button"
                       onClick={() => setInboxSection('maps')}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                         inboxSection === 'maps'
-                          ? 'border-[#f6c959] bg-[#2a200e] text-[#ffe399]'
-                          : 'border-[#233245] bg-[#0c131d] text-[#9cb0c6] hover:text-white'
+                          ? 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe8ad]'
+                          : 'border-white/10 bg-white/[0.05] text-[#a1a1aa] hover:border-white/20 hover:text-white'
                       }`}
                     >
                       <span>Map Submissions</span>
@@ -2396,10 +2396,10 @@ export function CommunityPortal({
                     <button
                       type="button"
                       onClick={() => setInboxSection('clans')}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                         inboxSection === 'clans'
-                          ? 'border-[#f6c959] bg-[#2a200e] text-[#ffe399]'
-                          : 'border-[#233245] bg-[#0c131d] text-[#9cb0c6] hover:text-white'
+                          ? 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe8ad]'
+                          : 'border-white/10 bg-white/[0.05] text-[#a1a1aa] hover:border-white/20 hover:text-white'
                       }`}
                     >
                       <Shield className="h-3.5 w-3.5" />
@@ -2447,10 +2447,10 @@ export function CommunityPortal({
                           key={f.id}
                           type="button"
                           onClick={() => setInboxFilter(f.id)}
-                          className={`cursor-pointer rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                             inboxFilter === f.id
-                              ? 'border-[#f6c959]/70 bg-[#2a200e] text-[#ffe399]'
-                              : 'border-[#233245] bg-[#0c131d] text-[#9cb0c6] hover:text-white'
+                              ? 'border-[#f6c959]/70 bg-[#f6c959]/15 text-[#ffe8ad]'
+                              : 'border-white/10 bg-white/[0.05] text-[#a1a1aa] hover:border-white/20 hover:text-white'
                           }`}
                         >
                           {f.label}
@@ -2460,7 +2460,7 @@ export function CommunityPortal({
                   </div>
 
               {filteredInboxSubmissions.length === 0 ? (
-                <div className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] px-5 py-10 text-center text-xs text-[#8398b0]">
+                <div className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md px-5 py-10 text-center text-xs text-[#a1a1aa]">
                   No map submissions in this view.
                 </div>
               ) : (
@@ -2470,16 +2470,16 @@ export function CommunityPortal({
                     return (
                       <div
                         key={sub.id}
-                        className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] p-4 space-y-3"
+                        className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-4 space-y-3"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span
-                                className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
                                   sub.mode === 'multiplayer'
-                                    ? 'border-[#f6c959]/60 bg-[#2a200e] text-[#ffe399]'
-                                    : 'border-[#62a9e8]/60 bg-[#102438] text-[#bfe0ff]'
+                                    ? 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe8ad]'
+                                    : 'border-[#62a9e8]/60 bg-[#62a9e8]/15 text-[#bfe0ff]'
                                 }`}
                               >
                                 {sub.mode === 'multiplayer'
@@ -2487,7 +2487,7 @@ export function CommunityPortal({
                                   : 'Singleplayer Campaign'}
                               </span>
                               <span
-                                className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
                                   sub.publishedToMatchmaker
                                     ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
                                     : sub.status === 'approved'
@@ -2505,7 +2505,7 @@ export function CommunityPortal({
                                 {sub.title}
                               </h3>
                             </div>
-                            <div className="text-[11px] text-[#9cb0c6]">
+                            <div className="text-[11px] text-[#a1a1aa]">
                               Submitted by{' '}
                               <span className="font-semibold text-[#eef4fa]">
                                 {sub.submitterClanTag
@@ -2514,11 +2514,11 @@ export function CommunityPortal({
                                 {sub.submitterName}
                               </span>{' '}
                               · {formatDate(sub.createdAt)} · File:{' '}
-                              <span className="font-mono text-[#c8d8e8]">
+                              <span className="font-mono text-[#c3d2e4]">
                                 {sub.fileName}
                               </span>
                             </div>
-                            <div className="text-[11px] text-[#7f95ad]">
+                            <div className="text-[11px] text-[#8ba0b8]">
                               {sub.tribeCount} spawns · {sub.treeCount} trees ·{' '}
                               {sub.wildmenCount} wildmen
                               {sub.mode === 'campaign'
@@ -2534,7 +2534,7 @@ export function CommunityPortal({
                             <button
                               type="button"
                               onClick={() => setPreviewSubmission(sub)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#324863] bg-[#121d2b] px-2.5 py-1 text-[11px] font-semibold text-[#dce8f5] hover:border-[#f6c959]/70"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#dce8f5] hover:border-[#f6c959]/70"
                             >
                               <Eye className="h-3.5 w-3.5" />
                               <span>3D Preview</span>
@@ -2542,7 +2542,7 @@ export function CommunityPortal({
                             <button
                               type="button"
                               onClick={() => downloadMapSubmissionFile(sub)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#324863] bg-[#121d2b] px-2.5 py-1 text-[11px] font-semibold text-[#dce8f5] hover:border-[#62a9e8]/70"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#dce8f5] hover:border-[#62a9e8]/70"
                             >
                               <Download className="h-3.5 w-3.5" />
                               <span>Download File</span>
@@ -2552,7 +2552,7 @@ export function CommunityPortal({
                               disabled={busy}
                               onClick={() => void handleDeleteSubmission(sub)}
                               title="Delete submission"
-                              className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-500/40 bg-rose-950/30 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/30 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -2560,12 +2560,12 @@ export function CommunityPortal({
                         </div>
 
                         {sub.notes && (
-                          <p className="whitespace-pre-wrap rounded border border-[#1a2636] bg-[#080e16] px-3 py-2 text-xs text-[#c7d7e7]">
+                          <p className="whitespace-pre-wrap rounded-xl border border-white/[0.07] bg-white/[0.04] px-3 py-2 text-xs text-[#c3d2e4]">
                             {sub.notes}
                           </p>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-2 border-t border-[#1a2636] pt-3">
+                        <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-3">
                           {sub.mode === 'multiplayer' && (
                             <select
                               value={selectedPack}
@@ -2576,7 +2576,7 @@ export function CommunityPortal({
                                 }))
                               }
                               aria-label="Target MatchMaker MapPack"
-                              className="h-7 rounded border border-[#2a3c52] bg-[#080e16] px-2 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                              className="h-7 rounded-xl border border-white/10 bg-white/[0.05] px-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                             >
                               {HUT_MAP_PACKS.map((pack) => (
                                 <option key={pack} value={pack}>
@@ -2597,7 +2597,7 @@ export function CommunityPortal({
                               }))
                             }
                             placeholder="Optional staff note..."
-                            className="h-7 min-w-[160px] flex-1 rounded border border-[#2a3c52] bg-[#080e16] px-2.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                            className="h-7 min-w-[160px] flex-1 rounded-xl border border-white/10 bg-white/[0.05] px-2.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                           />
 
                           {sub.mode === 'multiplayer' ? (
@@ -2608,7 +2608,7 @@ export function CommunityPortal({
                                 onClick={() =>
                                   void handleUnpublishSubmission(sub)
                                 }
-                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-amber-400/60 bg-amber-950/40 px-3 text-xs font-semibold text-amber-200 hover:bg-amber-900/40 disabled:opacity-50"
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-950/40 px-3 text-xs font-semibold text-amber-200 hover:bg-amber-900/40 disabled:opacity-50"
                               >
                                 <X className="h-3.5 w-3.5" />
                                 <span>Remove from MatchMaker</span>
@@ -2620,7 +2620,7 @@ export function CommunityPortal({
                                 onClick={() =>
                                   void handleApproveSubmission(sub, true)
                                 }
-                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
                               >
                                 <Check className="h-3.5 w-3.5" />
                                 <span>Accept &amp; Submit to MatchMaker</span>
@@ -2634,7 +2634,7 @@ export function CommunityPortal({
                                 onClick={() =>
                                   void handleApproveSubmission(sub, false)
                                 }
-                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
                               >
                                 <Check className="h-3.5 w-3.5" />
                                 <span>Accept Campaign Map</span>
@@ -2647,7 +2647,7 @@ export function CommunityPortal({
                               type="button"
                               disabled={busy}
                               onClick={() => void handleRejectSubmission(sub)}
-                              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-rose-500/50 bg-rose-950/40 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
+                              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-950/40 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
                             >
                               <X className="h-3.5 w-3.5" />
                               <span>Reject</span>
@@ -2692,10 +2692,10 @@ export function CommunityPortal({
                           key={f.id}
                           type="button"
                           onClick={() => setClanInboxFilter(f.id)}
-                          className={`cursor-pointer rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                             clanInboxFilter === f.id
-                              ? 'border-[#f6c959]/70 bg-[#2a200e] text-[#ffe399]'
-                              : 'border-[#233245] bg-[#0c131d] text-[#9cb0c6] hover:text-white'
+                              ? 'border-[#f6c959]/70 bg-[#f6c959]/15 text-[#ffe8ad]'
+                              : 'border-white/10 bg-white/[0.05] text-[#a1a1aa] hover:border-white/20 hover:text-white'
                           }`}
                         >
                           {f.label}
@@ -2705,7 +2705,7 @@ export function CommunityPortal({
                   </div>
 
                   {filteredClanInbox.length === 0 ? (
-                    <div className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] px-5 py-10 text-center text-xs text-[#8398b0]">
+                    <div className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md px-5 py-10 text-center text-xs text-[#a1a1aa]">
                       No clan submissions in this view.
                     </div>
                   ) : (
@@ -2713,19 +2713,19 @@ export function CommunityPortal({
                       {filteredClanInbox.map((clan) => (
                         <div
                           key={clan.id}
-                          className="rounded border border-[#233245]/85 bg-[#0c131d]/80 backdrop-blur-[2px] p-4 space-y-3"
+                          className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-4 space-y-3"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="rounded border border-[#f6c959]/60 bg-[#2a200e] px-2 py-0.5 font-mono text-xs font-bold text-[#ffe399]">
+                                <span className="rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-2 py-0.5 font-mono text-xs font-bold text-[#ffe8ad]">
                                   [{clan.tag}]
                                 </span>
                                 <h3 className="font-display text-sm font-bold text-[#f7f9fc]">
                                   {clan.name}
                                 </h3>
                                 <span
-                                  className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                  className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
                                     clan.approvalStatus === 'approved'
                                       ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
                                       : clan.approvalStatus === 'rejected'
@@ -2738,7 +2738,7 @@ export function CommunityPortal({
                                     : clan.approvalStatus}
                                 </span>
                               </div>
-                              <div className="text-[11px] text-[#9cb0c6]">
+                              <div className="text-[11px] text-[#a1a1aa]">
                                 Founder:{' '}
                                 <span className="font-semibold text-[#eef4fa]">
                                   {clan.leaderName}
@@ -2757,19 +2757,19 @@ export function CommunityPortal({
                               disabled={busy}
                               onClick={() => void handleDeleteClanSubmission(clan)}
                               title="Delete clan"
-                              className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-500/40 bg-rose-950/30 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/30 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
 
                           {clan.description && (
-                            <p className="whitespace-pre-wrap rounded border border-[#1a2636] bg-[#080e16] px-3 py-2 text-xs text-[#c7d7e7]">
+                            <p className="whitespace-pre-wrap rounded-xl border border-white/[0.07] bg-white/[0.04] px-3 py-2 text-xs text-[#c3d2e4]">
                               {clan.description}
                             </p>
                           )}
 
-                          <div className="flex flex-wrap items-center gap-2 border-t border-[#1a2636] pt-3">
+                          <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-3">
                             <input
                               type="text"
                               maxLength={240}
@@ -2785,7 +2785,7 @@ export function CommunityPortal({
                                 }))
                               }
                               placeholder="Optional staff note..."
-                              className="h-7 min-w-[160px] flex-1 rounded border border-[#2a3c52] bg-[#080e16] px-2.5 text-xs text-white focus:border-[#f6c959] focus:outline-none"
+                              className="h-7 min-w-[160px] flex-1 rounded-xl border border-white/10 bg-white/[0.05] px-2.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
                             />
 
                             {clan.approvalStatus !== 'approved' && (
@@ -2793,7 +2793,7 @@ export function CommunityPortal({
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void handleApproveClan(clan)}
-                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
                               >
                                 <Check className="h-3.5 w-3.5" />
                                 <span>Accept Clan &amp; Unlock [{clan.tag}]</span>
@@ -2805,7 +2805,7 @@ export function CommunityPortal({
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void handleRejectClan(clan)}
-                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-rose-500/50 bg-rose-950/40 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-950/40 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
                               >
                                 <X className="h-3.5 w-3.5" />
                                 <span>Deny</span>
@@ -2844,7 +2844,7 @@ export function CommunityPortal({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleToggleWearTag()}
-                      className="cursor-pointer rounded-lg border border-[#f6c959]/40 bg-[#f6c959]/10 px-3 py-1 text-[11px] font-semibold text-[#ffe399] transition-colors hover:bg-[#f6c959]/20 disabled:opacity-50"
+                      className="cursor-pointer rounded-lg border border-[#f6c959]/40 bg-[#f6c959]/10 px-3 py-1 text-[11px] font-semibold text-[#ffe8ad] transition-colors hover:bg-[#f6c959]/20 disabled:opacity-50"
                     >
                       {profile.clanTag ? 'Hide Tag in MatchMaker' : 'Wear Tag in MatchMaker'}
                     </button>
@@ -2903,7 +2903,7 @@ export function CommunityPortal({
                           });
                           clanNameInputRef.current?.focus();
                         }}
-                        className="cursor-pointer rounded-lg border border-[#f6c959]/40 bg-[#f6c959]/10 px-4 py-1.5 text-xs font-semibold text-[#ffe399] transition-colors hover:bg-[#f6c959]/20"
+                        className="cursor-pointer rounded-lg border border-[#f6c959]/40 bg-[#f6c959]/10 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] transition-colors hover:bg-[#f6c959]/20"
                       >
                         Forge Your Clan
                       </button>
@@ -3103,7 +3103,7 @@ export function CommunityPortal({
                             >
                               <div className="min-w-0">
                                 <div className="truncate font-semibold text-[#eef4fa]">
-                                  <span className="font-mono text-[#ffe399]">
+                                  <span className="font-mono text-[#ffe8ad]">
                                     [{c.tag}]
                                   </span>{' '}
                                   {c.name}
