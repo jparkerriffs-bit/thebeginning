@@ -5,6 +5,13 @@ const SRC = 'C:/Program Files (x86)/Bullfrog/Populous/levels';
 const OUT = 'src/game/classicLevelData.ts';
 const LEVELS = 25;
 
+// Inset margin (in 256-grid cells) so land never touches the world edge.
+// Multiplayer maps keep a water border; the spherical projection pinches
+// anything at the border, which cut off land on edge-to-edge conversions.
+// Keep in sync with extract_level_entities.cjs
+const CLASSIC_MAP_INSET = 24;
+const ACTIVE_SPAN = 256 - CLASSIC_MAP_INSET * 2; // 208
+
 function convert(datPath) {
   const b = fs.readFileSync(datPath);
   // Land heights: 0x0 - 0x7FFF = 16384 signed WORDs = 128x128
@@ -32,12 +39,20 @@ function convert(datPath) {
 
   for (let gz = 0; gz < 256; gz++) {
     for (let gx = 0; gx < 256; gx++) {
-      // map 256 grid onto 128 source grid
-      const fx = ((gx + 0.5) * 128) / 256 - 0.5;
-      const fz = ((gz + 0.5) * 128) / 256 - 0.5;
-      const h = sample(fx, fz);
-      const word = Math.max(20, Math.min(620, Math.round(20 + h * 0.55)));
-      out[gz * 256 + gx] = word;
+      let word = 80; // seabed outside the inset margin
+      if (gx >= CLASSIC_MAP_INSET && gx < 256 - CLASSIC_MAP_INSET &&
+          gz >= CLASSIC_MAP_INSET && gz < 256 - CLASSIC_MAP_INSET) {
+        // Map the active span onto the 128x128 source grid
+        const fx = ((gx - CLASSIC_MAP_INSET + 0.5) / ACTIVE_SPAN) * 128 - 0.5;
+        const fz = ((gz - CLASSIC_MAP_INSET + 0.5) / ACTIVE_SPAN) * 128 - 0.5;
+        const h = sample(fx, fz);
+        // Original: 0 = sea level, >0 = land height (max ~1408).
+        // Water cells get a fixed seabed depth below our sea level (120);
+        // land maps linearly: h=0 -> 120 (waterline), h=1000 -> 620 (peak).
+        word = h <= 0 ? 80 : Math.min(620, Math.round(120 + h * 0.5));
+      }
+      const idx = gz * 256 + gx;
+      out[idx] = word;
       if (word > maxWord) maxWord = word;
     }
   }

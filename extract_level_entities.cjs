@@ -1,0 +1,250 @@
+const fs = require('fs');
+const path = require('path');
+
+const SRC = 'C:/Program Files (x86)/Bullfrog/Populous/levels';
+const OUT = 'src/game/classicLevelEntities.ts';
+const LEVELS = 25;
+
+// World transform matching src/game/levelData.ts
+const GRID = 256;
+const CELL_X = 342.6 / 255; // WORLD_SPAN_X / 255
+const HALF_X = 171.3;
+const CELL_Z = 288.6 / 255; // WORLD_SPAN_Z / 255
+const MIN_Z = -182.3; // WORLD_MIN_Z
+
+// Original object coords are 0-255 half-cell units; land grid is 128x128.
+// Keep CLASSIC_MAP_INSET/ACTIVE_SPAN in sync with convert_levels.cjs — the
+// heightmap is inset by this many cells on every side.
+const CLASSIC_MAP_INSET = 24;
+const ACTIVE_SPAN = 256 - CLASSIC_MAP_INSET * 2;
+
+function toWorld(x, y) {
+  const cx = Math.max(0, Math.min(127, Math.floor(x / 2)));
+  const cz = Math.max(0, Math.min(127, Math.floor(y / 2)));
+  // Cell center in source space is u = cx + 0.5; grid pos follows the
+  // same inset mapping used for the heightmap.
+  const gx = CLASSIC_MAP_INSET + ((cx + 1) / 128) * ACTIVE_SPAN - 0.5;
+  const gz = CLASSIC_MAP_INSET + ((cz + 1) / 128) * ACTIVE_SPAN - 0.5;
+  return {
+    x: Math.round(gx * CELL_X - HALF_X * 100) / 100,
+    z: Math.round((gz * CELL_Z + MIN_Z) * 100) / 100,
+    cx,
+    cz,
+  };
+}
+
+const BUILDING_MODELS = {
+  4: 'tower',
+  5: 'temple',
+  6: 'spy_train',
+  7: 'warrior_train',
+  8: 'fw_train',
+  13: 'boat_hut',
+  14: 'boat_hut',
+  15: 'ballon_hut',
+  16: 'ballon_hut',
+};
+const COLORS = ['blue', 'red', 'yellow', 'green'];
+const TREE_TIERS = { 1: 'small', 2: 'small', 3: 'medium', 4: 'medium', 5: 'large', 6: 'giant' };
+
+function extract(datPath) {
+  const b = fs.readFileSync(datPath);
+  const heights = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + 0x8000));
+  const landAt = (cx, cz) => heights[cz * 128 + cx] > 8;
+
+  const start = 0x14043;
+  const end = 0x2edf2;
+  const out = {
+    spawns: {},
+    generals: {},
+    knights: [],
+    wildmen: [],
+    trees: [],
+    huts: [],
+    levelBuildings: [],
+    triggers: [],
+    effects: [],
+    discoveries: [],
+    scenery: [],
+  };
+  const ownerPts = {}; // owner -> {huts:[], units:[], shamans:[]}
+  const stats = { total: 0, offLand: {} };
+
+  const bump = (cat, ok) => {
+    if (!ok) stats.offLand[cat] = (stats.offLand[cat] || 0) + 1;
+  };
+
+  for (let off = start; off + 55 <= b.length && off <= end; off += 55) {
+    let nonzero = false;
+    for (let i = 0; i < 8; i++) if (b[off + i] !== 0) { nonzero = true; break; }
+    if (!nonzero) {
+      let rest = false;
+      for (let i = 8; i < 55; i++) if (b[off + i] !== 0) { rest = true; break; }
+      if (!rest) break;
+    }
+    stats.total++;
+    const model = b[off];
+    const type = b[off + 1];
+    const owner = b.readInt8(off + 2);
+    const x = b.readInt16BE(off + 3);
+    const y = b.readInt16BE(off + 5);
+    // Skip unused/corrupt slots with out-of-range coordinates
+    if (x < 0 || x > 255 || y < 0 || y > 255) continue;
+    const w = toWorld(x, y);
+    const ok = landAt(w.cx, w.cz);
+    const color = owner >= 0 && owner < 4 ? COLORS[owner] : null;
+
+    if (type === 5 && TREE_TIERS[model]) {
+      out.trees.push({ x: w.x, z: w.z, sizeTier: TREE_TIERS[model], rotY: ((b.readInt16BE(off + 10) || 0) * Math.PI) / 180 });
+      bump('trees', ok);
+    } else if (type === 2 && (model === 1 || model === 2 || model === 3)) {
+      out.huts.push({ x: w.x, z: w.z, stage: model });
+      bump('huts', ok);
+      if (owner >= 0 && owner < 4) (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [] }).huts.push(w);
+    } else if (type === 2 && BUILDING_MODELS[model] && color) {
+      out.levelBuildings.push({ x: w.x, z: w.z, modelId: `${BUILDING_MODELS[model]}_${color}`, rotY: 0 });
+      bump('buildings', ok);
+      if (owner >= 0 && owner < 4) (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [] }).huts.push(w);
+    } else if (type === 1) {
+      if (model === 1) {
+        out.wildmen.push({ x: w.x, z: w.z });
+        bump('wildmen', ok);
+      } else if (model === 2 || model === 3) {
+        out.knights.push({ x: w.x, z: w.z });
+        bump('knights', ok);
+        if (owner >= 0 && owner < 4) (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [] }).units.push(w);
+      } else if (model === 7 && owner >= 0 && owner < 4) {
+        (ownerPts[owner] = ownerPts[owner] || { huts: [], units: [], shamans: [] }).shamans.push(w);
+      }
+    } else if (type === 5) {
+      // Non-tree scenery: stone heads, totems, pillars, portals, etc.
+      out.scenery.push({ x: w.x, z: w.z, model });
+      bump('scenery', ok);
+    } else if (type === 6 && model === 6) {
+      // Trigger record (all fields big-endian, 0-based byte offsets)
+      const effectIndices = [];
+      for (let i = 0; i < 10; i++) {
+        // Post-header fields are little-endian; values are 1-based object indices
+        effectIndices.push(b.readUInt16LE(off + 13 + i * 2));
+      }
+      out.triggers.push({
+        x: w.x,
+        z: w.z,
+        triggerType: b[off + 7],
+        cellRadius: b[off + 8],
+        randomValue: b[off + 9],
+        numOccurrences: b.readInt8(off + 10),
+        triggerCount: b.readUInt16LE(off + 11),
+        effectIndices,
+        prayTime: b.readUInt16LE(off + 33),
+        startInactive: b[off + 35],
+        createOwned: b[off + 36],
+        inactiveTime: b.readInt16LE(off + 37),
+      });
+      bump('triggers', ok);
+    } else if (type === 6 && model === 2) {
+      // Discovery record
+      out.discoveries.push({
+        x: w.x,
+        z: w.z,
+        discoveryType: b[off + 7],
+        discoveryModel: b[off + 8],
+        availability: b[off + 9],
+        triggerType: b[off + 10],
+        mana: b.readInt32BE(off + 11),
+      });
+      bump('discoveries', ok);
+    } else if (type === 7) {
+      // Effect record: raw parameter bytes (offsets 7..54) preserved verbatim
+      const params = [];
+      for (let i = 7; i < 55; i++) params.push(b[off + i]);
+      out.effects.push({ x: w.x, z: w.z, model, params });
+      bump('effects', ok);
+    }
+  }
+
+  // Infer spawn/general per tribe: shaman position, else hut centroid, else unit centroid
+  const centroid = (pts) => pts.length
+    ? { x: pts.reduce((s, p) => s + p.x, 0) / pts.length, z: pts.reduce((s, p) => s + p.z, 0) / pts.length }
+    : null;
+  for (const [o, d] of Object.entries(ownerPts)) {
+    const team = 'team' + (Number(o) + 1);
+    const general = d.shamans[0] ? { x: d.shamans[0].x, z: d.shamans[0].z } : centroid(d.huts) || centroid(d.units);
+    const spawn = centroid(d.huts) || centroid(d.units) || general;
+    if (general) out.generals[team] = { x: Math.round(general.x * 100) / 100, z: Math.round(general.z * 100) / 100 };
+    if (spawn) out.spawns[team] = { x: Math.round(spawn.x * 100) / 100, z: Math.round(spawn.z * 100) / 100 };
+  }
+
+  return { out, stats };
+}
+
+const parts = [];
+for (let i = 0; i < LEVELS; i++) {
+  const n = 2001 + i;
+  const p = path.join(SRC, `levl${n}.dat`);
+  if (!fs.existsSync(p)) { parts.push('null'); continue; }
+  const { out, stats } = extract(p);
+  const offTotal = Object.values(stats.offLand).reduce((a, b) => a + b, 0);
+  console.log(`levl${n}: objs=${stats.total} trees=${out.trees.length} huts=${out.huts.length} bldgs=${out.levelBuildings.length} knights=${out.knights.length} wildmen=${out.wildmen.length} trig=${out.triggers.length} fx=${out.effects.length} disc=${out.discoveries.length} scen=${out.scenery.length} spawns=${Object.keys(out.spawns).join(',')} offLand=${offTotal}${offTotal ? ' ' + JSON.stringify(stats.offLand) : ''}`);
+  parts.push(JSON.stringify(out));
+}
+
+const ts = `// AUTO-GENERATED from original Populous levl2001-levl2025.dat object data.
+// Units, huts, buildings, trees, and inferred tribe spawn points decoded
+// from the 55-byte object records (types: 1=followers, 2=buildings,
+// 5=scenery, 6=general/triggers).
+import type { LevelBuildingModelId } from './levelBuildingModels';
+
+export interface ClassicLevelEntityData {
+  spawns: Partial<Record<
+    'team1' | 'team2' | 'team3' | 'team4' | 'team5' | 'team6' | 'team7' | 'team8',
+    { x: number; z: number }
+  >>;
+  generals: Partial<Record<
+    'team1' | 'team2' | 'team3' | 'team4' | 'team5' | 'team6' | 'team7' | 'team8',
+    { x: number; z: number }
+  >>;
+  knights: { x: number; z: number }[];
+  wildmen: { x: number; z: number }[];
+  trees: { x: number; z: number; sizeTier: 'small' | 'medium' | 'large' | 'giant'; rotY: number }[];
+  huts: { x: number; z: number; stage: 1 | 2 | 3 }[];
+  levelBuildings: { x: number; z: number; modelId: LevelBuildingModelId; rotY: number }[];
+  triggers: {
+    x: number;
+    z: number;
+    triggerType: number;
+    cellRadius: number;
+    randomValue: number;
+    numOccurrences: number;
+    triggerCount: number;
+    effectIndices: number[];
+    prayTime: number;
+    startInactive: number;
+    createOwned: number;
+    inactiveTime: number;
+  }[];
+  effects: {
+    x: number;
+    z: number;
+    model: number;
+    /** Raw parameter bytes (record offsets 7-54), endianness preserved. */
+    params: number[];
+  }[];
+  discoveries: {
+    x: number;
+    z: number;
+    discoveryType: number;
+    discoveryModel: number;
+    availability: number;
+    triggerType: number;
+    mana: number;
+  }[];
+  scenery: { x: number; z: number; model: number }[];
+}
+
+export const CLASSIC_LEVEL_ENTITIES: readonly (ClassicLevelEntityData | null)[] = [
+${parts.join(',\n')}
+];
+`;
+fs.writeFileSync(OUT, ts);
+console.log('wrote', OUT, (ts.length / 1024).toFixed(0) + 'KB');

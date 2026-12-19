@@ -13,8 +13,13 @@ import {
   WORLD_MIN_Z,
   WORLD_SPAN_X,
   WORLD_SPAN_Z,
+  createEmptyLevelEntities,
 } from './levelData';
 import { CLASSIC_LEVEL_B64 } from './classicLevelData';
+import {
+  CLASSIC_LEVEL_ENTITIES,
+  ClassicLevelEntityData,
+} from './classicLevelEntities';
 
 export interface ClassicWorldDef {
   /** Level number in campaign order (0 = The Journey Begins). */
@@ -179,15 +184,12 @@ function decodeClassicLevel(worldIndex: number): LevelHeightmap | null {
     if (words[i] > maxWord) maxWord = words[i];
   }
 
-  const entities: LevelEntitiesData = {
-    team1Spawn: null,
-    team2Spawn: null,
-    team1General: null,
-    team2General: null,
-    knights: [],
-    trees: scatterClassicTrees(words, sea, rand),
-    huts: [],
-  };
+  const entities = buildClassicEntities(
+    CLASSIC_LEVEL_ENTITIES[worldIndex],
+    words,
+    sea,
+    rand,
+  );
 
   return {
     filename: getClassicWorldDisplayName(world),
@@ -199,6 +201,63 @@ function decodeClassicLevel(worldIndex: number): LevelHeightmap | null {
     waterY: sea * 0.01,
     maxWord,
     entities,
+  };
+}
+
+function buildClassicEntities(
+  data: ClassicLevelEntityData | null,
+  words: Uint16Array,
+  sea: number,
+  rand: () => number,
+): LevelEntitiesData {
+  if (data) {
+    const entities = createEmptyLevelEntities();
+    const teams = [
+      'team1',
+      'team2',
+      'team3',
+      'team4',
+      'team5',
+      'team6',
+      'team7',
+      'team8',
+    ] as const;
+    for (const t of teams) {
+      const spawn = data.spawns[t];
+      const general = data.generals[t];
+      if (spawn) entities[`${t}Spawn`] = { ...spawn };
+      if (general) entities[`${t}General`] = { ...general };
+    }
+    entities.knights = data.knights.map((k) => ({ ...k }));
+    entities.wildmen = data.wildmen.map((w) => ({ ...w }));
+    entities.trees = data.trees.map((t) => ({ ...t }));
+    entities.huts = data.huts.map((h) => ({ ...h }));
+    entities.levelBuildings = data.levelBuildings.map((b) => ({ ...b }));
+    return entities;
+  }
+
+  return {
+    team1Spawn: null,
+    team2Spawn: null,
+    team3Spawn: null,
+    team4Spawn: null,
+    team5Spawn: null,
+    team6Spawn: null,
+    team7Spawn: null,
+    team8Spawn: null,
+    team1General: null,
+    team2General: null,
+    team3General: null,
+    team4General: null,
+    team5General: null,
+    team6General: null,
+    team7General: null,
+    team8General: null,
+    knights: [],
+    wildmen: [],
+    trees: scatterClassicTrees(words, sea, rand),
+    huts: [],
+    levelBuildings: [],
   };
 }
 
