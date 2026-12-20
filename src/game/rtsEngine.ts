@@ -1115,7 +1115,8 @@ export function createRtsEngine(
 
     const zoom = camController.getZoom();
     const rainFade = Math.max(0, Math.min(1, 1 - (zoom - 62) / 48));
-    rainLines.visible = rainFade > 0.02;
+    // When the 3D spherical planet bridge is active, SphericalWeatherSystem owns rain/snow/thunder.
+    rainLines.visible = !sphereBridgeActive && rainFade > 0.02;
     if (!rainLines.visible) return;
 
     rainMat.opacity = 0.34 * rainFade;

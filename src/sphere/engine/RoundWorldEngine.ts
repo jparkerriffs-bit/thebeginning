@@ -56,6 +56,12 @@ import {
 } from './shaders';
 import { SphericalWeatherSystem } from './weather';
 import {
+  DynamicAtmosphereController,
+  resolveLevelAtmosphereProfile,
+  TIME_CYCLE_ORDER,
+  WeatherKind,
+} from './dynamicAtmosphere';
+import {
   createAngularRockGeometry,
   createGrassTuftGeometry,
   createMysticShamanSpawnGroup,
@@ -241,14 +247,14 @@ const TIME_PRESETS: Record<TimeOfDay, TimeOfDaySpec> = {
   night: {
     sunDir: [-0.36, 0.72, 0.59],
     sunColor: '#a8ccff',
-    sunIntensity: 0.92,
+    sunIntensity: 1.08,
     fillColor: '#2c4a82',
-    fillIntensity: 0.44,
+    fillIntensity: 0.48,
     hemiSky: '#567dc4',
-    hemiGround: '#0d162a',
-    hemiIntensity: 0.52,
-    envIntensity: 0.26,
-    exposure: 0.96,
+    hemiGround: '#111d36',
+    hemiIntensity: 0.58,
+    envIntensity: 0.28,
+    exposure: 1.0,
     skyZenith: '#02040b',
     skyHorizon: '#060d20',
     skySunColor: '#b9d6ff',
@@ -260,7 +266,7 @@ const TIME_PRESETS: Record<TimeOfDay, TimeOfDaySpec> = {
     atmoIntensity: 0.82,
     oceanReflect: '#3a62a8',
     oceanDeep: '#040b1d',
-    oceanAmbient: 0.56,
+    oceanAmbient: 0.58,
     cloudColor: '#4e6385',
   },
 };
@@ -363,11 +369,20 @@ export class RoundWorldEngine {
 
   private timeOfDay: TimeOfDay = 'day';
   private weatherConfig: WeatherConfig = { rain: false, thunder: false, snow: false };
+  private dynamicAtmosphere: DynamicAtmosphereController | null = null;
+  private currentWeatherKind: WeatherKind = 'clear';
   private targetSunDir = new THREE.Vector3(0.76, 0.40, 0.51).normalize();
   private mainCloudMat: THREE.MeshStandardMaterial | null = null;
   private wispCloudMat: THREE.MeshStandardMaterial | null = null;
   private currentCloudTint = new THREE.Color('#c6d3e2');
   private _targetColor = new THREE.Color();
+  private _blendColorA = new THREE.Color();
+  private _blendColorB = new THREE.Color();
+  private _blendSunA = new THREE.Vector3();
+  private _blendSunB = new THREE.Vector3();
+  private _rtsWeatherUp = new THREE.Vector3(0, 1, 0);
+  private _rtsWeatherRight = new THREE.Vector3(1, 0, 0);
+  private _rtsWeatherFwd = new THREE.Vector3(0, 0, 1);
 
   private planetRoot = new THREE.Group();
   private chunks: TerrainChunk[] = [];
@@ -3652,6 +3667,13 @@ export class RoundWorldEngine {
 
   public setWeatherConfig(next: WeatherConfig): void {
     this.weatherConfig = { ...next };
+    this.currentWeatherKind = next.thunder
+      ? 'thunder'
+      : next.rain
+        ? 'rain'
+        : next.snow
+          ? 'snow'
+          : 'clear';
     this.weatherSystem.setConfig(this.weatherConfig);
   }
 
@@ -3659,17 +3681,154 @@ export class RoundWorldEngine {
     return { ...this.weatherConfig };
   }
 
+  public setSoundEnabled(enabled: boolean): void {
+    this.weatherSystem.setSoundEnabled(enabled);
+  }
+
+  /**
+   * Enables level-specific starting atmosphere and continuous in-level
+   * day/night + weather progression (dawn/day/dusk/night + shine/rain/snow/thunder).
+   */
+  public enableDynamicAtmosphere(levelName: string): void {
+    const profile = resolveLevelAtmosphereProfile(levelName);
+    this.dynamicAtmosphere = new DynamicAtmosphereController(profile);
+    const snap = this.dynamicAtmosphere.getSnapshot();
+    this.timeOfDay = snap.timeOfDay;
+    this.currentWeatherKind = snap.weatherKind;
+    this.weatherConfig = { ...snap.weatherConfig };
+    this.weatherSystem.setConfig(this.weatherConfig);
+
+    // Pre-seed ground snow & rain wetness so snowy/rainy levels look authentic immediately on load
+    this.terrainUniforms.uSnowCover.value = profile.initialSnowCover;
+    this.grassSnowUniform.value = profile.initialSnowCover;
+    this.terrainUniforms.uRainWetness.value = profile.initialRainWetness;
+    this.applyAtmospherePhaseImmediate(snap.phase);
+  }
+
+  public disableDynamicAtmosphere(): void {
+    this.dynamicAtmosphere = null;
+  }
+
+  private getPhaseBlendSpecs(phase: number): {
+    specA: TimeOfDaySpec;
+    specB: TimeOfDaySpec;
+    t: number;
+  } {
+    const wrapped = ((phase % 4) + 4) % 4;
+    const idxA = Math.floor(wrapped) % 4;
+    const idxB = (idxA + 1) % 4;
+    const frac = wrapped - Math.floor(wrapped);
+    const t = frac * frac * (3 - 2 * frac);
+    return {
+      specA: TIME_PRESETS[TIME_CYCLE_ORDER[idxA]],
+      specB: TIME_PRESETS[TIME_CYCLE_ORDER[idxB]],
+      t,
+    };
+  }
+
+  private applyAtmospherePhaseImmediate(phase: number): void {
+    const { specA, specB, t } = this.getPhaseBlendSpecs(phase);
+    const stormBoost = (this.weatherConfig.rain ? 0.55 : 0) + (this.weatherConfig.thunder ? 0.45 : 0);
+    const stormDim = 1 - stormBoost * 0.24;
+    const snowCoverNow = this.terrainUniforms.uSnowCover.value;
+    const snowSunDim = 1 - snowCoverNow * 0.24;
+
+    this._blendSunA.set(specA.sunDir[0], specA.sunDir[1], specA.sunDir[2]).normalize();
+    this._blendSunB.set(specB.sunDir[0], specB.sunDir[1], specB.sunDir[2]).normalize();
+    this.targetSunDir.copy(this._blendSunA).lerp(this._blendSunB, t).normalize();
+    this.sunDir.copy(this.targetSunDir);
+    this.sunLight.position.copy(this.sunDir).multiplyScalar(750);
+    this.nightFillLight.position.copy(this.sunDir).multiplyScalar(-520);
+
+    this._blendColorA.set(specA.sunColor);
+    this._blendColorB.set(specB.sunColor);
+    this.sunLight.color.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this.sunLight.intensity = lerp(specA.sunIntensity, specB.sunIntensity, t) * stormDim * snowSunDim;
+
+    this._blendColorA.set(specA.fillColor);
+    this._blendColorB.set(specB.fillColor);
+    this.nightFillLight.color.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this.nightFillLight.intensity = lerp(specA.fillIntensity, specB.fillIntensity, t);
+
+    this._blendColorA.set(specA.hemiSky);
+    this._blendColorB.set(specB.hemiSky);
+    this.hemiLight.color.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this._blendColorA.set(specA.hemiGround);
+    this._blendColorB.set(specB.hemiGround);
+    this.hemiLight.groundColor.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this.hemiLight.intensity =
+      lerp(specA.hemiIntensity, specB.hemiIntensity, t) *
+      (1 - stormBoost * 0.14 - snowCoverNow * 0.12);
+
+    this.scene.environmentIntensity = lerp(specA.envIntensity, specB.envIntensity, t) * stormDim;
+    this.renderer.toneMappingExposure =
+      lerp(specA.exposure, specB.exposure, t) * (1 - snowCoverNow * 0.10);
+
+    this.terrainUniforms.uSunDir.value.copy(this.sunDir);
+    this.oceanUniforms.uSunDir.value.copy(this.sunDir);
+    this.oceanUniforms.uSunColor.value.copy(this.sunLight.color);
+
+    this._blendColorA.set(specA.oceanReflect);
+    this._blendColorB.set(specB.oceanReflect);
+    this.oceanUniforms.uSkyReflectColor.value.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this._blendColorA.set(specA.oceanDeep);
+    this._blendColorB.set(specB.oceanDeep);
+    this.oceanUniforms.uDeepTint.value.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this.oceanUniforms.uAmbientLight.value =
+      lerp(specA.oceanAmbient, specB.oceanAmbient, t) * stormDim;
+
+    this.atmoUniforms.uSunDir.value.copy(this.sunDir);
+    this._blendColorA.set(specA.atmoDay);
+    this._blendColorB.set(specB.atmoDay);
+    this.atmoUniforms.uDayGlow.value.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this._blendColorA.set(specA.atmoHorizon);
+    this._blendColorB.set(specB.atmoHorizon);
+    this.atmoUniforms.uHorizonGlow.value.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this._blendColorA.set(specA.atmoNight);
+    this._blendColorB.set(specB.atmoNight);
+    this.atmoUniforms.uNightGlow.value.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this.atmoUniforms.uIntensity.value =
+      lerp(specA.atmoIntensity, specB.atmoIntensity, t) * (1 - stormBoost * 0.14);
+
+    this.skyUniforms.uSunDir.value.copy(this.sunDir);
+    this._blendColorA.set(specA.skyZenith);
+    this._blendColorB.set(specB.skyZenith);
+    this.skyUniforms.uZenithColor.value.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this._blendColorA.set(specA.skyHorizon);
+    this._blendColorB.set(specB.skyHorizon);
+    this.skyUniforms.uHorizonColor.value.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this._blendColorA.set(specA.skySunColor);
+    this._blendColorB.set(specB.skySunColor);
+    this.skyUniforms.uSunColor.value.copy(this._blendColorA).lerp(this._blendColorB, t);
+    this.skyUniforms.uSunGlow.value = lerp(specA.skySunGlow, specB.skySunGlow, t) * stormDim;
+    this.skyUniforms.uStarBoost.value = lerp(specA.starBoost, specB.starBoost, t);
+
+    this._blendColorA.set(specA.cloudColor);
+    this._blendColorB.set(specB.cloudColor);
+    this.currentCloudTint.copy(this._blendColorA).lerp(this._blendColorB, t);
+    if (this.mainCloudMat) this.mainCloudMat.color.copy(this.currentCloudTint);
+    if (this.wispCloudMat) this.wispCloudMat.color.copy(this.currentCloudTint);
+    this.weatherSystem.setTint(this.currentCloudTint);
+  }
+
   public getWeatherState(): {
     rainIntensity: number;
     snowIntensity: number;
     windStrength: number;
     lightningFlash: number;
+    isRaining: boolean;
+    timeOfDay: TimeOfDay;
+    weatherKind: WeatherKind;
   } {
+    const rainIntensity = this.terrainUniforms.uRainWetness.value;
     return {
-      rainIntensity: this.terrainUniforms.uRainWetness.value,
+      rainIntensity,
       snowIntensity: this.terrainUniforms.uSnowCover.value,
       windStrength: this.grassWindUniform.value,
       lightningFlash: this.lastLightningFlash,
+      isRaining: this.weatherConfig.rain || rainIntensity > 0.15,
+      timeOfDay: this.timeOfDay,
+      weatherKind: this.currentWeatherKind,
     };
   }
 
@@ -3842,11 +4001,51 @@ export class RoundWorldEngine {
   }
 
   private updateAtmosphereAndWeather(dt: number): void {
-    const spec = TIME_PRESETS[this.timeOfDay];
+    let specA = TIME_PRESETS[this.timeOfDay];
+    let specB = specA;
+    let phaseT = 0;
+
+    if (this.dynamicAtmosphere) {
+      const weatherChanged = this.dynamicAtmosphere.update(dt);
+      const snap = this.dynamicAtmosphere.getSnapshot();
+      this.timeOfDay = snap.timeOfDay;
+      this.currentWeatherKind = snap.weatherKind;
+      if (weatherChanged) {
+        this.weatherConfig = { ...snap.weatherConfig };
+        this.weatherSystem.setConfig(this.weatherConfig);
+      }
+      const blend = this.getPhaseBlendSpecs(snap.phase);
+      specA = blend.specA;
+      specB = blend.specB;
+      phaseT = blend.t;
+      this._blendSunA.set(specA.sunDir[0], specA.sunDir[1], specA.sunDir[2]).normalize();
+      this._blendSunB.set(specB.sunDir[0], specB.sunDir[1], specB.sunDir[2]).normalize();
+      this.targetSunDir.copy(this._blendSunA).lerp(this._blendSunB, phaseT).normalize();
+    }
+
     const stormBoost = (this.weatherConfig.rain ? 0.55 : 0) + (this.weatherConfig.thunder ? 0.45 : 0);
+    const overcastBoost = Math.max(stormBoost, this.weatherConfig.snow ? 0.42 : 0);
     const stormDim = 1 - stormBoost * 0.24;
 
-    // 1. Update rain, snow, and thunder lightning
+    // 1. Update rain, snow, and thunder lightning (use dense local curtain over RTS viewport)
+    let rtsLocalFocusDir: THREE.Vector3 | undefined;
+    let rtsLocalRight: THREE.Vector3 | undefined;
+    let rtsLocalForward: THREE.Vector3 | undefined;
+    let rtsLocalGroundR: number | undefined;
+    let rtsLocalSpan: number | undefined;
+    let rtsLocalHeight: number | undefined;
+    if (this.rtsMode && this.cameraMode === 'orbit') {
+      this._rtsWeatherUp.set(0, 1, 0).applyQuaternion(this.globeQuat).normalize();
+      this._rtsWeatherRight.set(1, 0, 0).applyQuaternion(this.globeQuat).normalize();
+      this._rtsWeatherFwd.set(0, 0, 1).applyQuaternion(this.globeQuat).normalize();
+      rtsLocalFocusDir = this._rtsWeatherUp;
+      rtsLocalRight = this._rtsWeatherRight;
+      rtsLocalForward = this._rtsWeatherFwd;
+      rtsLocalGroundR = this.camSurfaceR;
+      rtsLocalSpan = clamp(this.camDist * 1.12, 52, 122);
+      rtsLocalHeight = clamp(this.camDist * 0.72, 34, 78);
+    }
+
     const lightningFlash = this.weatherSystem.update({
       dt,
       elapsed: this.elapsed,
@@ -3858,7 +4057,23 @@ export class RoundWorldEngine {
       fpRight: this.fpRight,
       fpGroundR: this.fpSmoothGroundR,
       isSoftwareGl: this.isSoftwareGl,
+      rtsLocalFocusDir,
+      rtsLocalRight,
+      rtsLocalForward,
+      rtsLocalGroundR,
+      rtsLocalSpan,
+      rtsLocalHeight,
     });
+
+    // Helper: blend two hex colors into this._targetColor with zero allocations
+    const setBlendedColor = (hexA: string, hexB: string): THREE.Color => {
+      this._targetColor.set(hexA);
+      if (phaseT > 0.0001) {
+        this._blendColorB.set(hexB);
+        this._targetColor.lerp(this._blendColorB, phaseT);
+      }
+      return this._targetColor;
+    };
 
     // 2. Smoothly damp sun/moon direction & directional/hemisphere lights
     const dampT = 1 - Math.exp(-3.4 * dt);
@@ -3871,40 +4086,45 @@ export class RoundWorldEngine {
     const snowCoverNow = this.terrainUniforms.uSnowCover.value;
     const snowSunDim = 1 - snowCoverNow * 0.24;
 
-    this._targetColor.set(spec.sunColor);
+    setBlendedColor(specA.sunColor, specB.sunColor);
     this.sunLight.color.lerp(this._targetColor, dampT);
-    const targetSunInt = spec.sunIntensity * stormDim * snowSunDim + lightningFlash * 1.45;
+    const baseSunInt = lerp(specA.sunIntensity, specB.sunIntensity, phaseT);
+    const targetSunInt = baseSunInt * stormDim * snowSunDim + lightningFlash * 1.45;
     this.sunLight.intensity = THREE.MathUtils.damp(this.sunLight.intensity, targetSunInt, 5.5, dt);
 
-    this._targetColor.set(spec.fillColor);
+    setBlendedColor(specA.fillColor, specB.fillColor);
     this.nightFillLight.color.lerp(this._targetColor, dampT);
+    const baseFillInt = lerp(specA.fillIntensity, specB.fillIntensity, phaseT);
     this.nightFillLight.intensity = THREE.MathUtils.damp(
       this.nightFillLight.intensity,
-      spec.fillIntensity + lightningFlash * 0.55,
+      baseFillInt + lightningFlash * 0.55,
       5.0,
       dt
     );
 
-    this._targetColor.set(spec.hemiSky);
+    setBlendedColor(specA.hemiSky, specB.hemiSky);
     this.hemiLight.color.lerp(this._targetColor, dampT);
-    this._targetColor.set(spec.hemiGround);
+    setBlendedColor(specA.hemiGround, specB.hemiGround);
     this.hemiLight.groundColor.lerp(this._targetColor, dampT);
+    const baseHemiInt = lerp(specA.hemiIntensity, specB.hemiIntensity, phaseT);
     this.hemiLight.intensity = THREE.MathUtils.damp(
       this.hemiLight.intensity,
-      spec.hemiIntensity * (1 - stormBoost * 0.14 - snowCoverNow * 0.12) + lightningFlash * 0.72,
+      baseHemiInt * (1 - stormBoost * 0.14 - snowCoverNow * 0.12) + lightningFlash * 0.72,
       5.5,
       dt
     );
 
+    const baseEnvInt = lerp(specA.envIntensity, specB.envIntensity, phaseT);
     this.scene.environmentIntensity = THREE.MathUtils.damp(
       this.scene.environmentIntensity,
-      spec.envIntensity * stormDim,
+      baseEnvInt * stormDim,
       4.0,
       dt
     );
+    const baseExposure = lerp(specA.exposure, specB.exposure, phaseT);
     this.renderer.toneMappingExposure = THREE.MathUtils.damp(
       this.renderer.toneMappingExposure,
-      spec.exposure * (1 - snowCoverNow * 0.10) + lightningFlash * 0.12,
+      baseExposure * (1 - snowCoverNow * 0.10) + lightningFlash * 0.12,
       5.0,
       dt
     );
@@ -3919,25 +4139,35 @@ export class RoundWorldEngine {
 
     // 3. Terrain & grass shader uniforms (sun, snow accumulation, rain wetness, wind gust)
     this.terrainUniforms.uSunDir.value.copy(this.sunDir);
+    const snowDampLambda = this.dynamicAtmosphere
+      ? this.weatherConfig.snow
+        ? 0.14
+        : 0.1
+      : 1.6;
     this.terrainUniforms.uSnowCover.value = THREE.MathUtils.damp(
       this.terrainUniforms.uSnowCover.value,
       this.weatherConfig.snow ? 0.78 : 0.0,
-      1.6,
+      snowDampLambda,
       dt
     );
     this.lastLightningFlash = lightningFlash;
     this.grassSnowUniform.value = this.terrainUniforms.uSnowCover.value;
     this.grassWindUniform.value = THREE.MathUtils.damp(
       this.grassWindUniform.value,
-      1.0 + stormBoost * 0.85,
-      3.0,
+      1.0 + stormBoost * 0.85 + (this.weatherConfig.snow ? 0.25 : 0),
+      2.2,
       dt
     );
     this.pineWindUniform.value = this.grassWindUniform.value;
+    const rainWetLambda = this.dynamicAtmosphere
+      ? this.weatherConfig.rain
+        ? 0.45
+        : 0.28
+      : 2.4;
     this.terrainUniforms.uRainWetness.value = THREE.MathUtils.damp(
       this.terrainUniforms.uRainWetness.value,
       this.weatherConfig.rain ? 0.92 : 0.0,
-      2.4,
+      rainWetLambda,
       dt
     );
 
@@ -3947,19 +4177,20 @@ export class RoundWorldEngine {
     this.oceanUniforms.uWaveStrength.value = THREE.MathUtils.damp(
       this.oceanUniforms.uWaveStrength.value,
       targetWaves,
-      2.5,
+      1.8,
       dt
     );
-    this._targetColor.set(spec.sunColor);
+    setBlendedColor(specA.sunColor, specB.sunColor);
     this.oceanUniforms.uSunColor.value.lerp(this._targetColor, dampT);
-    this._targetColor.set(spec.oceanReflect);
-    if (stormBoost > 0) this._targetColor.lerp(this._color.set('#5a728c'), stormBoost * 0.42);
+    setBlendedColor(specA.oceanReflect, specB.oceanReflect);
+    if (overcastBoost > 0) this._targetColor.lerp(this._color.set('#5a728c'), overcastBoost * 0.42);
     this.oceanUniforms.uSkyReflectColor.value.lerp(this._targetColor, dampT);
-    this._targetColor.set(spec.oceanDeep);
+    setBlendedColor(specA.oceanDeep, specB.oceanDeep);
     this.oceanUniforms.uDeepTint.value.lerp(this._targetColor, dampT);
+    const baseOceanAmbient = lerp(specA.oceanAmbient, specB.oceanAmbient, phaseT);
     this.oceanUniforms.uAmbientLight.value = THREE.MathUtils.damp(
       this.oceanUniforms.uAmbientLight.value,
-      spec.oceanAmbient * stormDim,
+      baseOceanAmbient * stormDim,
       3.8,
       dt
     );
@@ -3967,16 +4198,17 @@ export class RoundWorldEngine {
 
     // 5. Higher outer atmosphere scattering uniforms
     this.atmoUniforms.uSunDir.value.copy(this.sunDir);
-    this._targetColor.set(spec.atmoDay);
-    if (stormBoost > 0) this._targetColor.lerp(this._color.set('#4c678a'), stormBoost * 0.45);
+    setBlendedColor(specA.atmoDay, specB.atmoDay);
+    if (overcastBoost > 0) this._targetColor.lerp(this._color.set('#4c678a'), overcastBoost * 0.45);
     this.atmoUniforms.uDayGlow.value.lerp(this._targetColor, dampT);
-    this._targetColor.set(spec.atmoHorizon);
+    setBlendedColor(specA.atmoHorizon, specB.atmoHorizon);
     this.atmoUniforms.uHorizonGlow.value.lerp(this._targetColor, dampT);
-    this._targetColor.set(spec.atmoNight);
+    setBlendedColor(specA.atmoNight, specB.atmoNight);
     this.atmoUniforms.uNightGlow.value.lerp(this._targetColor, dampT);
+    const baseAtmoInt = lerp(specA.atmoIntensity, specB.atmoIntensity, phaseT);
     this.atmoUniforms.uIntensity.value = THREE.MathUtils.damp(
       this.atmoUniforms.uIntensity.value,
-      spec.atmoIntensity * (1 - stormBoost * 0.14),
+      baseAtmoInt * (1 - stormBoost * 0.14),
       3.8,
       dt
     );
@@ -3984,41 +4216,59 @@ export class RoundWorldEngine {
 
     // 6. Space sky dome uniforms
     this.skyUniforms.uSunDir.value.copy(this.sunDir);
-    this._targetColor.set(spec.skyZenith);
+    setBlendedColor(specA.skyZenith, specB.skyZenith);
     this.skyUniforms.uZenithColor.value.lerp(this._targetColor, dampT);
-    this._targetColor.set(spec.skyHorizon);
+    setBlendedColor(specA.skyHorizon, specB.skyHorizon);
     this.skyUniforms.uHorizonColor.value.lerp(this._targetColor, dampT);
-    this._targetColor.set(spec.skySunColor);
+    setBlendedColor(specA.skySunColor, specB.skySunColor);
     this.skyUniforms.uSunColor.value.lerp(this._targetColor, dampT);
+    const baseSkySunGlow = lerp(specA.skySunGlow, specB.skySunGlow, phaseT);
     this.skyUniforms.uSunGlow.value = THREE.MathUtils.damp(
       this.skyUniforms.uSunGlow.value,
-      spec.skySunGlow * stormDim,
+      baseSkySunGlow * stormDim,
       3.8,
       dt
     );
+    const baseStarBoost = lerp(specA.starBoost, specB.starBoost, phaseT);
     this.skyUniforms.uStarBoost.value = THREE.MathUtils.damp(
       this.skyUniforms.uStarBoost.value,
-      spec.starBoost,
+      baseStarBoost * (1 - overcastBoost * 0.35),
       3.8,
       dt
     );
     this.skyUniforms.uLightningFlash.value = lightningFlash;
 
-    // 7. Tint orbiting clouds for time of day, storminess, and dramatic internal lightning illumination
-    this._targetColor.set(spec.cloudColor);
+    // 7. Tint & thicken orbiting clouds for time of day, storminess, and internal lightning
+    setBlendedColor(specA.cloudColor, specB.cloudColor);
     if (stormBoost > 0) {
       this._targetColor.lerp(this._color.set('#5e6d82'), stormBoost * 0.52);
+    } else if (this.weatherConfig.snow) {
+      this._targetColor.lerp(this._color.set('#c4d3e3'), 0.35);
     }
     if (lightningFlash > 0.01) {
       this._targetColor.lerp(this._color.set('#eef6ff'), Math.min(1, lightningFlash * 0.85));
     }
     this.currentCloudTint.lerp(this._targetColor, clamp(dt * 8.0, 0, 1));
+    const targetMainCloudOpacity = 0.64 + overcastBoost * 0.31;
+    const targetWispCloudOpacity = 0.42 + overcastBoost * 0.32;
     if (this.mainCloudMat) {
       this.mainCloudMat.color.copy(this.currentCloudTint);
+      this.mainCloudMat.opacity = THREE.MathUtils.damp(
+        this.mainCloudMat.opacity,
+        targetMainCloudOpacity,
+        1.8,
+        dt
+      );
       this.mainCloudMat.emissiveIntensity = lightningFlash * 1.35;
     }
     if (this.wispCloudMat) {
       this.wispCloudMat.color.copy(this.currentCloudTint);
+      this.wispCloudMat.opacity = THREE.MathUtils.damp(
+        this.wispCloudMat.opacity,
+        targetWispCloudOpacity,
+        1.8,
+        dt
+      );
       this.wispCloudMat.emissiveIntensity = lightningFlash * 1.1;
     }
     this.weatherSystem.setTint(this.currentCloudTint);

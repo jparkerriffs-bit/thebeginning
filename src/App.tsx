@@ -77,7 +77,7 @@ import {
 } from './game/rtsEngine';
 import { TerraformTool } from './game/terrain';
 import { WoodHoverSnapshot } from './game/trees';
-import { createPlanetBridge } from './sphere/planetBridge';
+import { createPlanetBridge, type PlanetBridge } from './sphere/planetBridge';
 
 const INITIAL_EDGE_SCROLL: EdgeScrollState = {
   left: false,
@@ -182,6 +182,7 @@ export default function App() {
   const gridVisibleRef = useRef(false);
   const edgeScrollEnabledRef = useRef(true);
   const soundEnabledRef = useRef(true);
+  const planetBridgeRef = useRef<PlanetBridge | null>(null);
   const mapMusicRef = useRef<HTMLAudioElement | null>(null);
   const musicEnabledRef = useRef(true);
   const screenRef = useRef(screen);
@@ -607,6 +608,8 @@ export default function App() {
     mountEl.appendChild(sphereMount);
     mountEl.appendChild(flatMount);
     const bridge = createPlanetBridge(sphereMount, levelToLoad);
+    planetBridgeRef.current = bridge;
+    bridge.setSoundEnabled(soundEnabledRef.current);
 
     const engine = createRtsEngine(
       flatMount,
@@ -714,6 +717,9 @@ export default function App() {
       if (winRec.__rtsEngine === engine) {
         delete winRec.__rtsEngine;
       }
+      if (planetBridgeRef.current === bridge) {
+        planetBridgeRef.current = null;
+      }
       bridge.dispose();
       sphereMount.remove();
       flatMount.remove();
@@ -775,6 +781,7 @@ export default function App() {
     soundEnabledRef.current = next;
     setSoundEnabled(next);
     engineRef.current?.setSoundEnabled(next);
+    planetBridgeRef.current?.setSoundEnabled(next);
   }, []);
 
   const handleToggleMusic = useCallback(() => {

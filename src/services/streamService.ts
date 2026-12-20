@@ -219,6 +219,32 @@ export function buildStreamEmbedUrl(stream: LiveStreamRecord): string | null {
   return null;
 }
 
+const ALLOWED_STREAM_HOSTS = new Set([
+  'twitch.tv',
+  'www.twitch.tv',
+  'm.twitch.tv',
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+  'kick.com',
+  'www.kick.com',
+]);
+
+export function sanitizeSafeStreamUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 200) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return '';
+    if (!ALLOWED_STREAM_HOSTS.has(parsed.hostname.toLowerCase())) return '';
+    return parsed.toString().slice(0, 200);
+  } catch {
+    return '';
+  }
+}
+
 function normalizeLiveStream(
   uid: string,
   raw: Partial<LiveStreamRecord>,
@@ -240,8 +266,7 @@ function normalizeLiveStream(
       typeof raw.channelHandle === 'string'
         ? raw.channelHandle.slice(0, 64)
         : '',
-    streamUrl:
-      typeof raw.streamUrl === 'string' ? raw.streamUrl.slice(0, 200) : '',
+    streamUrl: sanitizeSafeStreamUrl(raw.streamUrl),
     title:
       typeof raw.title === 'string' && raw.title.trim()
         ? raw.title.trim().slice(0, 80)

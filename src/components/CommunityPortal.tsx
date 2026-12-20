@@ -1324,15 +1324,17 @@ export function CommunityPortal({
                                     ].label
                                   }
                                 </div>
-                                <a
-                                  href={featuredStream.streamUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-4 py-2 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
-                                >
-                                  <ExternalLink className="h-3.5 w-3.5" />
-                                  <span>Watch Live Stream</span>
-                                </a>
+                                {featuredStream.streamUrl && (
+                                  <a
+                                    href={featuredStream.streamUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-4 py-2 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    <span>Watch Live Stream</span>
+                                  </a>
+                                )}
                               </div>
                             );
                           }
@@ -1342,6 +1344,7 @@ export function CommunityPortal({
                               src={embedUrl}
                               title={`${featuredStream.displayName} — ${featuredStream.title}`}
                               allow="autoplay; fullscreen; picture-in-picture"
+                              referrerPolicy="strict-origin-when-cross-origin"
                               allowFullScreen
                               className="h-full w-full border-0"
                             />
@@ -1382,21 +1385,23 @@ export function CommunityPortal({
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <a
-                            href={featuredStream.streamUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-[#dce8f5] hover:border-[#f6c959]/70"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            <span>
-                              Open on{' '}
-                              {
-                                STREAM_PLATFORM_META[featuredStream.platform]
-                                  .label
-                              }
-                            </span>
-                          </a>
+                          {featuredStream.streamUrl && (
+                            <a
+                              href={featuredStream.streamUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-[#dce8f5] hover:border-[#f6c959]/70"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              <span>
+                                Open on{' '}
+                                {
+                                  STREAM_PLATFORM_META[featuredStream.platform]
+                                    .label
+                                }
+                              </span>
+                            </a>
+                          )}
                           {(profile?.uid === featuredStream.uid ||
                             canModerateStreams) && (
                             <button

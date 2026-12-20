@@ -12,6 +12,13 @@ export interface WeatherUpdateContext {
   fpRight: THREE.Vector3;
   fpGroundR: number;
   isSoftwareGl: boolean;
+  /** Optional RTS camera surface focus frame for dense local rain/snow over the playable view. */
+  rtsLocalFocusDir?: THREE.Vector3;
+  rtsLocalRight?: THREE.Vector3;
+  rtsLocalForward?: THREE.Vector3;
+  rtsLocalGroundR?: number;
+  rtsLocalSpan?: number;
+  rtsLocalHeight?: number;
 }
 
 /**
@@ -46,8 +53,9 @@ export class SphericalWeatherSystem {
   private strikeDuration = 0.42;
   private nextStrikeTimer = 0.4;
   private audioCtx: AudioContext | null = null;
+  private soundEnabled = true;
 
-  // Reusable scratch vectors (zero per-frame GC)
+  // Reusable scratch vectors & colors (zero per-frame GC)
   private _v1 = new THREE.Vector3();
   private _v2 = new THREE.Vector3();
   private _v3 = new THREE.Vector3();
@@ -55,6 +63,8 @@ export class SphericalWeatherSystem {
   private _tanB = new THREE.Vector3();
   private _up = new THREE.Vector3(0, 1, 0);
   private _fallbackAxis = new THREE.Vector3(1, 0, 0);
+  private readonly _rainBaseColor = new THREE.Color('#c8e6ff');
+  private readonly _snowBaseColor = new THREE.Color('#ffffff');
 
   constructor(planetRadius: number, isSoftwareGl: boolean) {
     this.planetRadius = planetRadius;
@@ -69,6 +79,8 @@ export class SphericalWeatherSystem {
         uRadius: { value: planetRadius },
         uOpacity: { value: 0 },
         uLocalMode: { value: 0 },
+        uLocalSpan: { value: 46.0 },
+        uLocalHeight: { value: 30.0 },
         uPlayerPos: { value: new THREE.Vector3(0, planetRadius, 0) },
         uPlayerUp: { value: new THREE.Vector3(0, 1, 0) },
         uPlayerRight: { value: new THREE.Vector3(1, 0, 0) },
@@ -88,6 +100,8 @@ export class SphericalWeatherSystem {
         uniform float uTime;
         uniform float uRadius;
         uniform float uLocalMode;
+        uniform float uLocalSpan;
+        uniform float uLocalHeight;
         uniform vec3 uPlayerPos;
         uniform vec3 uPlayerUp;
         uniform vec3 uPlayerRight;
@@ -109,14 +123,13 @@ export class SphericalWeatherSystem {
             vec3 tanWind = normalize(cross(abs(aDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), aDir));
             wp = aDir * (uRadius + alt) + tanWind * (aEnd * streakLen * 0.22);
           } else {
-            // Dense local first-person rain curtain aligned with planet-normal gravity
-            float localH = 30.0;
-            float streakLen = 1.65;
-            float h = (1.0 - fall) * localH - 3.0 + aEnd * streakLen;
-            vec3 off = uPlayerRight * (aLocalOff.x * 46.0)
-                     + uPlayerFwd * (aLocalOff.z * 46.0)
+            // Dense local rain curtain aligned with planet-normal gravity
+            float streakLen = mix(1.65, 2.75, clamp((uLocalSpan - 46.0) / 70.0, 0.0, 1.0));
+            float h = (1.0 - fall) * uLocalHeight - 3.0 + aEnd * streakLen;
+            vec3 off = uPlayerRight * (aLocalOff.x * uLocalSpan)
+                     + uPlayerFwd * (aLocalOff.z * uLocalSpan)
                      + uPlayerUp * h
-                     + uPlayerRight * (aEnd * 0.24);
+                     + uPlayerRight * (aEnd * streakLen * 0.22);
             wp = uPlayerPos + off;
           }
 
@@ -150,6 +163,8 @@ export class SphericalWeatherSystem {
         uRadius: { value: planetRadius },
         uOpacity: { value: 0 },
         uLocalMode: { value: 0 },
+        uLocalSpan: { value: 42.0 },
+        uLocalHeight: { value: 28.0 },
         uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
         uPlayerPos: { value: new THREE.Vector3(0, planetRadius, 0) },
         uPlayerUp: { value: new THREE.Vector3(0, 1, 0) },
@@ -169,6 +184,8 @@ export class SphericalWeatherSystem {
         uniform float uTime;
         uniform float uRadius;
         uniform float uLocalMode;
+        uniform float uLocalSpan;
+        uniform float uLocalHeight;
         uniform float uPixelRatio;
         uniform vec3 uPlayerPos;
         uniform vec3 uPlayerUp;
@@ -194,13 +211,13 @@ export class SphericalWeatherSystem {
             wp = aDir * (uRadius + alt) + (t1 * flutterA + t2 * flutterB) * (uRadius * 0.015);
             basePtSize = aSize * 3.6;
           } else {
-            float localH = 28.0;
-            float h = (1.0 - fall) * localH - 2.5;
-            vec3 off = uPlayerRight * (aLocalOff.x * 42.0 + flutterA * 1.45)
-                     + uPlayerFwd * (aLocalOff.z * 42.0 + flutterB * 1.45)
+            float h = (1.0 - fall) * uLocalHeight - 2.5;
+            float drift = mix(1.45, 2.55, clamp((uLocalSpan - 42.0) / 70.0, 0.0, 1.0));
+            vec3 off = uPlayerRight * (aLocalOff.x * uLocalSpan + flutterA * drift)
+                     + uPlayerFwd * (aLocalOff.z * uLocalSpan + flutterB * drift)
                      + uPlayerUp * h;
             wp = uPlayerPos + off;
-            basePtSize = aSize * 4.4;
+            basePtSize = aSize * mix(4.4, 5.4, clamp((uLocalSpan - 42.0) / 70.0, 0.0, 1.0));
           }
 
           vec4 mv = viewMatrix * vec4(wp, 1.0);
@@ -382,12 +399,17 @@ export class SphericalWeatherSystem {
     this.boltLight.distance = radius * 2.2;
   }
 
+  public setSoundEnabled(enabled: boolean): void {
+    this.soundEnabled = enabled;
+  }
+
   public setTint(color: THREE.Color): void {
-    (this.rainMat.uniforms.uColor.value as THREE.Color).copy(color).lerp(new THREE.Color('#c8e6ff'), 0.55);
-    (this.snowMat.uniforms.uColor.value as THREE.Color).copy(color).lerp(new THREE.Color('#ffffff'), 0.65);
+    (this.rainMat.uniforms.uColor.value as THREE.Color).copy(color).lerp(this._rainBaseColor, 0.55);
+    (this.snowMat.uniforms.uColor.value as THREE.Color).copy(color).lerp(this._snowBaseColor, 0.65);
   }
 
   private playThunderSound(): void {
+    if (!this.soundEnabled) return;
     try {
       const AudioCtor =
         window.AudioContext ||
@@ -455,6 +477,15 @@ export class SphericalWeatherSystem {
         .copy(ctx.fpPosDir)
         .addScaledVector(ctx.fpForward, fwdDist)
         .addScaledVector(ctx.fpRight, sideJitter)
+        .normalize();
+    } else if (ctx.rtsLocalFocusDir && ctx.rtsLocalRight && ctx.rtsLocalForward) {
+      // Strike within the RTS camera's visible battlefield sky
+      const spreadR = ((Math.random() - 0.5) * 2 * (ctx.rtsLocalSpan ?? 75) * 0.7) / R;
+      const spreadF = ((Math.random() - 0.5) * 2 * (ctx.rtsLocalSpan ?? 75) * 0.7) / R;
+      this._v1
+        .copy(ctx.rtsLocalFocusDir)
+        .addScaledVector(ctx.rtsLocalRight, spreadR)
+        .addScaledVector(ctx.rtsLocalForward, spreadF)
         .normalize();
     } else {
       // Pick a point on the camera-facing hemisphere of the planet
@@ -567,41 +598,79 @@ export class SphericalWeatherSystem {
    */
   public update(ctx: WeatherUpdateContext): number {
     const { dt, elapsed, cameraMode } = ctx;
-    const isLocal = cameraMode === 'first-person' ? 1 : 0;
+    const isFpLocal = cameraMode === 'first-person';
+    const isRtsLocal =
+      !isFpLocal &&
+      Boolean(ctx.rtsLocalFocusDir && ctx.rtsLocalRight && ctx.rtsLocalForward);
+    const isLocal = isFpLocal || isRtsLocal ? 1 : 0;
 
-    if (isLocal > 0.5) {
+    let localUp = ctx.fpPosDir;
+    let localRight = ctx.fpRight;
+    let localFwd = ctx.fpForward;
+    let localSpanRain = 46.0;
+    let localHeightRain = 30.0;
+    let localSpanSnow = 42.0;
+    let localHeightSnow = 28.0;
+
+    if (isFpLocal) {
       this._v2.copy(ctx.fpPosDir).multiplyScalar(ctx.fpGroundR + 2.5);
+    } else if (isRtsLocal && ctx.rtsLocalFocusDir && ctx.rtsLocalRight && ctx.rtsLocalForward) {
+      localUp = ctx.rtsLocalFocusDir;
+      localRight = ctx.rtsLocalRight;
+      localFwd = ctx.rtsLocalForward;
+      const anchorR = ctx.rtsLocalGroundR ?? ctx.planetRadius;
+      this._v2.copy(localUp).multiplyScalar(anchorR + 1.5);
+      localSpanRain = ctx.rtsLocalSpan ?? 78.0;
+      localHeightRain = ctx.rtsLocalHeight ?? 52.0;
+      localSpanSnow = (ctx.rtsLocalSpan ?? 78.0) * 0.94;
+      localHeightSnow = (ctx.rtsLocalHeight ?? 52.0) * 0.94;
     }
 
     // Rain fade & uniform updates
-    const targetRain = this.config.rain ? (isLocal > 0.5 ? 0.62 : 0.44) : 0;
-    this.rainOpacity = THREE.MathUtils.damp(this.rainOpacity, targetRain, 4.5, dt);
+    const targetRain = this.config.rain
+      ? isFpLocal
+        ? 0.62
+        : isRtsLocal
+          ? 0.54
+          : 0.44
+      : 0;
+    this.rainOpacity = THREE.MathUtils.damp(this.rainOpacity, targetRain, 2.2, dt);
     this.rainLines.visible = this.rainOpacity > 0.01;
     if (this.rainLines.visible) {
       this.rainMat.uniforms.uTime.value = elapsed;
       this.rainMat.uniforms.uOpacity.value = this.rainOpacity;
       this.rainMat.uniforms.uLocalMode.value = isLocal;
+      this.rainMat.uniforms.uLocalSpan.value = localSpanRain;
+      this.rainMat.uniforms.uLocalHeight.value = localHeightRain;
       if (isLocal > 0.5) {
         (this.rainMat.uniforms.uPlayerPos.value as THREE.Vector3).copy(this._v2);
-        (this.rainMat.uniforms.uPlayerUp.value as THREE.Vector3).copy(ctx.fpPosDir);
-        (this.rainMat.uniforms.uPlayerRight.value as THREE.Vector3).copy(ctx.fpRight);
-        (this.rainMat.uniforms.uPlayerFwd.value as THREE.Vector3).copy(ctx.fpForward);
+        (this.rainMat.uniforms.uPlayerUp.value as THREE.Vector3).copy(localUp);
+        (this.rainMat.uniforms.uPlayerRight.value as THREE.Vector3).copy(localRight);
+        (this.rainMat.uniforms.uPlayerFwd.value as THREE.Vector3).copy(localFwd);
       }
     }
 
     // Snow fade & uniform updates
-    const targetSnow = this.config.snow ? (isLocal > 0.5 ? 0.88 : 0.78) : 0;
-    this.snowOpacity = THREE.MathUtils.damp(this.snowOpacity, targetSnow, 3.5, dt);
+    const targetSnow = this.config.snow
+      ? isFpLocal
+        ? 0.88
+        : isRtsLocal
+          ? 0.84
+          : 0.78
+      : 0;
+    this.snowOpacity = THREE.MathUtils.damp(this.snowOpacity, targetSnow, 1.8, dt);
     this.snowPoints.visible = this.snowOpacity > 0.01;
     if (this.snowPoints.visible) {
       this.snowMat.uniforms.uTime.value = elapsed;
       this.snowMat.uniforms.uOpacity.value = this.snowOpacity;
       this.snowMat.uniforms.uLocalMode.value = isLocal;
+      this.snowMat.uniforms.uLocalSpan.value = localSpanSnow;
+      this.snowMat.uniforms.uLocalHeight.value = localHeightSnow;
       if (isLocal > 0.5) {
         (this.snowMat.uniforms.uPlayerPos.value as THREE.Vector3).copy(this._v2);
-        (this.snowMat.uniforms.uPlayerUp.value as THREE.Vector3).copy(ctx.fpPosDir);
-        (this.snowMat.uniforms.uPlayerRight.value as THREE.Vector3).copy(ctx.fpRight);
-        (this.snowMat.uniforms.uPlayerFwd.value as THREE.Vector3).copy(ctx.fpForward);
+        (this.snowMat.uniforms.uPlayerUp.value as THREE.Vector3).copy(localUp);
+        (this.snowMat.uniforms.uPlayerRight.value as THREE.Vector3).copy(localRight);
+        (this.snowMat.uniforms.uPlayerFwd.value as THREE.Vector3).copy(localFwd);
       }
     }
 

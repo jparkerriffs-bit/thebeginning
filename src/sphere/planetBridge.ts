@@ -218,7 +218,11 @@ export interface PlanetBridge {
     snowIntensity: number;
     windStrength: number;
     lightningFlash: number;
+    isRaining: boolean;
+    timeOfDay: 'day' | 'dawn' | 'dusk' | 'night';
+    weatherKind: 'clear' | 'rain' | 'thunder' | 'snow';
   };
+  setSoundEnabled: (enabled: boolean) => void;
   /** Debug/testing hooks — not used by the game itself. */
   readonly debug?: {
     getFlatCamera: () => THREE.PerspectiveCamera | null;
@@ -242,6 +246,8 @@ export function createPlanetBridge(
   engine.setExternalCameraDrive(true);
   const source = buildSphereSource(level);
   engine.applyImportedHeightmap(source, IMPORT_TUNING, true);
+  // Give each level its own distinct starting atmosphere & evolving weather/time-of-day
+  engine.enableDynamicAtmosphere(level.filename || 'Custom Level');
 
   // Sphere world-units per flat world-unit. The cap projection spans ~347
   // sphere units for the ~342-unit flat world, so positions, camera distance,
@@ -861,6 +867,7 @@ export function createPlanetBridge(
     syncTerrainRegion,
     projectFlatToScreen,
     getWeatherState: () => engine.getWeatherState(),
+    setSoundEnabled: (enabled: boolean) => engine.setSoundEnabled(enabled),
     debug: {
       getFlatCamera: () => flatCameraRef,
       getTerrain: () => terrainRef,

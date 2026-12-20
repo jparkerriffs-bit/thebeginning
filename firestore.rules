@@ -95,6 +95,22 @@ service cloud.firestore {
         );
     }
 
+    function matchesPersistedPlayerIcon(iconId) {
+      return (isCreatorOwner() && (iconId == 'creator' || iconId == 'yellow_shaman'))
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && currentPlayerData().iconId == iconId
+        );
+    }
+
+    function matchesPersistedClanTag(tag) {
+      return tag == ''
+        || (
+          exists(/databases/$(database)/documents/lobbyPlayers/$(request.auth.uid))
+          && currentPlayerData().get('clanTag', '') == tag
+        );
+    }
+
     function isNotBanned() {
       return isCreatorOwner()
         || (
@@ -781,7 +797,8 @@ service cloud.firestore {
           && isValidChatMessage(incoming())
           && canPostChat()
           && incoming().createdAt == request.time
-          && matchesPersistedPlayerRank(incoming().rank, incoming().iconId);
+          && matchesPersistedPlayerRank(incoming().rank, incoming().iconId)
+          && matchesPersistedClanTag(incoming().get('clanTag', ''));
         allow update: if false;
         allow delete: if isMatchMakerMod() && isValidId(hutId) && isValidId(messageId);
       }
@@ -796,7 +813,8 @@ service cloud.firestore {
         && isValidChatMessage(incoming())
         && canPostChat()
         && incoming().createdAt == request.time
-        && matchesPersistedPlayerRank(incoming().rank, incoming().iconId);
+        && matchesPersistedPlayerRank(incoming().rank, incoming().iconId)
+        && matchesPersistedClanTag(incoming().get('clanTag', ''));
       allow update: if false;
       allow delete: if isMatchMakerMod() && isValidId(messageId);
     }
@@ -1366,7 +1384,8 @@ service cloud.firestore {
         && playerId == request.auth.uid
         && isValidPlayerRanking(incoming())
         && incoming().uid == request.auth.uid
-        && isAllowedRankForCurrentUser(incoming().rank, incoming().iconId)
+        && matchesPersistedPlayerRank(incoming().rank, incoming().iconId)
+        && matchesPersistedClanTag(incoming().clanTag)
         && incoming().wins == 0
         && incoming().losses == 0
         && incoming().clanWins == 0
@@ -1378,7 +1397,14 @@ service cloud.firestore {
         && playerId == request.auth.uid
         && isValidPlayerRanking(incoming())
         && incoming().uid == existing().uid
-        && isAllowedRankForCurrentUser(incoming().rank, incoming().iconId)
+        && (
+          matchesPersistedPlayerRank(incoming().rank, incoming().iconId)
+          || (incoming().rank == existing().rank && incoming().iconId == existing().iconId)
+        )
+        && (
+          matchesPersistedClanTag(incoming().clanTag)
+          || incoming().clanTag == existing().clanTag
+        )
         && incoming().wins == existing().wins
         && incoming().losses == existing().losses
         && incoming().clanWins == existing().clanWins
@@ -1497,7 +1523,10 @@ service cloud.firestore {
           && incoming().joinedAt == request.time
           && isNotBanned()
           && (
-            incoming().role == 'member'
+            (
+              incoming().role == 'member'
+              && get(/databases/$(database)/documents/clans/$(clanId)).data.get('approvalStatus', 'approved') == 'approved'
+            )
             || (
               incoming().role == 'leader'
               && get(/databases/$(database)/documents/clans/$(clanId)).data.leaderUid == request.auth.uid
@@ -1552,7 +1581,8 @@ service cloud.firestore {
         && isValidId(postId)
         && isValidForumPost(incoming())
         && incoming().authorUid == request.auth.uid
-        && isAllowedRankForCurrentUser(incoming().authorRank, incoming().authorIconId)
+        && matchesPersistedPlayerRank(incoming().authorRank, incoming().authorIconId)
+        && matchesPersistedClanTag(incoming().authorClanTag)
         && incoming().replyCount == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -1597,7 +1627,8 @@ service cloud.firestore {
           && isValidId(replyId)
           && isValidForumReply(incoming())
           && incoming().authorUid == request.auth.uid
-          && isAllowedRankForCurrentUser(incoming().authorRank, incoming().authorIconId)
+          && matchesPersistedPlayerRank(incoming().authorRank, incoming().authorIconId)
+          && matchesPersistedClanTag(incoming().authorClanTag)
           && incoming().createdAt == request.time
           && isNotBanned();
 
@@ -1720,6 +1751,7 @@ service cloud.firestore {
         && isNotBanned()
         && isValidMapSubmission(incoming())
         && incoming().submitterUid == request.auth.uid
+        && matchesPersistedClanTag(incoming().submitterClanTag)
         && incoming().status == 'pending'
         && incoming().publishedToMatchmaker == false
         && incoming().reviewedByUid == null
@@ -1804,6 +1836,8 @@ service cloud.firestore {
         && isNotBanned()
         && isValidLiveStream(incoming())
         && incoming().uid == request.auth.uid
+        && matchesPersistedPlayerIcon(incoming().iconId)
+        && matchesPersistedClanTag(incoming().clanTag)
         && incoming().isLive == true
         && incoming().updatedAt == request.time;
 
@@ -1813,6 +1847,8 @@ service cloud.firestore {
         && isNotBanned()
         && isValidLiveStream(incoming())
         && incoming().uid == existing().uid
+        && matchesPersistedPlayerIcon(incoming().iconId)
+        && matchesPersistedClanTag(incoming().clanTag)
         && incoming().updatedAt == request.time;
 
       allow delete: if isVerifiedUser()
