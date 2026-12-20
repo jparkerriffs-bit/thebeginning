@@ -14,9 +14,13 @@ const ROLLS = JSON.parse(fs.readFileSync(process.env.LEVEL_ROLLS || path.join(__
 // Fine sub-cell offsets (in 128-source-cell units) translating each map's
 // land centroid onto the dome center without rotating it. Computed by
 // compute_fine_offsets.cjs; entity shifts live in the same json's `world` key.
-const FINE_OFF = JSON.parse(
+const FINE_DATA = JSON.parse(
   fs.readFileSync(process.env.LEVEL_FINE || path.join(__dirname, 'classic_fine_offsets.json'), 'utf8')
-).fine;
+);
+const FINE_OFF = FINE_DATA.fine;
+// Per-level zoom-out factor (<=1) for full-world maps, computed by
+// compute_fine_offsets.cjs so land keeps a water margin at the dome rim.
+const FINE_ZOOM = FINE_DATA.zoom || {};
 
 // Inset margin (in 256-grid cells) so land never touches the world edge.
 // Multiplayer maps keep a water border; the spherical projection pinches
@@ -25,7 +29,11 @@ const FINE_OFF = JSON.parse(
 const CLASSIC_MAP_INSET = 24;
 const ACTIVE_SPAN = 256 - CLASSIC_MAP_INSET * 2; // 208
 
-function convert(datPath, roll, fine) {
+function convert(datPath, roll, fine, zoom) {
+  // zoom < 1 shrinks the active span (still centered on the grid) so
+  // full-world maps keep a water margin instead of reaching the pinch zone.
+  const span = ACTIVE_SPAN * (zoom || 1);
+  const gx0 = 128 - span / 2; // == CLASSIC_MAP_INSET when zoom = 1
   const b = fs.readFileSync(datPath);
   // Land heights: 0x0 - 0x7FFF = 16384 signed WORDs = 128x128
   const raw = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + 0x8000));
@@ -59,12 +67,13 @@ function convert(datPath, roll, fine) {
 
   for (let gz = 0; gz < 256; gz++) {
     for (let gx = 0; gx < 256; gx++) {
-      let word = 80; // seabed outside the inset margin
-      if (gx >= CLASSIC_MAP_INSET && gx < 256 - CLASSIC_MAP_INSET &&
-          gz >= CLASSIC_MAP_INSET && gz < 256 - CLASSIC_MAP_INSET) {
-        // Map the active span onto the 128x128 source grid
-        const fx = ((gx - CLASSIC_MAP_INSET + 0.5) / ACTIVE_SPAN) * 128 - 0.5 + (fine ? fine.x : 0);
-        const fz = ((gz - CLASSIC_MAP_INSET + 0.5) / ACTIVE_SPAN) * 128 - 0.5 + (fine ? fine.z : 0);
+      let word = 80; // seabed outside the map / in the water margin
+      // Map the (possibly zoomed) active span onto the 128x128 source grid.
+      // Samples landing outside the source become water instead of stretching
+      // the edge texel, which would otherwise paint land into the margin.
+      const fx = ((gx - gx0 + 0.5) / span) * 128 - 0.5 + (fine ? fine.x : 0);
+      const fz = ((gz - gx0 + 0.5) / span) * 128 - 0.5 + (fine ? fine.z : 0);
+      if (fx > -0.6 && fx < 127.6 && fz > -0.6 && fz < 127.6) {
         const h = sample(fx, fz);
         // Original: 0 = sea level, >0 = land height (max ~1408).
         // Water cells get a fixed seabed depth below our sea level (120);
@@ -92,7 +101,7 @@ for (let i = 0; i < LEVELS; i++) {
     continue;
   }
   const roll = ROLLS[String(i + 1)] || { x: 0, z: 0 };
-  parts.push(JSON.stringify(convert(p, roll, FINE_OFF[i + 1])));
+  parts.push(JSON.stringify(convert(p, roll, FINE_OFF[i + 1], FINE_ZOOM[String(i + 1)])));
   console.log('converted levl' + n, 'roll', roll.x + ',' + roll.z);
 }
 

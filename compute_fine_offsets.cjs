@@ -16,14 +16,15 @@ const OUT = process.env.FINE_OUT || path.join(__dirname, 'classic_fine_offsets.j
 const CELL_X = 342.6 / 255, HALF_X = 171.3;
 const CELL_Z = 288.6 / 255, MIN_Z = -182.3;
 const INSET = 24, ASPAN = 208;
-const SCL_X = (ASPAN / 128) * CELL_X; // world units per rolled-128 x cell
-const SCL_Z = (ASPAN / 128) * CELL_Z;
+// Full-world maps (land bbox spanning the whole 128 source) would put land
+// cells inside the spherical pinch zone at the grid rim. Shrink the active
+// span per level so the land bbox keeps at least SAFE_MARGIN water cells on
+// every side. Zoom is uniform (no aspect distortion) and never exceeds 1.
+const SAFE_MARGIN = 44;
+const MAX_LAND_SPAN = 256 - 2 * SAFE_MARGIN; // 176 grid cells
+const MIN_ZOOM = 0.7;
 
-// rolled col c -> 256-grid gx -> world x  (fine = 0)
-const colToWorldX = (c) => (INSET + ((c + 0.5) / 128) * ASPAN - 0.5) * CELL_X - HALF_X;
-const rowToWorldZ = (r) => (INSET + ((r + 0.5) / 128) * ASPAN - 0.5) * CELL_Z + MIN_Z;
-
-const fine = {}, fineW = {};
+const fine = {}, fineW = {}, zooms = {};
 for (let i = 0; i < COUNT; i++) {
   const n = FIRST + i;
   const key = String(i + 1);
@@ -48,6 +49,19 @@ for (let i = 0; i < COUNT; i++) {
       if (y < bminy) bminy = y; if (y > bmaxy) bmaxy = y;
     }
   }
+  // Zoom out maps whose land bbox would otherwise reach the pinch zone.
+  // landSpan is in 128-source cells; it maps to landSpan/128*ASPAN*zoom grid
+  // cells, which must stay <= MAX_LAND_SPAN.
+  const landSpan = Math.max(bmaxx - bminx + 1, bmaxy - bminy + 1);
+  const zoom = Math.max(MIN_ZOOM, Math.min(1, (MAX_LAND_SPAN * 128) / (ASPAN * landSpan)));
+  const SPAN = ASPAN * zoom;
+  const GX0 = 128 - SPAN / 2; // == INSET when zoom = 1
+  const SCL_X = (SPAN / 128) * CELL_X; // world units per rolled-128 x cell
+  const SCL_Z = (SPAN / 128) * CELL_Z;
+  // rolled col c -> 256-grid gx -> world x  (fine = 0)
+  const colToWorldX = (c) => (GX0 + ((c + 0.5) / 128) * SPAN - 0.5) * CELL_X - HALF_X;
+  const rowToWorldZ = (r) => (GX0 + ((r + 0.5) / 128) * SPAN - 0.5) * CELL_Z + MIN_Z;
+
   const mcx = sx / cnt, mcz = sz / cnt;
   const wcx = colToWorldX(mcx), wcz = rowToWorldZ(mcz);
 
@@ -68,13 +82,14 @@ for (let i = 0; i < COUNT; i++) {
   fz = clampFine(fz, bminy, bmaxy);
 
   fine[key] = { x: +fx.toFixed(2), z: +fz.toFixed(2) };
+  zooms[key] = +zoom.toFixed(4);
   // Entities must shift by the ACHIEVED terrain shift (post-clamp), not the
   // desired one, or they desync from the heightmap.
   fineW[key] = { x: +(-fx * SCL_X).toFixed(2), z: +(-fz * SCL_Z).toFixed(2) };
   const visX0 = fx - 0.2, visX1 = fx + 127.2;
   const visZ0 = fz - 0.2, visZ1 = fz + 127.2;
   const ok = bminx >= visX0 - 0.5 && bmaxx <= visX1 + 0.5 && bminy >= visZ0 - 0.5 && bmaxy <= visZ1 + 0.5;
-  console.log(`L${String(i + 1).padStart(2, '0')} fine(${fx.toFixed(1)},${fz.toFixed(1)}) worldShift(${wdx.toFixed(1)},${wdz.toFixed(1)}) landBBox(${bminx}-${bmaxx},${bminy}-${bmaxy}) visWin(${visX0.toFixed(0)}-${visX1.toFixed(0)},${visZ0.toFixed(0)}-${visZ1.toFixed(0)}) ${ok ? 'OK' : 'CLIPPED'}`);
+  console.log(`L${String(i + 1).padStart(2, '0')} zoom=${zoom.toFixed(2)} fine(${fx.toFixed(1)},${fz.toFixed(1)}) worldShift(${wdx.toFixed(1)},${wdz.toFixed(1)}) landBBox(${bminx}-${bmaxx},${bminy}-${bmaxy}) visWin(${visX0.toFixed(0)}-${visX1.toFixed(0)},${visZ0.toFixed(0)}-${visZ1.toFixed(0)}) ${ok ? 'OK' : 'CLIPPED'}`);
 }
-fs.writeFileSync(OUT, JSON.stringify({ fine, world: fineW }));
+fs.writeFileSync(OUT, JSON.stringify({ fine, world: fineW, zoom: zooms }));
 console.log('wrote', OUT);
