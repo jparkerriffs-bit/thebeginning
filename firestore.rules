@@ -1855,5 +1855,33 @@ service cloud.firestore {
         && isValidId(streamerUid)
         && (streamerUid == request.auth.uid || isMatchMakerMod());
     }
+
+    // === Signup identity guards ===
+    // usernames/{lowercaseName}: public-readable gamertag registry; a doc can
+    // only be created once (update/delete denied) so names stay unique.
+    match /usernames/{nameKey} {
+      allow get, list: if true;
+      allow create: if isSignedIn()
+        && isValidId(nameKey)
+        && incoming().uid is string
+        && incoming().uid == request.auth.uid
+        && incoming().username == nameKey
+        && incoming().createdAt is timestamp
+        && incoming().keys().hasOnly(['uid', 'username', 'createdAt']);
+      allow update, delete: if false;
+    }
+
+    // signupIps/{sha256(ip)}: one account per network. Public read so the
+    // pre-signup check works signed-out; create-once only.
+    match /signupIps/{ipHash} {
+      allow get, list: if true;
+      allow create: if isSignedIn()
+        && isValidId(ipHash)
+        && incoming().uid is string
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt is timestamp
+        && incoming().keys().hasOnly(['uid', 'createdAt']);
+      allow update, delete: if false;
+    }
   }
 }

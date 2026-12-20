@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -20,8 +20,6 @@ export const db = initializeFirestore(
 );
 export const auth = getAuth(app);
 export const functions = getFunctions(app, 'us-central1');
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',

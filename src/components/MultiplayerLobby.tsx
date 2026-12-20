@@ -9,16 +9,16 @@ import {
   useState,
 } from 'react';
 import {
-  getRedirectResult,
-  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
-  signInWithCredential,
-  signInWithPopup,
-  signInWithRedirect,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signOut,
+  updateProfile,
   User,
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
 import { SpellHotkeyEditor } from './SpellHotkeyEditor';
 import {
   Ban,
@@ -46,7 +46,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { auth } from '../firebase';
 import {
   computeClassicRating,
   computeRankedTopPercentiles,
@@ -128,6 +128,11 @@ import {
   StreamPlatform,
   subscribeLiveStreams,
 } from '../services/streamService';
+import {
+  checkSignupAvailable,
+  registerSignupIdentity,
+  USERNAME_PATTERN,
+} from '../services/signupGuard';
 import { PortalTabId } from './CommunityPortal';
 import { HutStagingBar } from './HutStagingBar';
 import { MatchLaunchScreen } from './MatchLaunchScreen';
@@ -216,6 +221,10 @@ export function MultiplayerLobby({
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<LobbyPlayer | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authUsername, setAuthUsername] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
   const [fatalError, setFatalError] = useState<Error | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
@@ -320,14 +329,8 @@ export function MultiplayerLobby({
     throw fatalError;
   }
 
-  // Track auth state & resolve any redirect-based Google sign-in result
+  // Track auth state
   useEffect(() => {
-    void getRedirectResult(auth).catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg && !msg.includes('popup-closed-by-user')) {
-        setStatusBanner(msg);
-      }
-    });
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       if (nextUser) {
         signingOutRef.current = false;
@@ -1004,125 +1007,118 @@ export function MultiplayerLobby({
     [profile, pmTarget, sendingPm, pmDraft],
   );
 
-  const signingInRef = useRef(false);
-
-  const handleGoogleSignIn = useCallback(async () => {
-    if (signingInRef.current) return;
-    signingInRef.current = true;
-    setStatusBanner(null);
-    setSigningIn(true);
-    try {
-      // In packaged Electron desktop builds, Google blocks embedded WebView OAuth ("browser may not be secure").
-      // Use the official RFC 8252 external system-browser bridge when our local Electron server is hosting the app.
-      const isLocalHost =
-        window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1';
-      if (isLocalHost) {
-        let bridgeState: string | null = null;
-        try {
-          const startRes = await fetch('/__oauth_start', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              apiKey: firebaseConfig.apiKey,
-              authDomain: firebaseConfig.authDomain,
-              projectId: firebaseConfig.projectId,
-              appId: firebaseConfig.appId,
-            }),
-          });
-          if (startRes.ok) {
-            const startJson = (await startRes.json()) as {
-              ok?: boolean;
-              state?: string;
-            };
-            if (startJson.ok && startJson.state) {
-              bridgeState = startJson.state;
-            }
-          }
-        } catch {
-          // Not running under Electron bridge (e.g. Vite dev server) -> fall through to normal web popup
-        }
-
-        if (bridgeState) {
-          setStatusBanner(
-            'Your web browser opened for Google Sign-In. Click "Continue with Google" in your browser to finish signing in.',
-          );
-          const deadline = Date.now() + 4.5 * 60 * 1000;
-          while (Date.now() < deadline) {
-            await new Promise((resolve) => window.setTimeout(resolve, 900));
-            const statusRes = await fetch(
-              `/__oauth_status?state=${encodeURIComponent(bridgeState)}`,
-              { cache: 'no-store' },
-            );
-            if (!statusRes.ok) {
-              setStatusBanner(
-                'Google Sign-In session expired. Click Sign in with Google to try again.',
-              );
-              return;
-            }
-            const statusJson = (await statusRes.json()) as {
-              status?: string;
-              idToken?: string | null;
-              accessToken?: string | null;
-              error?: string | null;
-            };
-            if (statusJson.status === 'done') {
-              const cred = GoogleAuthProvider.credential(
-                statusJson.idToken || null,
-                statusJson.accessToken || null,
-              );
-              await signInWithCredential(auth, cred);
-              setStatusBanner(null);
-              return;
-            }
-            if (statusJson.status === 'error') {
-              setStatusBanner(
-                statusJson.error || 'Unable to complete Google Sign-In.',
-              );
-              return;
-            }
-          }
-          setStatusBanner(
-            'Google Sign-In timed out. Click Sign in with Google to try again.',
-          );
-          return;
-        }
-      }
-
-      await signInWithPopup(auth, googleProvider);
-    } catch (error) {
-      const code =
-        typeof error === 'object' && error && 'code' in error
-          ? String((error as { code?: unknown }).code ?? '')
-          : '';
-      if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirectErr) {
-          const rMsg =
-            redirectErr instanceof Error
-              ? redirectErr.message
-              : 'Unable to sign in with Google.';
-          setStatusBanner(rMsg);
-        }
-      } else {
-        const msg =
-          error instanceof Error
-            ? error.message
-            : 'Unable to sign in with Google.';
-        if (!msg.includes('popup-closed-by-user')) {
-          setStatusBanner(msg);
-        }
-      }
-    } finally {
-      signingInRef.current = false;
-      setSigningIn(false);
+  const authErrorMessage = (error: unknown): string => {
+    const code =
+      typeof error === 'object' && error && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : '';
+    switch (code) {
+      case 'auth/invalid-email':
+        return 'Please enter a valid email address.';
+      case 'auth/user-not-found':
+      case 'auth/wrong-password':
+      case 'auth/invalid-credential':
+        return 'Incorrect email or password.';
+      case 'auth/email-already-in-use':
+        return 'An account with this email already exists. Try signing in.';
+      case 'auth/weak-password':
+        return 'Password must be at least 6 characters.';
+      case 'auth/too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'auth/network-request-failed':
+        return 'Network error. Check your connection and try again.';
+      default:
+        return error instanceof Error ? error.message : 'Authentication failed.';
     }
-  }, []);
+  };
+
+  const handleEmailAuth = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      if (signingIn) return;
+      const email = authEmail.trim();
+      const password = authPassword;
+      if (!email || !password) {
+        setStatusBanner('Please enter your email and password.');
+        return;
+      }
+      if (authMode === 'signup') {
+        const username = authUsername.trim();
+        if (!USERNAME_PATTERN.test(username)) {
+          setStatusBanner(
+            'Username must be 3-16 characters: letters, numbers, and underscores only.',
+          );
+          return;
+        }
+        if (authMode === 'signup' && password.length < 6) {
+          setStatusBanner('Password must be at least 6 characters.');
+          return;
+        }
+      }
+      setStatusBanner(null);
+      setSigningIn(true);
+      try {
+        if (authMode === 'signup') {
+          const username = authUsername.trim();
+          const availability = await checkSignupAvailable(username);
+          if (!availability.ok || !availability.ipHash) {
+            setStatusBanner(availability.error ?? 'Unable to create account.');
+            return;
+          }
+          const cred = await createUserWithEmailAndPassword(auth, email, password);
+          try {
+            await updateProfile(cred.user, { displayName: username });
+            await registerSignupIdentity(
+              cred.user.uid,
+              username,
+              availability.ipHash,
+            );
+          } catch {
+            // A racing signup claimed the name/IP — remove the fresh account
+            // so the slot stays open for a retry.
+            try {
+              await deleteUser(cred.user);
+            } catch {
+              // Best effort; the account simply won't have lobby access issues.
+            }
+            setStatusBanner(
+              'That username or network was just claimed by another signup. Please try again.',
+            );
+            return;
+          }
+          try {
+            await sendEmailVerification(cred.user);
+          } catch {
+            // Verification email is best-effort; user can resend later.
+          }
+          setStatusBanner(
+            'Account created! We sent a verification link to your email — verify it to unlock cloud saves and ranked features.',
+          );
+        } else {
+          await signInWithEmailAndPassword(auth, email, password);
+        }
+      } catch (error) {
+        setStatusBanner(authErrorMessage(error));
+      } finally {
+        setSigningIn(false);
+      }
+    },
+    [authMode, authUsername, authEmail, authPassword, signingIn],
+  );
+
+  const handleForgotPassword = useCallback(async () => {
+    const email = authEmail.trim();
+    if (!email) {
+      setStatusBanner('Enter your email above, then tap Forgot password.');
+      return;
+    }
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setStatusBanner('Password reset link sent — check your inbox.');
+    } catch (error) {
+      setStatusBanner(authErrorMessage(error));
+    }
+  }, [authEmail]);
 
   useEffect(() => {
     if (!optionsOpen) return;
@@ -1864,14 +1860,89 @@ export function MultiplayerLobby({
           )}
 
           <div className="mt-6 flex flex-col gap-3">
+          <form
+            onSubmit={handleEmailAuth}
+            className="flex flex-col gap-3"
+          >
+            <div className="flex rounded-md border border-[#3a4c63] bg-[#0d1522] p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setAuthMode('login')}
+                className={`flex-1 rounded px-3 py-1.5 transition-colors cursor-pointer ${
+                  authMode === 'login'
+                    ? 'bg-[#f3cb60] text-[#10141c]'
+                    : 'text-[#a9bdd3] hover:text-white'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthMode('signup')}
+                className={`flex-1 rounded px-3 py-1.5 transition-colors cursor-pointer ${
+                  authMode === 'signup'
+                    ? 'bg-[#f3cb60] text-[#10141c]'
+                    : 'text-[#a9bdd3] hover:text-white'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+
+            {authMode === 'signup' && (
+              <input
+                type="text"
+                value={authUsername}
+                onChange={(e) => setAuthUsername(e.target.value)}
+                placeholder="Username / Gamertag (3-16 chars)"
+                autoComplete="username"
+                required
+                maxLength={16}
+                className="min-h-[44px] w-full rounded-md border border-[#3a4c63] bg-[#0d1522] px-3.5 py-2 text-sm text-[#f4efe2] placeholder-[#6d8198] outline-none focus:border-[#f6c959]"
+              />
+            )}
+            <input
+              type="email"
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+              placeholder="Email"
+              autoComplete="email"
+              required
+              className="min-h-[44px] w-full rounded-md border border-[#3a4c63] bg-[#0d1522] px-3.5 py-2 text-sm text-[#f4efe2] placeholder-[#6d8198] outline-none focus:border-[#f6c959]"
+            />
+            <input
+              type="password"
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              placeholder={authMode === 'signup' ? 'Password (6+ characters)' : 'Password'}
+              autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+              required
+              minLength={authMode === 'signup' ? 6 : undefined}
+              className="min-h-[44px] w-full rounded-md border border-[#3a4c63] bg-[#0d1522] px-3.5 py-2 text-sm text-[#f4efe2] placeholder-[#6d8198] outline-none focus:border-[#f6c959]"
+            />
+
             <button
-              type="button"
-              onClick={handleGoogleSignIn}
+              type="submit"
               disabled={signingIn}
               className="inline-flex min-h-[48px] w-full items-center justify-center rounded-md border border-[#ffe294]/80 bg-gradient-to-b from-[#f3cb60] via-[#dca93c] to-[#be8a24] px-5 py-2.5 font-display text-lg font-bold tracking-[0.06em] text-[#10141c] shadow-lg transition-[filter] duration-150 hover:brightness-110 disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
             >
-              {signingIn ? 'Signing In...' : 'Sign In with Google'}
+              {signingIn
+                ? 'Please wait...'
+                : authMode === 'signup'
+                  ? 'Create Account'
+                  : 'Sign In'}
             </button>
+
+            {authMode === 'login' && (
+              <button
+                type="button"
+                onClick={handleForgotPassword}
+                className="self-center text-xs text-[#8fb4d9] underline-offset-2 hover:text-[#f6c959] hover:underline cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            )}
+          </form>
 
             <button
               type="button"
