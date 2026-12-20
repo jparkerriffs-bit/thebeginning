@@ -1857,17 +1857,21 @@ service cloud.firestore {
     }
 
     // === Signup identity guards ===
-    // usernames/{lowercaseName}: public-readable gamertag registry; a doc can
-    // only be created once (update/delete denied) so names stay unique.
+    // usernames/{lowercaseName}: gamertag registry used for signup
+    // availability, username->email login lookup, and display names.
+    // get stays public (login resolves the email before auth); list is
+    // restricted so emails can't be bulk-scraped. Create-once only.
     match /usernames/{nameKey} {
-      allow get, list: if true;
+      allow get: if true;
+      allow list: if isSignedIn();
       allow create: if isSignedIn()
         && isValidId(nameKey)
         && incoming().uid is string
         && incoming().uid == request.auth.uid
         && incoming().username == nameKey
+        && incoming().email is string
         && incoming().createdAt is timestamp
-        && incoming().keys().hasOnly(['uid', 'username', 'createdAt']);
+        && incoming().keys().hasOnly(['uid', 'username', 'email', 'createdAt']);
       allow update, delete: if false;
     }
 

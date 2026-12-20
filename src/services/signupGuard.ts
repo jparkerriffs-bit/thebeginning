@@ -83,16 +83,35 @@ export async function checkSignupAvailable(
 export async function registerSignupIdentity(
   uid: string,
   username: string,
+  email: string,
   ipHash: string,
 ): Promise<void> {
   const nameKey = username.toLowerCase();
   await setDoc(doc(db, 'usernames', nameKey), {
     uid,
     username: nameKey,
+    email,
     createdAt: serverTimestamp(),
   });
   await setDoc(doc(db, 'signupIps', ipHash), {
     uid,
     createdAt: serverTimestamp(),
   });
+}
+
+/** Resolves a gamertag to its account email for username+password login.
+ *  Returns null when the username doesn't exist or predates email storage. */
+export async function lookupEmailByUsername(
+  username: string,
+): Promise<string | null> {
+  try {
+    const snap = await getDoc(
+      doc(db, 'usernames', username.trim().toLowerCase()),
+    );
+    if (!snap.exists()) return null;
+    const email = snap.data()?.email;
+    return typeof email === 'string' && email.includes('@') ? email : null;
+  } catch {
+    return null;
+  }
 }

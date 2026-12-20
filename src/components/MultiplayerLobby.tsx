@@ -130,6 +130,7 @@ import {
 } from '../services/streamService';
 import {
   checkSignupAvailable,
+  lookupEmailByUsername,
   registerSignupIdentity,
   USERNAME_PATTERN,
 } from '../services/signupGuard';
@@ -1036,30 +1037,31 @@ export function MultiplayerLobby({
     async (e: FormEvent) => {
       e.preventDefault();
       if (signingIn) return;
-      const email = authEmail.trim();
+      const username = authUsername.trim();
       const password = authPassword;
-      if (!email || !password) {
-        setStatusBanner('Please enter your email and password.');
+      const email = authEmail.trim();
+      if (!password || (authMode === 'login' ? !username : !username || !email)) {
+        setStatusBanner(
+          authMode === 'signup'
+            ? 'Please enter your username, email, and password.'
+            : 'Please enter your username and password.',
+        );
         return;
       }
-      if (authMode === 'signup') {
-        const username = authUsername.trim();
-        if (!USERNAME_PATTERN.test(username)) {
-          setStatusBanner(
-            'Username must be 3-16 characters: letters, numbers, and underscores only.',
-          );
-          return;
-        }
-        if (authMode === 'signup' && password.length < 6) {
-          setStatusBanner('Password must be at least 6 characters.');
-          return;
-        }
+      if (!USERNAME_PATTERN.test(username)) {
+        setStatusBanner(
+          'Username must be 3-16 characters: letters, numbers, and underscores only.',
+        );
+        return;
+      }
+      if (authMode === 'signup' && password.length < 6) {
+        setStatusBanner('Password must be at least 6 characters.');
+        return;
       }
       setStatusBanner(null);
       setSigningIn(true);
       try {
         if (authMode === 'signup') {
-          const username = authUsername.trim();
           const availability = await checkSignupAvailable(username);
           if (!availability.ok || !availability.ipHash) {
             setStatusBanner(availability.error ?? 'Unable to create account.');
@@ -1071,6 +1073,7 @@ export function MultiplayerLobby({
             await registerSignupIdentity(
               cred.user.uid,
               username,
+              email,
               availability.ipHash,
             );
           } catch {
@@ -1095,7 +1098,12 @@ export function MultiplayerLobby({
             'Account created! We sent a verification link to your email — verify it to unlock cloud saves and ranked features.',
           );
         } else {
-          await signInWithEmailAndPassword(auth, email, password);
+          const resolvedEmail = await lookupEmailByUsername(username);
+          if (!resolvedEmail) {
+            setStatusBanner('Invalid username or password.');
+            return;
+          }
+          await signInWithEmailAndPassword(auth, resolvedEmail, password);
         }
       } catch (error) {
         setStatusBanner(authErrorMessage(error));
@@ -1107,18 +1115,23 @@ export function MultiplayerLobby({
   );
 
   const handleForgotPassword = useCallback(async () => {
-    const email = authEmail.trim();
-    if (!email) {
-      setStatusBanner('Enter your email above, then tap Forgot password.');
+    const username = authUsername.trim();
+    if (!username) {
+      setStatusBanner('Enter your username above, then tap Forgot password.');
+      return;
+    }
+    const resolvedEmail = await lookupEmailByUsername(username);
+    if (!resolvedEmail) {
+      setStatusBanner('Invalid username or password.');
       return;
     }
     try {
-      await sendPasswordResetEmail(auth, email);
+      await sendPasswordResetEmail(auth, resolvedEmail);
       setStatusBanner('Password reset link sent — check your inbox.');
     } catch (error) {
       setStatusBanner(authErrorMessage(error));
     }
-  }, [authEmail]);
+  }, [authUsername]);
 
   useEffect(() => {
     if (!optionsOpen) return;
@@ -1889,27 +1902,27 @@ export function MultiplayerLobby({
               </button>
             </div>
 
+            <input
+              type="text"
+              value={authUsername}
+              onChange={(e) => setAuthUsername(e.target.value)}
+              placeholder="Username"
+              autoComplete="username"
+              required
+              maxLength={16}
+              className="min-h-[44px] w-full rounded-md border border-[#3a4c63] bg-[#0d1522] px-3.5 py-2 text-sm text-[#f4efe2] placeholder-[#6d8198] outline-none focus:border-[#f6c959]"
+            />
             {authMode === 'signup' && (
               <input
-                type="text"
-                value={authUsername}
-                onChange={(e) => setAuthUsername(e.target.value)}
-                placeholder="Username / Gamertag (3-16 chars)"
-                autoComplete="username"
+                type="email"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="Email"
+                autoComplete="email"
                 required
-                maxLength={16}
                 className="min-h-[44px] w-full rounded-md border border-[#3a4c63] bg-[#0d1522] px-3.5 py-2 text-sm text-[#f4efe2] placeholder-[#6d8198] outline-none focus:border-[#f6c959]"
               />
             )}
-            <input
-              type="email"
-              value={authEmail}
-              onChange={(e) => setAuthEmail(e.target.value)}
-              placeholder="Email"
-              autoComplete="email"
-              required
-              className="min-h-[44px] w-full rounded-md border border-[#3a4c63] bg-[#0d1522] px-3.5 py-2 text-sm text-[#f4efe2] placeholder-[#6d8198] outline-none focus:border-[#f6c959]"
-            />
             <input
               type="password"
               value={authPassword}
