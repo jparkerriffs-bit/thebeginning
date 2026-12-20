@@ -1,19 +1,21 @@
 const fs = require('fs');
 const path = require('path');
 
-const SRC = 'C:/Program Files (x86)/Bullfrog/Populous/levels';
-const OUT = 'src/game/classicLevelData.ts';
-const LEVELS = 25;
+const SRC = process.env.LEVEL_SRC || 'C:/Program Files (x86)/Bullfrog/Populous/levels';
+const OUT = process.env.LEVEL_OUT || 'src/game/classicLevelData.ts';
+const LEVELS = parseInt(process.env.LEVEL_COUNT || '25', 10);
+const FIRST = parseInt(process.env.LEVEL_FIRST || '2001', 10);
+const EXPORT_NAME = process.env.LEVEL_EXPORT || 'CLASSIC_LEVEL_B64';
 // Cyclic rolls (in 128-cell units) chosen so the map seam falls in ocean.
 // Original maps wrap at their edges; the sphere projection is a disk, so
 // edge-adjacent land would land on opposite sides of the dome. Rolling the
 // source grid moves the unavoidable cut to the lowest-land column/row pair.
-const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.json'), 'utf8'));
+const ROLLS = JSON.parse(fs.readFileSync(process.env.LEVEL_ROLLS || path.join(__dirname, 'classic_rolls.json'), 'utf8'));
 // Fine sub-cell offsets (in 128-source-cell units) translating each map's
 // land centroid onto the dome center without rotating it. Computed by
-// compute_fine_offsets.cjs; entity shifts live in classic_fine_offsets.json.
+// compute_fine_offsets.cjs; entity shifts live in the same json's `world` key.
 const FINE_OFF = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'classic_fine_offsets.json'), 'utf8')
+  fs.readFileSync(process.env.LEVEL_FINE || path.join(__dirname, 'classic_fine_offsets.json'), 'utf8')
 ).fine;
 
 // Inset margin (in 256-grid cells) so land never touches the world edge.
@@ -82,7 +84,7 @@ function convert(datPath, roll, fine) {
 
 const parts = [];
 for (let i = 0; i < LEVELS; i++) {
-  const n = 2001 + i;
+  const n = FIRST + i;
   const p = path.join(SRC, `levl${n}.dat`);
   if (!fs.existsSync(p)) {
     console.log('missing', p);
@@ -94,10 +96,10 @@ for (let i = 0; i < LEVELS; i++) {
   console.log('converted levl' + n, 'roll', roll.x + ',' + roll.z);
 }
 
-const ts = `// AUTO-GENERATED from original Populous levl2001-levl2025.dat level files.
+const ts = `// AUTO-GENERATED from original Populous levl${FIRST}-levl${FIRST + LEVELS - 1}.dat level files.
 // Each entry is a base64-encoded 131,072-byte buffer: 65,536 little-endian
 // WORD height values (256x256) already scaled into Reincarnated world units.
-export const CLASSIC_LEVEL_B64: readonly (string | null)[] = [
+export const ${EXPORT_NAME}: readonly (string | null)[] = [
 ${parts.join(',\n')}
 ];
 `;

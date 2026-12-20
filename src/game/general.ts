@@ -136,6 +136,7 @@ import {
   WORLD_LAND_SCALE,
   WORLD_MAX_Z,
   WORLD_MIN_Z,
+  type AiScriptProfile,
 } from './levelData';
 import {
   createSpecialistSpriteAtlas,
@@ -603,6 +604,7 @@ export interface GeneralSystem {
     extraTeams?: ExtraTeamsMap,
     suppressDefaultWildmen?: boolean,
     disableRivalBaseBuilding?: boolean,
+    initialAiProfiles?: Partial<Record<AllTeamId, AiScriptProfile>> | null,
   ) => void;
   getSnapshot: () => GeneralSnapshot;
   dispose: () => void;
@@ -1022,9 +1024,36 @@ export function createGeneralSystem(
   initialTeamAlliances?: Partial<Record<AllTeamId, number>>,
   suppressDefaultWildmen = false,
   disableRivalBaseBuilding = false,
+  initialAiProfiles?: Partial<Record<AllTeamId, AiScriptProfile>> | null,
 ): GeneralSystem {
   let mapSuppressesDefaultWildmen = suppressDefaultWildmen;
   let mapDisablesRivalBaseBuilding = disableRivalBaseBuilding;
+  const aiScriptProfiles: Partial<Record<AllTeamId, AiScriptProfile>> = {
+    ...(initialAiProfiles ?? {}),
+  };
+  const aiTeamRaidCounts: Record<RivalTeamId, number> = {
+    2: 0,
+    3: 0,
+    4: 0,
+    5: 0,
+    6: 0,
+    7: 0,
+    8: 0,
+  };
+  const aiMaxConcurrentPlans = (team: RivalTeamId): number => {
+    const v = aiScriptProfiles[team]?.maxBuildingsOnGo ?? 0;
+    if (v <= 0) return 2;
+    return Math.max(1, Math.min(4, Math.round(v / 20)));
+  };
+  const aiHutTargetFor = (team: RivalTeamId): number =>
+    aiScriptProfiles[team]?.hutTarget ?? 44;
+  const aiCanRaid = (team: RivalTeamId): boolean => {
+    const p = aiScriptProfiles[team];
+    if (!p) return true;
+    if ((p.attackPercentage ?? 100) <= 0) return false;
+    const maxAtk = p.maxAttacks ?? 0;
+    return maxAtk <= 0 || aiTeamRaidCounts[team] < maxAtk;
+  };
   const playerGeneralMeta = getGeneralMeta(playerGeneralVariant);
   const generalAtlas = createGeneralSpriteAtlas(playerGeneralVariant, 'texture');
   const ALL_RIVAL_TEAMS: readonly RivalTeamId[] = [2, 3, 4, 5, 6, 7, 8];
@@ -8468,7 +8497,10 @@ export function createGeneralSystem(
             e.aiThinkTimer = 1.4 + Math.random() * 0.7;
 
             // Check if any hostile unit is actually invading our own base!
-            const defenseRadius = inEarlyPeaceTruce ? 20 : 26;
+            const defenseRadius =
+              inEarlyPeaceTruce
+                ? 20
+                : 26 + (aiScriptProfiles[e.team]?.defenseRadIncr ?? 0);
             let baseThreat: THREE.Vector3 | null = null;
             if (
               hostileToPlayer &&
@@ -8519,7 +8551,8 @@ export function createGeneralSystem(
               !inEarlyPeaceTruce &&
               totalCharges >= 1 &&
               teamStats.completedHuts >= 1 &&
-              e.aiWaypoints.length === 0
+              e.aiWaypoints.length === 0 &&
+              aiCanRaid(e.team)
             ) {
               // After the 3-minute truce ends, launch smart offensive raids!
               const raidCandidates: THREE.Vector3[] = [];
@@ -8547,6 +8580,7 @@ export function createGeneralSystem(
               const chosen = raidCandidates[pickIdx];
               if (chosen) {
                 e.aiTask = 'attack_march';
+                aiTeamRaidCounts[e.team]++;
                 const path = terrain.buildPath(e.root.position, chosen);
                 if (path.length > 0) {
                   e.aiWaypoints = path;
@@ -9001,22 +9035,29 @@ export function createGeneralSystem(
 
               // Periodically train an AI Knight into a Warrior or Firewarrior once Training Huts exist!
               if (matchElapsed >= aiTeamNextTrainAt[e.team] && teamKnights >= 4) {
-                if (
-                  stats.completedFirewarriorHuts > 0 &&
-                  teamFirewarriors < 4 &&
-                  teamFirewarriors <= teamWarriors
-                ) {
-                  aiTeamNextTrainAt[e.team] = matchElapsed + 26.0;
-                  promoteAiFollowerRole(e, 'firewarrior');
-                  continue;
-                } else if (
-                  stats.completedWarriorHuts > 0 &&
-                  teamWarriors < 4
-                ) {
-                  aiTeamNextTrainAt[e.team] = matchElapsed + 24.0;
-                  promoteAiFollowerRole(e, 'warrior');
-                  continue;
-              }
+                const aiPref = aiScriptProfiles[e.team];
+                const promoteOrder: ('firewarrior' | 'warrior')[] =
+                  (aiPref?.firewarriorTrains ?? 0) >=
+                  (aiPref?.warriorTrains ?? 0)
+                    ? ['firewarrior', 'warrior']
+                    : ['warrior', 'firewarrior'];
+                let promotedRole = false;
+                for (const role of promoteOrder) {
+                  const roleReady =
+                    role === 'firewarrior'
+                      ? stats.completedFirewarriorHuts > 0 &&
+                        teamFirewarriors < 4 &&
+                        teamFirewarriors <= teamWarriors
+                      : stats.completedWarriorHuts > 0 && teamWarriors < 4;
+                  if (roleReady) {
+                    aiTeamNextTrainAt[e.team] =
+                      matchElapsed + (role === 'firewarrior' ? 26.0 : 24.0);
+                    promoteAiFollowerRole(e, role);
+                    promotedRole = true;
+                    break;
+                  }
+                }
+                if (promotedRole) continue;
 
               // 1. Help finish an existing stage-0 plan (up to 2 Knights per plan so hauling & hammering stay brisk)
               let planToHelp: AiBuildingInfo | null = null;
@@ -9075,7 +9116,8 @@ export function createGeneralSystem(
                   }
                 }
 
-                const maxConcurrentPlans = teamKnights >= 4 ? 2 : 1;
+                const maxConcurrentPlans =
+                  teamKnights >= 4 ? aiMaxConcurrentPlans(e.team) : 1;
                 const canStartNewPlan =
                   stats.unfinished.length + otherPlanners < maxConcurrentPlans &&
                   matchElapsed >= aiTeamNextBuildAt[e.team];
@@ -9083,7 +9125,7 @@ export function createGeneralSystem(
                 // Economy & Lane Strategy:
                 // - Build Guard Towers down the middle lane right from early game
                 // - Build Huts & upgrade them to Level 2 & Level 3 until reaching 199 population!
-                const TARGET_AI_HUTS = 44;
+                const TARGET_AI_HUTS = aiHutTargetFor(e.team);
                 const TARGET_AI_TOWERS = 10;
                 const needsMorePop = teamTotalPop < MAX_TRIBE_POPULATION;
                 const desiredTowersForHuts =
@@ -12110,6 +12152,7 @@ export function createGeneralSystem(
     nextExtraTeams?: ExtraTeamsMap,
     nextSuppressDefaultWildmen = false,
     nextDisableRivalBaseBuilding = false,
+    nextAiProfiles?: Partial<Record<AllTeamId, AiScriptProfile>> | null,
   ) => {
     for (const fb of activeFireballs) disposeFireball(fb);
     activeFireballs.length = 0;
@@ -12129,8 +12172,15 @@ export function createGeneralSystem(
     for (const tid of ALL_RIVAL_TEAMS) {
       aiTeamNextBuildAt[tid] = 0;
       aiTeamNextTrainAt[tid] = 16 + tid * 2;
+      aiTeamRaidCounts[tid] = 0;
       pendingReincarnateBonusMana[tid] = 0;
       lastTeamTotalPop[tid] = tid <= 4 ? RIVAL_STARTING_KNIGHTS : 0;
+    }
+    for (const key of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
+      delete aiScriptProfiles[key];
+    }
+    if (nextAiProfiles) {
+      Object.assign(aiScriptProfiles, nextAiProfiles);
     }
     gameOver = false;
     gameOutcome = 'playing';

@@ -193,15 +193,21 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
+// Completed-level keys are campaign-namespaced: Classic Campaign uses
+// world.n (0-24), Katara's Voyage uses 100+n. Keep the accepted range wide
+// enough for all campaigns while still rejecting garbage.
+const MAX_COMPLETED_KEY = 1000;
+const MAX_COMPLETED_ENTRIES = 128;
+
 function normalizeCompletedList(raw: unknown): number[] {
   if (!Array.isArray(raw)) return [];
   const unique = new Set<number>();
   for (const item of raw) {
-    if (typeof item === 'number' && Number.isInteger(item) && item >= 1 && item <= MAX_CAMPAIGN_WORLDS) {
+    if (typeof item === 'number' && Number.isInteger(item) && item >= 1 && item <= MAX_COMPLETED_KEY) {
       unique.add(item);
     }
   }
-  return Array.from(unique).sort((a, b) => a - b).slice(0, MAX_CAMPAIGN_WORLDS);
+  return Array.from(unique).sort((a, b) => a - b).slice(0, MAX_COMPLETED_ENTRIES);
 }
 
 function normalizeProgressRecord(

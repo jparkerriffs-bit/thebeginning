@@ -5,8 +5,13 @@
 const fs = require('fs');
 const path = require('path');
 
-const SRC = 'C:/Program Files (x86)/Bullfrog/Populous/levels';
-const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.json'), 'utf8'));
+const SRC = process.env.LEVEL_SRC || 'C:/Program Files (x86)/Bullfrog/Populous/levels';
+const ROLLS = JSON.parse(
+  fs.readFileSync(process.env.LEVEL_ROLLS || path.join(__dirname, 'classic_rolls.json'), 'utf8')
+);
+const COUNT = parseInt(process.env.LEVEL_COUNT || '25', 10);
+const FIRST = parseInt(process.env.LEVEL_FIRST || '2001', 10);
+const OUT = process.env.FINE_OUT || path.join(__dirname, 'classic_fine_offsets.json');
 
 const CELL_X = 342.6 / 255, HALF_X = 171.3;
 const CELL_Z = 288.6 / 255, MIN_Z = -182.3;
@@ -19,10 +24,12 @@ const colToWorldX = (c) => (INSET + ((c + 0.5) / 128) * ASPAN - 0.5) * CELL_X - 
 const rowToWorldZ = (r) => (INSET + ((r + 0.5) / 128) * ASPAN - 0.5) * CELL_Z + MIN_Z;
 
 const fine = {}, fineW = {};
-for (let n = 1; n <= 25; n++) {
-  const b = fs.readFileSync(path.join(SRC, `levl20${String(n).padStart(2, '0')}.dat`));
+for (let i = 0; i < COUNT; i++) {
+  const n = FIRST + i;
+  const key = String(i + 1);
+  const b = fs.readFileSync(path.join(SRC, `levl${n}.dat`));
   const raw = new Int16Array(b.slice(0, 0x8000).buffer.slice(0, 0x8000));
-  const r = ROLLS[String(n)];
+  const r = ROLLS[key];
   const at = (x, y) => raw[(((y + r.z) % 128 + 128) % 128) * 128 + (((x + r.x) % 128 + 128) % 128)];
 
   // Land centroid (h > 20 ~ word > 130) and full land bbox (h > 0 ~ word > 120)
@@ -60,14 +67,14 @@ for (let n = 1; n <= 25; n++) {
   fx = clampFine(fx, bminx, bmaxx);
   fz = clampFine(fz, bminy, bmaxy);
 
-  fine[n] = { x: +fx.toFixed(2), z: +fz.toFixed(2) };
+  fine[key] = { x: +fx.toFixed(2), z: +fz.toFixed(2) };
   // Entities must shift by the ACHIEVED terrain shift (post-clamp), not the
   // desired one, or they desync from the heightmap.
-  fineW[n] = { x: +(-fx * SCL_X).toFixed(2), z: +(-fz * SCL_Z).toFixed(2) };
+  fineW[key] = { x: +(-fx * SCL_X).toFixed(2), z: +(-fz * SCL_Z).toFixed(2) };
   const visX0 = fx - 0.2, visX1 = fx + 127.2;
   const visZ0 = fz - 0.2, visZ1 = fz + 127.2;
   const ok = bminx >= visX0 - 0.5 && bmaxx <= visX1 + 0.5 && bminy >= visZ0 - 0.5 && bmaxy <= visZ1 + 0.5;
-  console.log(`L${String(n).padStart(2, '0')} fine(${fx.toFixed(1)},${fz.toFixed(1)}) worldShift(${wdx.toFixed(1)},${wdz.toFixed(1)}) landBBox(${bminx}-${bmaxx},${bminy}-${bmaxy}) visWin(${visX0.toFixed(0)}-${visX1.toFixed(0)},${visZ0.toFixed(0)}-${visZ1.toFixed(0)}) ${ok ? 'OK' : 'CLIPPED'}`);
+  console.log(`L${String(i + 1).padStart(2, '0')} fine(${fx.toFixed(1)},${fz.toFixed(1)}) worldShift(${wdx.toFixed(1)},${wdz.toFixed(1)}) landBBox(${bminx}-${bmaxx},${bminy}-${bmaxy}) visWin(${visX0.toFixed(0)}-${visX1.toFixed(0)},${visZ0.toFixed(0)}-${visZ1.toFixed(0)}) ${ok ? 'OK' : 'CLIPPED'}`);
 }
-fs.writeFileSync(path.join(__dirname, 'classic_fine_offsets.json'), JSON.stringify({ fine, world: fineW }));
-console.log('wrote classic_fine_offsets.json');
+fs.writeFileSync(OUT, JSON.stringify({ fine, world: fineW }));
+console.log('wrote', OUT);

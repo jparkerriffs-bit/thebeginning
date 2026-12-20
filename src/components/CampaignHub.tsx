@@ -26,6 +26,12 @@ import {
   getClassicWorldDisplayName,
 } from '../game/classicCampaign';
 import {
+  KATARA_WORLDS,
+  generateKataraWorldHeightmap,
+  getKataraWorldDisplayName,
+} from '../game/kataraCampaign';
+import { CampaignWorldDef } from '../game/campaignRuntime';
+import {
   CampaignProgressRecord,
   loadCampaignData,
   saveCampaignProgress,
@@ -38,6 +44,38 @@ interface CampaignHubProps {
   onBack: () => void;
   onPlayLevel: (level: LevelHeightmap, noticeText: string) => void;
 }
+
+interface CampaignConfig {
+  id: string;
+  title: string;
+  subtitle: string;
+  worlds: readonly CampaignWorldDef[];
+  generate: (worldIndex: number) => LevelHeightmap;
+  getName: (world: CampaignWorldDef) => string;
+  /** Offset added to world.n for progress keys (avoids cross-campaign clashes). */
+  progressOffset: number;
+}
+
+const CAMPAIGNS: readonly CampaignConfig[] = [
+  {
+    id: 'classic',
+    title: 'Classic Campaign',
+    subtitle: 'The official campaign — 25 worlds remade from the original game',
+    worlds: CLASSIC_WORLDS,
+    generate: generateClassicWorldHeightmap,
+    getName: getClassicWorldDisplayName,
+    progressOffset: 0,
+  },
+  {
+    id: 'katara',
+    title: "Katara's Voyage",
+    subtitle: 'Avatar expedition — 10 worlds from the custom level pack',
+    worlds: KATARA_WORLDS,
+    generate: generateKataraWorldHeightmap,
+    getName: getKataraWorldDisplayName,
+    progressOffset: 100,
+  },
+];
 
 function drawClassicRelief(
   canvas: HTMLCanvasElement,
@@ -97,9 +135,11 @@ function drawClassicRelief(
 }
 
 function WorldMapPreview({
+  generate,
   worldIndex,
   className,
 }: {
+  generate: (worldIndex: number) => LevelHeightmap;
   worldIndex: number;
   className?: string;
 }) {
@@ -108,9 +148,9 @@ function WorldMapPreview({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const level = generateClassicWorldHeightmap(worldIndex);
+    const level = generate(worldIndex);
     drawClassicRelief(canvas, level);
-  }, [worldIndex]);
+  }, [generate, worldIndex]);
 
   return (
     <canvas
@@ -145,6 +185,7 @@ export function CampaignHub({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [filterText, setFilterText] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [campaignId, setCampaignId] = useState<string>(CAMPAIGNS[0].id);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
@@ -185,35 +226,46 @@ export function CampaignHub({
     };
   }, [authReady, verifiedUid]);
 
+  const campaign =
+    CAMPAIGNS.find((c) => c.id === campaignId) ?? CAMPAIGNS[0];
+  const { worlds: campaignWorlds } = campaign;
+  // Progress keys are namespaced per campaign so conquered levels in one
+  // campaign don't mark the same-numbered levels in another.
+  const progressKey = useCallback(
+    (world: CampaignWorldDef) => campaign.progressOffset + world.n,
+    [campaign],
+  );
+
   const completedSet = useMemo(
     () => new Set(progress.completedWorldNumbers),
     [progress.completedWorldNumbers],
   );
 
   const conqueredCount = useMemo(
-    () => CLASSIC_WORLDS.filter((w) => completedSet.has(w.n)).length,
-    [completedSet],
+    () => campaignWorlds.filter((w) => completedSet.has(progressKey(w))).length,
+    [campaignWorlds, completedSet, progressKey],
   );
 
   const nextUnconquered = useMemo(() => {
-    const idx = CLASSIC_WORLDS.findIndex((w) => !completedSet.has(w.n));
+    const idx = campaignWorlds.findIndex((w) => !completedSet.has(progressKey(w)));
     return idx === -1 ? null : idx;
-  }, [completedSet]);
+  }, [campaignWorlds, completedSet, progressKey]);
 
   const filteredWorlds = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    if (!q) return CLASSIC_WORLDS.map((w, i) => ({ world: w, index: i }));
+    const all = campaignWorlds.map((w, i) => ({ world: w, index: i }));
+    if (!q) return all;
     const numeric = /^\d+$/.test(q) ? parseInt(q, 10) : null;
-    return CLASSIC_WORLDS.map((w, i) => ({ world: w, index: i })).filter(
+    return all.filter(
       ({ world, index }) =>
         (numeric !== null && (world.n === numeric || index === numeric)) ||
         world.code.toLowerCase().includes(q) ||
-        getClassicWorldDisplayName(world).toLowerCase().includes(q),
+        campaign.getName(world).toLowerCase().includes(q),
     );
-  }, [filterText]);
+  }, [filterText, campaignWorlds, campaign]);
 
-  const selectedWorld = CLASSIC_WORLDS[selectedIndex] ?? CLASSIC_WORLDS[0];
-  const selectedCompleted = completedSet.has(selectedWorld.n);
+  const selectedWorld = campaignWorlds[selectedIndex] ?? campaignWorlds[0];
+  const selectedCompleted = completedSet.has(progressKey(selectedWorld));
 
   const persistProgress = useCallback(
     async (patch: Partial<CampaignProgressRecord>) => {
@@ -232,10 +284,12 @@ export function CampaignHub({
     setBusy(true);
     setErrorMessage(null);
     try {
-      const level = generateClassicWorldHeightmap(selectedIndex);
-      const name = getClassicWorldDisplayName(selectedWorld);
-      await persistProgress({ lastPlayedTitle: `Level ${selectedWorld.n + 1} — ${name}` });
-      onPlayLevel(level, `Classic Campaign · Level ${selectedWorld.n + 1}: ${name}`);
+      const clampedIndex = Math.min(selectedIndex, campaignWorlds.length - 1);
+      const level = campaign.generate(clampedIndex);
+      const name = campaign.getName(campaignWorlds[clampedIndex]);
+      const world = campaignWorlds[clampedIndex];
+      await persistProgress({ lastPlayedTitle: `Level ${world.n + 1} — ${name}` });
+      onPlayLevel(level, `${campaign.title} · Level ${world.n + 1}: ${name}`);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to launch world.',
@@ -243,16 +297,17 @@ export function CampaignHub({
     } finally {
       setBusy(false);
     }
-  }, [busy, selectedIndex, selectedWorld, persistProgress, onPlayLevel]);
+  }, [busy, selectedIndex, campaignWorlds, campaign, persistProgress, onPlayLevel]);
 
   const handleToggleCompleted = useCallback(async () => {
     if (busy) return;
     setBusy(true);
     setErrorMessage(null);
     try {
+      const key = progressKey(selectedWorld);
       const next = new Set(completedSet);
-      if (next.has(selectedWorld.n)) next.delete(selectedWorld.n);
-      else next.add(selectedWorld.n);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       await persistProgress({
         completedWorldNumbers: [...next].sort((a, b) => a - b),
       });
@@ -263,7 +318,7 @@ export function CampaignHub({
     } finally {
       setBusy(false);
     }
-  }, [busy, completedSet, selectedWorld, persistProgress]);
+  }, [busy, completedSet, selectedWorld, progressKey, persistProgress]);
 
   const handlePreview = useCallback(() => {
     setPreviewOpen(true);
@@ -293,21 +348,41 @@ export function CampaignHub({
           </button>
           <div className="min-w-0">
             <h1 className="font-display truncate text-xl font-bold tracking-[0.06em] text-[#f6c959]">
-              Classic Campaign
+              {campaign.title}
             </h1>
             <p className="hidden text-[10px] text-[#a1a1aa] sm:block">
-              The official campaign — 25 worlds remade from the original game
+              {campaign.subtitle}
             </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-4">
+          <div className="hidden items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1 md:flex">
+            {CAMPAIGNS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setCampaignId(c.id);
+                  setSelectedIndex(0);
+                  setFilterText('');
+                }}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                  c.id === campaign.id
+                    ? 'bg-[#f6c959]/20 text-[#ffe8ad]'
+                    : 'text-[#8ba0b8] hover:text-[#dce7f3]'
+                }`}
+              >
+                {c.title}
+              </button>
+            ))}
+          </div>
           <span className="hidden whitespace-nowrap text-xs text-[#a1a1aa] sm:inline">
             {cloudSynced ? 'Progress Cloud Sync' : 'Local Progress'}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f6c959]/30 bg-[#f6c959]/10 px-3 py-1 text-xs font-semibold text-[#ffe8ad]">
             <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-            {conqueredCount} / {CLASSIC_WORLDS.length} Conquered
+            {conqueredCount} / {campaignWorlds.length} Conquered
           </span>
         </div>
       </header>
@@ -340,7 +415,7 @@ export function CampaignHub({
       <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-white/10 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_400px] lg:divide-x lg:divide-y-0 lg:overflow-hidden">
         {/* LEFT: World List */}
         <section
-          aria-label="Classic Campaign levels"
+          aria-label={`${campaign.title} levels`}
           className="flex min-h-0 flex-col bg-[#0a1220]"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] bg-[#0d1726]/70 px-6 py-4 backdrop-blur-md">
@@ -351,7 +426,7 @@ export function CampaignHub({
               <p className="mt-0.5 text-xs text-[#a1a1aa]">
                 {loading
                   ? 'Loading progress…'
-                  : `${conqueredCount} conquered · ${CLASSIC_WORLDS.length} total · play any level, conquer them all`}
+                  : `${conqueredCount} conquered · ${campaignWorlds.length} total · play any level, conquer them all`}
               </p>
             </div>
             <div className="relative">
@@ -377,10 +452,10 @@ export function CampaignHub({
               </div>
             ) : (
               filteredWorlds.map(({ world, index }) => {
-                const completed = completedSet.has(world.n);
+                const completed = completedSet.has(progressKey(world));
                 const isSelected = index === selectedIndex;
                 const isNext = index === nextUnconquered;
-                const name = getClassicWorldDisplayName(world);
+                const name = campaign.getName(world);
                 return (
                   <button
                     key={world.n}
@@ -448,10 +523,10 @@ export function CampaignHub({
           <div>
             <h2 className="font-display text-base font-bold tracking-wide text-[#f4efe2]">
               Level {String(selectedWorld.n + 1).padStart(2, '0')} —{' '}
-              {getClassicWorldDisplayName(selectedWorld)}
+              {campaign.getName(selectedWorld)}
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">
-              Original campaign level · seed {selectedWorld.seed}
+              {campaign.title} level · seed {selectedWorld.seed}
               {selectedWorld.terrain
                 ? ` · ${selectedWorld.terrain} terrain`
                 : ''}
@@ -461,7 +536,8 @@ export function CampaignHub({
           {/* Updated minimap */}
           <div className="overflow-hidden rounded-2xl border border-[#f6c959]/25 bg-[#060c14] shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
             <WorldMapPreview
-              worldIndex={selectedIndex}
+              generate={campaign.generate}
+              worldIndex={Math.min(selectedIndex, campaignWorlds.length - 1)}
               className="block h-auto w-full"
             />
             <div className="flex items-center justify-between border-t border-white/[0.07] bg-[#0d1726]/80 px-4 py-2.5">
@@ -553,14 +629,14 @@ export function CampaignHub({
               <div className="flex items-center justify-between">
                 <span className="text-[#a1a1aa]">Levels Conquered</span>
                 <span className="font-mono font-semibold text-[#f6c959] tabular-nums">
-                  {conqueredCount} / {CLASSIC_WORLDS.length}
+                  {conqueredCount} / {campaignWorlds.length}
                 </span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.07]">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-[#dca93c] to-[#f6c959] transition-all"
                   style={{
-                    width: `${Math.min(100, (conqueredCount / CLASSIC_WORLDS.length) * 100)}%`,
+                    width: `${Math.min(100, (conqueredCount / campaignWorlds.length) * 100)}%`,
                   }}
                 />
               </div>
@@ -569,7 +645,7 @@ export function CampaignHub({
                 <span className="font-mono font-semibold text-[#ffe8ad] tabular-nums">
                   {nextUnconquered === null
                     ? 'All Conquered!'
-                    : `${String(CLASSIC_WORLDS[nextUnconquered].n + 1).padStart(2, '0')} — ${getClassicWorldDisplayName(CLASSIC_WORLDS[nextUnconquered])}`}
+                    : `${String(campaignWorlds[nextUnconquered].n + 1).padStart(2, '0')} — ${campaign.getName(campaignWorlds[nextUnconquered])}`}
                 </span>
               </div>
             </div>
@@ -579,8 +655,8 @@ export function CampaignHub({
 
       {previewOpen && (
         <Level3DPreviewModal
-          mapName={`${getClassicWorldDisplayName(selectedWorld)} — Level ${selectedWorld.n + 1}`}
-          customLevel={generateClassicWorldHeightmap(selectedIndex)}
+          mapName={`${campaign.getName(selectedWorld)} — Level ${selectedWorld.n + 1}`}
+          customLevel={campaign.generate(Math.min(selectedIndex, campaignWorlds.length - 1))}
           slotColors={[...DEFAULT_SLOT_COLORS]}
           slotEnabled={[true, true, true, true, false, false, false, false]}
           slotOccupied={[true, false, false, false, false, false, false, false]}

@@ -1,9 +1,12 @@
 const fs = require('fs');
 const path = require('path');
 
-const SRC = 'C:/Program Files (x86)/Bullfrog/Populous/levels';
-const OUT = 'src/game/classicLevelEntities.ts';
-const LEVELS = 25;
+const SRC = process.env.LEVEL_SRC || 'C:/Program Files (x86)/Bullfrog/Populous/levels';
+const OUT = process.env.LEVEL_OUT || 'src/game/classicLevelEntities.ts';
+const LEVELS = parseInt(process.env.LEVEL_COUNT || '25', 10);
+const FIRST = parseInt(process.env.LEVEL_FIRST || '2001', 10);
+const EXPORT_NAME = process.env.LEVEL_EXPORT || 'CLASSIC_LEVEL_ENTITIES';
+const TYPE_NAME = process.env.LEVEL_TYPE || 'ClassicLevelEntityData';
 
 // World transform matching src/game/levelData.ts
 const GRID = 256;
@@ -18,11 +21,11 @@ const MIN_Z = -182.3; // WORLD_MIN_Z
 const CLASSIC_MAP_INSET = 24;
 const ACTIVE_SPAN = 256 - CLASSIC_MAP_INSET * 2;
 // Cyclic rolls matching convert_levels.cjs — see classic_rolls.json.
-const ROLLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'classic_rolls.json'), 'utf8'));
+const ROLLS = JSON.parse(fs.readFileSync(process.env.LEVEL_ROLLS || path.join(__dirname, 'classic_rolls.json'), 'utf8'));
 // Fine world-space shifts matching convert_levels.cjs fine offsets —
 // applied to every decoded entity position so units stay on their terrain.
 const FINE_OFF_W = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'classic_fine_offsets.json'), 'utf8')
+  fs.readFileSync(process.env.LEVEL_FINE || path.join(__dirname, 'classic_fine_offsets.json'), 'utf8')
 ).world;
 
 function rollCell(v, r) {
@@ -206,7 +209,7 @@ function extract(datPath, roll, fine) {
 
 const parts = [];
 for (let i = 0; i < LEVELS; i++) {
-  const n = 2001 + i;
+  const n = FIRST + i;
   const p = path.join(SRC, `levl${n}.dat`);
   if (!fs.existsSync(p)) { parts.push('null'); continue; }
   const roll = ROLLS[String(i + 1)] || { x: 0, z: 0 };
@@ -216,13 +219,13 @@ for (let i = 0; i < LEVELS; i++) {
   parts.push(JSON.stringify(out));
 }
 
-const ts = `// AUTO-GENERATED from original Populous levl2001-levl2025.dat object data.
+const ts = `// AUTO-GENERATED from original Populous levl${FIRST}-levl${FIRST + LEVELS - 1}.dat object data.
 // Units, huts, buildings, trees, and inferred tribe spawn points decoded
 // from the 55-byte object records (types: 1=followers, 2=buildings,
 // 5=scenery, 6=general/triggers).
 import type { LevelBuildingModelId } from './levelBuildingModels';
 
-export interface ClassicLevelEntityData {
+export interface ${TYPE_NAME} {
   spawns: Partial<Record<
     'team1' | 'team2' | 'team3' | 'team4' | 'team5' | 'team6' | 'team7' | 'team8',
     { x: number; z: number }
@@ -269,7 +272,7 @@ export interface ClassicLevelEntityData {
   scenery: { x: number; z: number; model: number; variant: number }[];
 }
 
-export const CLASSIC_LEVEL_ENTITIES: readonly (ClassicLevelEntityData | null)[] = [
+export const ${EXPORT_NAME}: readonly (${TYPE_NAME} | null)[] = [
 ${parts.join(',\n')}
 ];
 `;

@@ -877,9 +877,10 @@ export function createRtsEngine(
     customEntities?.wildmen ?? null,
     resolvedGeneralVariant,
     initialExtraResolved.extraTeams,
-    launchOptions?.initialTeamAlliances,
+    launchOptions?.initialTeamAlliances ?? customEntities?.teamAlliances,
     customEntities?.suppressDefaultWildmen ?? false,
     customEntities?.disableRivalBaseBuilding ?? false,
+    customEntities?.aiProfiles ?? null,
   );
   // Start with nothing selected so all menus stay cleanly hidden until the player clicks a unit or building!
   generalSystem.setSelected(false);
@@ -5223,6 +5224,7 @@ export function createRtsEngine(
         restartExtraResolved.extraTeams,
         mapEntities?.suppressDefaultWildmen ?? false,
         mapEntities?.disableRivalBaseBuilding ?? false,
+        mapEntities?.aiProfiles ?? null,
       );
       generalSystem.setSelected(false);
       if (mapEntities?.knights && mapEntities.knights.length > 0) {

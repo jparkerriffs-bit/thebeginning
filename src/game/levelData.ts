@@ -133,6 +133,34 @@ export interface LevelEntitiesData {
   hideGeneralSpawnPoints?: boolean;
   suppressDefaultWildmen?: boolean;
   disableRivalBaseBuilding?: boolean;
+  /** Per-team AI attributes decoded from classic .hdr/.cpatr script data.
+   *  Structurally identical to general.ts's AllTeamId keys (kept local to
+   *  avoid a circular import). */
+  aiProfiles?: Partial<Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8, AiScriptProfile>>;
+  /** Alliance group id per team from classic .hdr allies bytes (teams
+   *  sharing a group id are allied). */
+  teamAlliances?: Partial<Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8, number>>;
+}
+
+/** AI personality decoded from a classic campaign .cpatr attribute file.
+ *  Fields are 0 when unset in the original data. */
+export interface AiScriptProfile {
+  expansion: number;
+  maxBuildingsOnGo: number;
+  housePercentage: number;
+  maxAttacks: number;
+  attackPercentage: number;
+  defenseRadIncr: number;
+  warriorTrains: number;
+  firewarriorTrains: number;
+  religiousTrains: number;
+  spyTrains: number;
+  maxTrainAtOnce: number;
+  prefBoatHuts: number;
+  prefBalloonHuts: number;
+  dontUseBoats: number;
+  /** Hut count target derived from housePercentage (absent when 0). */
+  hutTarget?: number;
 }
 
 export function createEmptyLevelEntities(): LevelEntitiesData {
@@ -196,6 +224,10 @@ export function cloneLevelEntities(
     ...(entities.suppressDefaultWildmen ? { suppressDefaultWildmen: true } : {}),
     ...(entities.disableRivalBaseBuilding
       ? { disableRivalBaseBuilding: true }
+      : {}),
+    ...(entities.aiProfiles ? { aiProfiles: { ...entities.aiProfiles } } : {}),
+    ...(entities.teamAlliances
+      ? { teamAlliances: { ...entities.teamAlliances } }
       : {}),
   };
 }
