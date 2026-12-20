@@ -95,6 +95,9 @@ export interface LevelHutPlacement {
   x: number;
   z: number;
   stage: 1 | 2 | 3;
+  team?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  kind?: 'hut' | 'guard_tower';
+  garrisonRole?: 'warrior' | 'firewarrior' | null;
 }
 
 export interface LevelBuildingPlacement {
@@ -641,9 +644,28 @@ function sanitizeEntities(raw: unknown): LevelEntitiesData | undefined {
     ? obj.huts
         .filter(isFinitePoint)
         .map((h) => {
-          const st = (h as LevelHutPlacement).stage;
+          const raw = h as LevelHutPlacement;
+          const st = raw.stage;
           const stage: 1 | 2 | 3 = st === 2 || st === 3 ? st : 1;
-          return { x: h.x, z: h.z, stage };
+          const entry: LevelHutPlacement = { x: h.x, z: h.z, stage };
+          if (
+            typeof raw.team === 'number' &&
+            raw.team >= 1 &&
+            raw.team <= 8
+          ) {
+            entry.team = raw.team as LevelHutPlacement['team'];
+          }
+          if (raw.kind === 'hut' || raw.kind === 'guard_tower') {
+            entry.kind = raw.kind;
+          }
+          if (
+            raw.garrisonRole === 'warrior' ||
+            raw.garrisonRole === 'firewarrior' ||
+            raw.garrisonRole === null
+          ) {
+            entry.garrisonRole = raw.garrisonRole;
+          }
+          return entry;
         })
     : [];
 

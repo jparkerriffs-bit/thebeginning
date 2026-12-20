@@ -32,8 +32,8 @@ const ATLAS_ROWS = 16;
 const BOTTOM_PAD = 2;
 
 const TEAM1_KNIGHT_SHEET_URL =
-  '/assets/aistudio/crimson_templar_spritesheet.png';
-const TEAM1_KNIGHT_PORTRAIT_URL = '/assets/aistudio/team1_knight_portrait.png';
+  '/assets/aistudio/classic_knight_hd2x_spritesheet_376ece3b.png';
+const TEAM1_KNIGHT_PORTRAIT_URL = '/assets/aistudio/classic_knight_portrait.png';
 
 const TEAM1_SHEET_ROW_BANDS: readonly (readonly [number, number])[] = [
   [4, 31],
@@ -94,14 +94,27 @@ function extractTeam1SheetRows(
     image.naturalHeight,
   ).data;
 
-  return TEAM1_SHEET_ROW_BANDS.map(([rowTop, rowBottom]) => {
+  const scaleX = image.naturalWidth / 693;
+  const scaleY = image.naturalHeight / 762;
+  const minFrameWidth = Math.max(4, Math.round(4 * scaleX));
+
+  return TEAM1_SHEET_ROW_BANDS.map(([baseRowTop, baseRowBottom]) => {
+    const rowTop = Math.max(0, Math.floor(baseRowTop * scaleY));
+    const rowBottom = Math.min(
+      image.naturalHeight - 1,
+      Math.ceil((baseRowBottom + 1) * scaleY) - 1,
+    );
     const frames: SpriteRect[] = [];
     let frameLeft = -1;
     let frameTop = rowBottom + 1;
     let frameBottom = rowTop - 1;
 
     const finishFrame = (right: number) => {
-      if (frameLeft >= 0 && right - frameLeft >= 4 && frameBottom >= frameTop) {
+      if (
+        frameLeft >= 0 &&
+        right - frameLeft >= minFrameWidth &&
+        frameBottom >= frameTop
+      ) {
         frames.push([
           frameLeft,
           frameTop,
@@ -454,10 +467,16 @@ export type KnightVisualTeamId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export function createKnightSpriteAtlas(
   team: KnightVisualTeamId = 1,
 ): KnightSpriteAtlas {
+  const isTeam1Hd = team === 1;
+  const cellSize = isTeam1Hd ? 128 : CELL_SIZE;
+  const atlasCols = isTeam1Hd ? 16 : ATLAS_COLS;
+  const atlasRows = ATLAS_ROWS;
+  const bottomPad = isTeam1Hd ? 4 : BOTTOM_PAD;
+
   const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_COLS * CELL_SIZE;
-  canvas.height = ATLAS_ROWS * CELL_SIZE;
-  const ctx = canvas.getContext('2d', { willReadFrequently: team >= 3 });
+  canvas.width = atlasCols * cellSize;
+  canvas.height = atlasRows * cellSize;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (ctx) {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -478,7 +497,7 @@ export function createKnightSpriteAtlas(
     const existing = rectToSlot.get(key);
     if (existing !== undefined) return existing;
     const slot = uniqueRects.length;
-    if (slot >= ATLAS_COLS * ATLAS_ROWS) {
+    if (slot >= atlasCols * atlasRows) {
       throw new Error('Brave sprite sheet exceeds the shared atlas capacity.');
     }
     rectToSlot.set(key, slot);
@@ -579,9 +598,9 @@ export function createKnightSpriteAtlas(
   const atlasHandle: KnightSpriteAtlas = {
     texture,
     portraitUrl: TEAM1_KNIGHT_PORTRAIT_URL,
-    // Matches Team 2 enemy Knight scale (24px standing height in 64px cell -> ~1.63 world units)
+    // Matches Team 2 enemy Knight scale (24px standing height in 64px cell / 48px in 128px HD cell -> ~1.63 world units)
     spriteScale: 4.35,
-    spriteCenterY: BOTTOM_PAD / CELL_SIZE,
+    spriteCenterY: bottomPad / cellSize,
     createSpriteGeometry: () => {
       const geo = new THREE.BufferGeometry();
       geo.setIndex(SHARED_SPRITE_INDICES);
@@ -613,12 +632,12 @@ export function createKnightSpriteAtlas(
       cache.lastFlip = shouldFlip;
       cache.lastVersion = atlasVersion;
 
-      const col = slot % ATLAS_COLS;
-      const row = Math.floor(slot / ATLAS_COLS);
-      const uMin = col / ATLAS_COLS;
-      const uMax = (col + 1) / ATLAS_COLS;
-      const vMin = 1 - (row + 1) / ATLAS_ROWS;
-      const vMax = 1 - row / ATLAS_ROWS;
+      const col = slot % atlasCols;
+      const row = Math.floor(slot / atlasCols);
+      const uMin = col / atlasCols;
+      const uMax = (col + 1) / atlasCols;
+      const vMin = 1 - (row + 1) / atlasRows;
+      const vMax = 1 - row / atlasRows;
 
       const uL = shouldFlip ? uMax : uMin;
       const uR = shouldFlip ? uMin : uMax;
@@ -664,14 +683,14 @@ export function createKnightSpriteAtlas(
 
     for (const { slot, rect } of uniqueRects) {
       const [sx, sy, sw, sh] = rect;
-      const drawW = Math.min(CELL_SIZE, sw);
-      const drawH = Math.min(CELL_SIZE - BOTTOM_PAD, sh);
-      const col = slot % ATLAS_COLS;
-      const row = Math.floor(slot / ATLAS_COLS);
-      const cellX = col * CELL_SIZE;
-      const cellY = row * CELL_SIZE;
-      const dx = cellX + Math.floor((CELL_SIZE - drawW) / 2);
-      const dy = cellY + CELL_SIZE - BOTTOM_PAD - drawH;
+      const drawW = Math.min(cellSize, sw);
+      const drawH = Math.min(cellSize - bottomPad, sh);
+      const col = slot % atlasCols;
+      const row = Math.floor(slot / atlasCols);
+      const cellX = col * cellSize;
+      const cellY = row * cellSize;
+      const dx = cellX + Math.floor((cellSize - drawW) / 2);
+      const dy = cellY + cellSize - bottomPad - drawH;
 
       ctx.drawImage(sheetImg, sx, sy, sw, sh, dx, dy, drawW, drawH);
     }
@@ -694,18 +713,18 @@ export function createKnightSpriteAtlas(
 
     {
       const standSlot = stateSlots.stand[0][0];
-      const sCol = standSlot % ATLAS_COLS;
-      const sRow = Math.floor(standSlot / ATLAS_COLS);
-      const cellX = sCol * CELL_SIZE;
-      const cellY = sRow * CELL_SIZE;
-      const cellData = ctx.getImageData(cellX, cellY, CELL_SIZE, CELL_SIZE).data;
-      let minX = CELL_SIZE;
-      let minY = CELL_SIZE;
+      const sCol = standSlot % atlasCols;
+      const sRow = Math.floor(standSlot / atlasCols);
+      const cellX = sCol * cellSize;
+      const cellY = sRow * cellSize;
+      const cellData = ctx.getImageData(cellX, cellY, cellSize, cellSize).data;
+      let minX = cellSize;
+      let minY = cellSize;
       let maxX = -1;
       let maxY = -1;
-      for (let py = 0; py < CELL_SIZE; py++) {
-        for (let px = 0; px < CELL_SIZE; px++) {
-          if (cellData[(py * CELL_SIZE + px) * 4 + 3] > 20) {
+      for (let py = 0; py < cellSize; py++) {
+        for (let px = 0; px < cellSize; px++) {
+          if (cellData[(py * cellSize + px) * 4 + 3] > 20) {
             if (px < minX) minX = px;
             if (px > maxX) maxX = px;
             if (py < minY) minY = py;
@@ -713,22 +732,23 @@ export function createKnightSpriteAtlas(
           }
         }
       }
+      const pSize = isTeam1Hd ? 64 : 48;
       const pCanvas = document.createElement('canvas');
-      pCanvas.width = 48;
-      pCanvas.height = 48;
+      pCanvas.width = pSize;
+      pCanvas.height = pSize;
       const pCtx = pCanvas.getContext('2d');
       if (pCtx) {
         pCtx.imageSmoothingEnabled = false;
         if (maxX >= minX && maxY >= minY) {
           const cropW = maxX - minX + 1;
           const cropH = maxY - minY + 1;
-          const pad = 3;
-          const avail = 48 - pad * 2;
+          const pad = isTeam1Hd ? 4 : 3;
+          const avail = pSize - pad * 2;
           const scale = Math.min(avail / cropW, avail / cropH);
           const dstW = Math.max(1, Math.round(cropW * scale));
           const dstH = Math.max(1, Math.round(cropH * scale));
-          const dstX = Math.floor((48 - dstW) / 2);
-          const dstY = Math.floor((48 - dstH) / 2);
+          const dstX = Math.floor((pSize - dstW) / 2);
+          const dstY = Math.floor((pSize - dstH) / 2);
           pCtx.drawImage(
             canvas,
             cellX + minX,
@@ -745,12 +765,12 @@ export function createKnightSpriteAtlas(
             canvas,
             cellX,
             cellY,
-            CELL_SIZE,
-            CELL_SIZE,
+            cellSize,
+            cellSize,
             0,
             0,
-            48,
-            48,
+            pSize,
+            pSize,
           );
         }
         atlasHandle.portraitUrl = pCanvas.toDataURL('image/png');

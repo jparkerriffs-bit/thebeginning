@@ -673,7 +673,11 @@ service cloud.firestore {
           // Tier 1 Action: Host enters Launch Screen (staging) or returns Hut to open
           notBanned
           && (
-            (prev.status == 'open' && next.status == 'staging' && prev.playerCount == prev.maxPlayers)
+            (
+              prev.status == 'open'
+              && next.status == 'staging'
+              && (prev.playerCount == prev.maxPlayers || (prev.mapName == 'Armageddon Test' && prev.playerCount >= 1))
+            )
             || (prev.status == 'staging' && next.status == 'open')
           )
           && affected.hasOnly([
@@ -685,11 +689,11 @@ service cloud.firestore {
           && isValidStagingPings(next.stagingPings)
         )
         || (
-          // Tier 1 Action: Host launches once all enabled tribe seats are filled (1/1 to 8/8)
+          // Tier 1 Action: Host launches once all enabled tribe seats are filled (or 1-8P for Armageddon Test)
           notBanned
           && next.status == 'launched'
           && next.launchedAt == request.time
-          && prev.playerCount == prev.maxPlayers
+          && (prev.playerCount == prev.maxPlayers || (prev.mapName == 'Armageddon Test' && prev.playerCount >= 1))
           && affected.hasOnly(['status', 'launchedAt', 'updatedAt'])
         );
     }
@@ -1858,34 +1862,137 @@ service cloud.firestore {
 
     // === Signup identity guards ===
     // usernames/{lowercaseName}: gamertag registry used for signup
-    // availability, username->email login lookup, and display names.
-    // get stays public (login resolves the email before auth); list is
-    // restricted so emails can't be bulk-scraped. Create-once only.
+    // availability and username->email login lookup.
+    // Single-doc get stays public so login can resolve the email before auth;
+    // list is denied so emails can never be bulk-scraped. Create-once only.
     match /usernames/{nameKey} {
-      allow get: if true;
-      allow list: if isSignedIn();
+      allow get: if isValidId(nameKey);
+      allow list: if false;
       allow create: if isSignedIn()
-        && isValidId(nameKey)
+        && nameKey.matches('^[a-z0-9_]{3,16}$')
+        && incoming().keys().hasAll(['uid', 'username', 'email', 'createdAt'])
+        && incoming().keys().hasOnly(['uid', 'username', 'email', 'createdAt'])
         && incoming().uid is string
         && incoming().uid == request.auth.uid
         && incoming().username == nameKey
         && incoming().email is string
-        && incoming().createdAt is timestamp
-        && incoming().keys().hasOnly(['uid', 'username', 'email', 'createdAt']);
+        && incoming().email.size() >= 3
+        && incoming().email.size() <= 254
+        && request.auth.token.email is string
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
 
-    // signupIps/{sha256(ip)}: one account per network. Public read so the
-    // pre-signup check works signed-out; create-once only.
+    // signupIps/{sha256(ip)}: one account per network. Single-doc get stays
+    // public so the pre-signup check works signed-out; list is denied so
+    // hashed network records cannot be enumerated. Create-once only.
     match /signupIps/{ipHash} {
-      allow get, list: if true;
+      allow get: if ipHash.matches('^[a-f0-9]{64}$');
+      allow list: if false;
       allow create: if isSignedIn()
-        && isValidId(ipHash)
+        && ipHash.matches('^[a-f0-9]{64}$')
+        && incoming().keys().hasAll(['uid', 'createdAt'])
+        && incoming().keys().hasOnly(['uid', 'createdAt'])
         && incoming().uid is string
         && incoming().uid == request.auth.uid
-        && incoming().createdAt is timestamp
-        && incoming().keys().hasOnly(['uid', 'createdAt']);
+        && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // === Hut 6 Armageddon Test Daily Speedrun Leaderboard ===
+    function isValidArmageddonRun(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'uid',
+          'displayName',
+          'rank',
+          'iconId',
+          'clanTag',
+          'dateKey',
+          'seedCode',
+          'clearTimeMs',
+          'squadSize',
+          'wavesCleared',
+          'parriesCount',
+          'counterSculptCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && keys.hasOnly([
+          'uid',
+          'displayName',
+          'rank',
+          'iconId',
+          'clanTag',
+          'dateKey',
+          'seedCode',
+          'clearTimeMs',
+          'squadSize',
+          'wavesCleared',
+          'parriesCount',
+          'counterSculptCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 32
+        && isAllowedRankForCurrentUser(data.rank, data.iconId)
+        && isValidOptionalClanTag(data.clanTag)
+        && data.dateKey is string
+        && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.seedCode is string
+        && data.seedCode.size() >= 4
+        && data.seedCode.size() <= 24
+        && data.clearTimeMs is int
+        && data.clearTimeMs >= 10000
+        && data.clearTimeMs <= 600000
+        && data.squadSize is int
+        && data.squadSize >= 1
+        && data.squadSize <= 8
+        && data.wavesCleared is int
+        && data.wavesCleared >= 0
+        && data.wavesCleared <= 20
+        && data.parriesCount is int
+        && data.parriesCount >= 0
+        && data.parriesCount <= 500
+        && data.counterSculptCount is int
+        && data.counterSculptCount >= 0
+        && data.counterSculptCount <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /armageddonRuns/{runId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isVerifiedUser()
+        && isNotBanned()
+        && isValidArmageddonRun(incoming())
+        && incoming().uid == request.auth.uid
+        && runId == incoming().dateKey + '_' + request.auth.uid
+        && matchesPersistedPlayerRank(incoming().rank, incoming().iconId)
+        && matchesPersistedClanTag(incoming().clanTag)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isNotBanned()
+        && isValidArmageddonRun(incoming())
+        && incoming().uid == existing().uid
+        && existing().uid == request.auth.uid
+        && incoming().dateKey == existing().dateKey
+        && incoming().seedCode == existing().seedCode
+        && incoming().createdAt == existing().createdAt
+        && runId == existing().dateKey + '_' + request.auth.uid
+        && incoming().clearTimeMs < existing().clearTimeMs
+        && matchesPersistedPlayerRank(incoming().rank, incoming().iconId)
+        && matchesPersistedClanTag(incoming().clanTag)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isCreatorOwner();
     }
   }
 }

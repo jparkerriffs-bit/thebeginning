@@ -55,12 +55,23 @@ export interface TerrainSystem {
     worldX: number,
     worldZ: number,
     radius?: number,
-  ) => { modified: boolean; raisedShore: boolean };
+  ) => { modified: boolean; raisedShore: boolean; bridgeCollapsed: boolean };
   castErode: (
     worldX: number,
     worldZ: number,
     radius?: number,
-  ) => { modified: boolean; sunkToWater: boolean };
+    options?: {
+      stepStrength?: number;
+      pulseIndex?: number;
+      seed?: number;
+      comboMult?: number;
+    },
+  ) => {
+    modified: boolean;
+    sunkToWater: boolean;
+    trenchDropped: boolean;
+    submergedPoints: Array<{ x: number; z: number }>;
+  };
   applyEarthquakeDeform: (
     worldX: number,
     worldZ: number,
@@ -1224,7 +1235,7 @@ export function createTerrainSystem(
     worldX: number,
     worldZ: number,
     radius = 7.2,
-  ): { modified: boolean; raisedShore: boolean } => {
+  ): { modified: boolean; raisedShore: boolean; bridgeCollapsed: boolean } => {
     const words = currentMap.words;
     const view = new DataView(currentMap.buffer);
     const centerSample = sampleHeightmapAt(currentMap, worldX, worldZ);
@@ -1239,7 +1250,7 @@ export function createTerrainSystem(
     const minGz = Math.max(2, Math.floor(centerGz - gridRadiusZ));
     const maxGz = Math.min(GRID_SIZE - 3, Math.ceil(centerGz + gridRadiusZ));
     if (minGx > maxGx || minGz > maxGz) {
-      return { modified: false, raisedShore: false };
+      return { modified: false, raisedShore: false, bridgeCollapsed: false };
     }
 
     // Check if there is dry land / shallow shoreline nearby so Flatten can pull coastal land up
@@ -1261,26 +1272,53 @@ export function createTerrainSystem(
 
     if (nearbyDryCount === 0) {
       // Open deep abyss far from any coastline
-      return { modified: false, raisedShore: false };
+      return { modified: false, raisedShore: false, bridgeCollapsed: false };
     }
 
     const avgDryWord = nearbyDryWordSum / nearbyDryCount;
     const centerIsDry = Boolean(
       centerSample && centerSample.word > currentMap.seaLevelWord + 8,
     );
-    const targetWord = THREE.MathUtils.clamp(
-      Math.round(
-        centerIsDry
-          ? Math.max(dryFloorWord, centerSample!.word * 0.72 + avgDryWord * 0.28)
-          : Math.max(dryFloorWord, avgDryWord * 0.85),
-      ),
-      dryFloorWord,
-      MAX_TERRAFORM_WORD,
-    );
+
+    // Counter-Sculpting Bridge Collapse detection:
+    // If center is dry land flanked by water around >= 35% of its perimeter ring
+    // (a narrow causeway / landbridge), Flatten collapses the bridge into the sea!
+    let bridgeCollapsed = false;
+    if (centerIsDry) {
+      const ringSamples = 16;
+      const ringDist = radius * 0.96;
+      let waterHits = 0;
+      for (let k = 0; k < ringSamples; k++) {
+        const ang = (k / ringSamples) * Math.PI * 2;
+        const rs = sampleHeightmapAt(
+          currentMap,
+          worldX + Math.cos(ang) * ringDist,
+          worldZ + Math.sin(ang) * ringDist,
+        );
+        if (!rs || rs.word <= currentMap.seaLevelWord + 12) {
+          waterHits++;
+        }
+      }
+      if (waterHits >= Math.ceil(ringSamples * 0.35)) {
+        bridgeCollapsed = true;
+      }
+    }
+
+    const targetWord = bridgeCollapsed
+      ? Math.max(16, currentMap.seaLevelWord - 22)
+      : THREE.MathUtils.clamp(
+          Math.round(
+            centerIsDry
+              ? Math.max(dryFloorWord, centerSample!.word * 0.72 + avgDryWord * 0.28)
+              : Math.max(dryFloorWord, avgDryWord * 0.85),
+          ),
+          dryFloorWord,
+          MAX_TERRAFORM_WORD,
+        );
 
     let modified = false;
     let raisedShore = false;
-    const coreRadius = radius * 0.76;
+    const coreRadius = radius * (bridgeCollapsed ? 0.82 : 0.76);
 
     for (let gz = minGz; gz <= maxGz; gz++) {
       const dzWorld = (gz - centerGz) * CELL_WORLD_SIZE_Z;
@@ -1293,7 +1331,7 @@ export function createTerrainSystem(
         const cur = words[idx];
         const blend =
           dist <= coreRadius
-            ? 0.98
+            ? 0.99
             : 0.5 * (1 + Math.cos(((dist - coreRadius) / (outerRadius - coreRadius)) * Math.PI));
 
         const next = THREE.MathUtils.clamp(
@@ -1302,7 +1340,7 @@ export function createTerrainSystem(
           MAX_TERRAFORM_WORD,
         );
         if (next !== cur) {
-          if (cur <= currentMap.seaLevelWord + 10 && next > currentMap.seaLevelWord + 12) {
+          if (!bridgeCollapsed && cur <= currentMap.seaLevelWord + 10 && next > currentMap.seaLevelWord + 12) {
             raisedShore = true;
           }
           words[idx] = next;
@@ -1339,19 +1377,34 @@ export function createTerrainSystem(
       });
     }
 
-    return { modified, raisedShore };
+    return { modified, raisedShore, bridgeCollapsed: bridgeCollapsed && modified };
   };
 
   /**
-   * Populous Erode ("Kwa-sa!") spell:
-   * Sinks coastal or cliffside terrain down toward/below sea level so any Hut
-   * whose foundation drops underwater or onto a steep slope collapses.
+   * Authentic Populous Erode ("Kwa-sa!") gradual weathering pulse:
+   * Invoked incrementally over 5 seconds so land sinks unevenly rather than
+   * popping an instant sinkhole:
+   * - Roughens & lowers high ground unevenly to crack and collapse building foundations
+   * - Gradually slumps steep cliffs/ravines into walkable passes
+   * - Washes low coastal land & narrow landbridges below sea level over time
+   * - Compounds deformation when cast after Earthquake (comboMult > 1)
    */
   const castErode = (
     worldX: number,
     worldZ: number,
-    radius = 7.6,
-  ): { modified: boolean; sunkToWater: boolean } => {
+    radius = 7.8,
+    options?: {
+      stepStrength?: number;
+      pulseIndex?: number;
+      seed?: number;
+      comboMult?: number;
+    },
+  ): {
+    modified: boolean;
+    sunkToWater: boolean;
+    trenchDropped: boolean;
+    submergedPoints: Array<{ x: number; z: number }>;
+  } => {
     const words = currentMap.words;
     const view = new DataView(currentMap.buffer);
     const centerGx = (worldX + WORLD_HALF) / CELL_WORLD_SIZE_X;
@@ -1364,13 +1417,42 @@ export function createTerrainSystem(
     const minGz = Math.max(2, Math.floor(centerGz - gridRadiusZ));
     const maxGz = Math.min(GRID_SIZE - 3, Math.ceil(centerGz + gridRadiusZ));
     if (minGx > maxGx || minGz > maxGz) {
-      return { modified: false, sunkToWater: false };
+      return {
+        modified: false,
+        sunkToWater: false,
+        trenchDropped: false,
+        submergedPoints: [],
+      };
     }
 
-    // Never sink terrain below 0 / sea level (prevents ugly holes beneath floating sky island)
-    const minFloor = Math.max(24, currentMap.seaLevelWord + 2);
+    const stepStrength = THREE.MathUtils.clamp(
+      options?.stepStrength ?? 0.12,
+      0.04,
+      0.45,
+    );
+    const pulseIndex = options?.pulseIndex ?? 0;
+    const seed = options?.seed ?? 1.37;
+    const comboMult = THREE.MathUtils.clamp(options?.comboMult ?? 1.0, 1.0, 1.8);
+
+    // Snapshot region heights before this weathering tick so cliff-slumping is symmetric & clean
+    const spanX = maxGx - minGx + 3;
+    const spanZ = maxGz - minGz + 3;
+    const snap = new Uint16Array(spanX * spanZ);
+    const snapAt = (gx: number, gz: number) =>
+      snap[(gz - (minGz - 1)) * spanX + (gx - (minGx - 1))];
+    for (let gz = minGz - 1; gz <= maxGz + 1; gz++) {
+      for (let gx = minGx - 1; gx <= maxGx + 1; gx++) {
+        snap[(gz - (minGz - 1)) * spanX + (gx - (minGx - 1))] =
+          words[gz * GRID_SIZE + gx];
+      }
+    }
+
+    const seaW = currentMap.seaLevelWord;
+    const minFloor = Math.max(18, seaW - 22);
     let modified = false;
     let sunkToWater = false;
+    let trenchDropped = false;
+    const submergedPoints: Array<{ x: number; z: number }> = [];
 
     for (let gz = minGz; gz <= maxGz; gz++) {
       const dzWorld = (gz - centerGz) * CELL_WORLD_SIZE_Z;
@@ -1380,16 +1462,58 @@ export function createTerrainSystem(
         if (dist > radius) continue;
 
         const idx = gz * GRID_SIZE + gx;
-        const cur = words[idx];
-        if (cur <= currentMap.seaLevelWord + 4) continue;
+        const cur = snapAt(gx, gz);
+        if (cur <= minFloor) continue;
 
         const norm = dist / radius;
         const falloff = 0.5 * (1 + Math.cos(norm * Math.PI));
-        const dropWord = Math.round(195 * Math.pow(falloff, 0.82));
-        const next = Math.max(minFloor, cur - dropWord);
+
+        // Multi-frequency uneven weathering noise so terrain crumbles irregularly instead of a smooth pit
+        const n1 = Math.sin(gx * 0.85 + gz * 0.43 + seed * 3.1 + pulseIndex * 0.55);
+        const n2 = Math.cos(gx * 0.41 - gz * 0.92 + seed * 5.7 - pulseIndex * 0.35);
+        const n3 = Math.sin((gx + gz) * 1.25 + seed * 1.9);
+        const unevenFactor = THREE.MathUtils.clamp(
+          0.88 + 0.38 * n1 + 0.24 * n2 + 0.16 * n3,
+          0.32,
+          1.58,
+        );
+
+        // Neighbor profile for steep cliff softening & coastal wave undercutting
+        const nL = snapAt(gx - 1, gz);
+        const nR = snapAt(gx + 1, gz);
+        const nU = snapAt(gx, gz - 1);
+        const nD = snapAt(gx, gz + 1);
+        const avgNeighbor = (nL + nR + nU + nD) * 0.25;
+        const minNeighbor = Math.min(nL, nR, nU, nD);
+
+        // Gradual base sink (~210 words cumulative over 10 ticks at center, uneven across tiles)
+        let dropWord = 215 * stepStrength * Math.pow(falloff, 0.82) * unevenFactor * comboMult;
+
+        // Steep cliff & ravine weathering: high edges slump faster toward lower ground to open walkable paths
+        const cliffRelief = cur - minNeighbor;
+        if (cliffRelief >= 38 && cur > avgNeighbor) {
+          dropWord += (cur - avgNeighbor) * 0.36 * falloff * (0.65 + stepStrength * 3.2);
+        }
+
+        // Low coastal shelf & narrow landbridge washing: water-adjacent edges steadily undercut into the sea
+        if (cur <= seaW + 145 && minNeighbor <= seaW + 14) {
+          dropWord += (12 + 10 * falloff) * comboMult * (stepStrength / 0.12);
+        }
+
+        const roundedDrop = Math.max(1, Math.round(dropWord));
+        const next = Math.max(minFloor, cur - roundedDrop);
         if (next !== cur) {
-          if (cur > currentMap.seaLevelWord + 8 && next <= currentMap.seaLevelWord + 8) {
+          if (cur > seaW + 4 && next <= seaW - 1) {
             sunkToWater = true;
+            trenchDropped = true;
+            if (submergedPoints.length < 6) {
+              submergedPoints.push({
+                x: gx * CELL_WORLD_SIZE_X - WORLD_HALF,
+                z: gz * CELL_WORLD_SIZE_Z + WORLD_MIN_Z,
+              });
+            }
+          } else if (cur - next >= 22) {
+            trenchDropped = true;
           }
           words[idx] = next;
           view.setUint16(idx * 2, next, true);
@@ -1425,7 +1549,7 @@ export function createTerrainSystem(
       });
     }
 
-    return { modified, sunkToWater };
+    return { modified, sunkToWater, trenchDropped, submergedPoints };
   };
 
   /**

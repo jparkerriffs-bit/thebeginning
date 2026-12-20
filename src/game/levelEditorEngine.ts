@@ -489,7 +489,7 @@ export function createLevelEditorEngine(
   scene.add(entitiesGroup);
 
   const blueGeneralTex = createSingleSpriteTexture(
-    '/assets/aistudio/black_wizard_portrait.png?v=4',
+    '/assets/aistudio/blue_shaman_team1_portrait.png',
   );
   const redGeneralTex = createSingleSpriteTexture(
     '/assets/aistudio/red_wizard_portrait.png',
@@ -513,7 +513,7 @@ export function createLevelEditorEngine(
     '/assets/aistudio/jotunn_portrait.png',
   );
   const knightTex = createSingleSpriteTexture(
-    '/assets/aistudio/team1_knight_portrait.png',
+    '/assets/aistudio/classic_knight_portrait.png',
   );
   const wildmanTex = createSingleSpriteTexture(
     '/assets/aistudio/92_eadaf206.png',

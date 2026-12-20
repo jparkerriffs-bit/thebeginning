@@ -2130,6 +2130,90 @@ export class SoundEffects {
     }
   }
 
+  /** Bright metallic arcane deflect ring for Spell Parrying */
+  public playSpellParry(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const target = this.out(ctx);
+    const echo = this.echo(ctx);
+
+    for (const [offset, fStart, fEnd, type, gainPeak] of [
+      [0, 680, 1520, 'triangle', 0.24],
+      [0.025, 1020, 2240, 'sine', 0.18],
+      [0.055, 1360, 1980, 'sine', 0.12],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(fStart, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, now + offset + 0.28);
+      g.gain.setValueAtTime(0.001, now + offset);
+      g.gain.linearRampToValueAtTime(gainPeak, now + offset + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + offset + 0.34);
+      osc.connect(g);
+      g.connect(target);
+      g.connect(echo);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.36);
+    }
+  }
+
+  /** Deep tectonic snap + splash for Counter-Sculpting trench drops & bridge collapses */
+  public playCounterSculpt(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const target = this.out(ctx);
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.24);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.2, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(g);
+    g.connect(target);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
+  /** Deep tribal war-horn for Armageddon waves and Elder Shaman Boss announcements */
+  public playWaveHorn(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const target = this.out(ctx);
+    const echo = this.echo(ctx);
+
+    for (const [freq, peak] of [
+      [110, 0.22],
+      [164.81, 0.14],
+      [220, 0.08],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq * 0.96, now);
+      osc.frequency.linearRampToValueAtTime(freq, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, now + 0.95);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(520, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.12);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 1.0);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(target);
+      g.connect(echo);
+      osc.start(now);
+      osc.stop(now + 1.05);
+    }
+  }
+
   public dispose(): void {
     for (const src of [
       this.ambientWindSource,

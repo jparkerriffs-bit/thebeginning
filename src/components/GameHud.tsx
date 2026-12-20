@@ -15,13 +15,21 @@ import {
   Music,
   RotateCw,
   Shield,
+  Sparkles,
   Swords,
+  Timer,
   Trash2,
+  Trophy,
   Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import {
+  formatCountdownClock,
+  formatSpeedrunTime,
+} from '../game/armageddonChallenge';
+import type { SubmitArmageddonRunResult } from '../services/armageddonLeaderboardService';
 import { EdgeScrollState } from '../game/cameraController';
 import {
   FENCE_WOOD_COST,
@@ -82,6 +90,9 @@ interface GameHudProps {
   onZoomToGeneral: () => void;
   onSelectSpell: (spellId: SpellId | null) => void;
   onToggleSpellCharging: (spellId: SpellId) => void;
+  onTriggerSpellParry?: () => void;
+  armageddonSubmitResult?: SubmitArmageddonRunResult | null;
+  onOpenArmageddonLeaderboard?: () => void;
   onToggleGuard: () => void;
   onTriggerCallToArms?: () => void;
   onToggleCirclePatrol: () => void;
@@ -199,6 +210,9 @@ export function GameHud({
   onZoomToGeneral,
   onSelectSpell,
   onToggleSpellCharging,
+  onTriggerSpellParry,
+  armageddonSubmitResult = null,
+  onOpenArmageddonLeaderboard,
   onToggleGuard,
   onTriggerCallToArms,
   onSetPlacementKind,
@@ -1053,12 +1067,181 @@ export function GameHud({
         </div>
       )}
 
+      {/* Armageddon Hut 6 Challenge HUD: 10:00 Speedrun Clock, Elder Shaman Boss & Elder Temple HP */}
+      {general?.armageddon?.active && !general.gameOver && (
+        <div className="fixed top-2.5 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5 w-[min(92vw,540px)] pointer-events-auto">
+          <div className="w-full rounded-xl border border-rose-500/45 bg-[#120b12]/92 px-3.5 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.65)] backdrop-blur-sm">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded bg-rose-500/20 border border-rose-400/40 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-rose-200">
+                  <Flame className="h-3 w-3 text-rose-400" aria-hidden="true" />
+                  Hut 6 · {general.armageddon.seedCode}
+                </span>
+                <span className="text-[10px] font-medium text-amber-200/90">
+                  Wave {Math.max(1, general.armageddon.waveNumber)} · Next{' '}
+                  <span className="font-mono font-bold text-amber-300">
+                    {formatCountdownClock(general.armageddon.nextWaveInSeconds)}
+                  </span>
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 font-mono text-sm font-black tracking-tight ${
+                    general.armageddon.remainingSeconds <= 90
+                      ? 'text-rose-400 animate-pulse'
+                      : 'text-[#fff3cc]'
+                  }`}
+                >
+                  <Timer className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  {formatCountdownClock(general.armageddon.remainingSeconds)}
+                </span>
+                {onOpenArmageddonLeaderboard && (
+                  <button
+                    type="button"
+                    onClick={onOpenArmageddonLeaderboard}
+                    title="View Daily Armageddon Leaderboard"
+                    className="inline-flex items-center gap-1 rounded border border-amber-400/35 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/25 transition-colors cursor-pointer"
+                  >
+                    <Trophy className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                    Top
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+              {/* Elder Shaman Boss HP */}
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-semibold">
+                  <span className="text-rose-200 uppercase tracking-wider">
+                    Elder Shaman
+                  </span>
+                  <span className="font-mono text-rose-300">
+                    {general.armageddon.elderShamanAlive
+                      ? `${general.armageddon.elderShamanHp}/${general.armageddon.elderShamanMaxHp}`
+                      : general.armageddon.templeDestroyed
+                        ? 'SLAIN'
+                        : 'REINCARNATING'}
+                  </span>
+                </div>
+                <div className="mt-0.5 h-2 w-full overflow-hidden rounded-full bg-black/60 border border-rose-500/30">
+                  <div
+                    className="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-150"
+                    style={{
+                      width: `${Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          (general.armageddon.elderShamanHp /
+                            Math.max(1, general.armageddon.elderShamanMaxHp)) *
+                            100,
+                        ),
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Elder Temple Objective HP (clickable to focus camera on Temple) */}
+              <button
+                type="button"
+                onClick={() =>
+                  onFocusWorld(
+                    general.armageddon!.templePos.x,
+                    general.armageddon!.templePos.z,
+                  )
+                }
+                title="Click to jump camera to the Elder Shaman's Temple"
+                className="text-left group cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-[10px] font-semibold">
+                  <span className="text-amber-200 uppercase tracking-wider group-hover:text-white transition-colors">
+                    Elder Temple
+                  </span>
+                  <span className="font-mono text-amber-300">
+                    {general.armageddon.templeDestroyed
+                      ? 'TOPPLED!'
+                      : `${general.armageddon.templeHp}/${general.armageddon.templeMaxHp}`}
+                  </span>
+                </div>
+                <div className="mt-0.5 h-2 w-full overflow-hidden rounded-full bg-black/60 border border-amber-400/35">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-300 transition-all duration-150"
+                    style={{
+                      width: `${Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          (general.armageddon.templeHp /
+                            Math.max(1, general.armageddon.templeMaxHp)) *
+                            100,
+                        ),
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Spell Parry [TAB] Reflex Button — available in all modes when General is alive */}
+      {!isSpectator && general && general.status === 'alive' && !general.gameOver && onTriggerSpellParry && (
+        <div className="fixed bottom-3 right-3 z-20 flex flex-col items-end gap-1.5">
+          <button
+            type="button"
+            onClick={onTriggerSpellParry}
+            disabled={general.parryCooldown > 0 && !general.parryActive}
+            title="Spell Parry (TAB) — Deflect incoming Blast, Lightning & Earthquake back at the enemy caster (+1 Blast charge). Also counter-sculpt bridges & terrain with Flatten & Erode!"
+            className={`relative overflow-hidden inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-xl transition-all cursor-pointer ${
+              general.parryActive
+                ? 'border-amber-300 bg-amber-500/30 text-amber-100 shadow-[0_0_22px_rgba(251,191,36,0.65)] scale-[1.03]'
+                : general.parryCooldown > 0
+                  ? 'border-slate-600/60 bg-[#0d1520]/85 text-slate-400 cursor-not-allowed'
+                  : 'border-cyan-400/55 bg-[#0e1b2a]/92 text-cyan-100 hover:border-amber-300/75 hover:bg-[#16293f] hover:text-amber-100'
+            }`}
+          >
+            <Sparkles
+              className={`h-4 w-4 ${
+                general.parryActive
+                  ? 'text-amber-300 animate-spin'
+                  : general.parryCooldown > 0
+                    ? 'text-slate-500'
+                    : 'text-cyan-300'
+              }`}
+              aria-hidden="true"
+            />
+            <span>
+              {general.parryActive
+                ? 'PARRY ACTIVE'
+                : general.parryCooldown > 0
+                  ? `Parry ${general.parryCooldown.toFixed(1)}s`
+                  : 'Spell Parry'}
+            </span>
+            <span className="rounded bg-black/50 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+              TAB
+            </span>
+            {(general.parriesCount > 0 || general.counterSculptCount > 0) && (
+              <span className="ml-0.5 rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                {general.parriesCount}P · {general.counterSculptCount}S
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
       {/* Transient Top Notice / Reincarnation Countdown / Mid-Air Blast Trick / Three-Bell Call to Arms Alert */}
       {(notice ||
         general?.status === 'reincarnating' ||
         (general?.airborne && !general.fallDamageCancelled) ||
         (minimap?.alarmCircles && minimap.alarmCircles.length > 0)) && (
-        <div className="pointer-events-none fixed top-5 left-1/2 z-25 -translate-x-1/2 flex flex-col items-center gap-1.5">
+        <div
+          className={`pointer-events-none fixed left-1/2 z-25 -translate-x-1/2 flex flex-col items-center gap-1.5 ${
+            general?.armageddon?.active ? 'top-[96px]' : 'top-5'
+          }`}
+        >
           {minimap?.alarmCircles && minimap.alarmCircles.length > 0 && (
             <button
               type="button"
@@ -1132,9 +1315,13 @@ export function GameHud({
                   : 'text-[#f08787]'
               }`}
             >
-              {general.gameOutcome === 'victory'
-                ? 'Team 2 Eliminated'
-                : 'Team 1 Eliminated'}
+              {general.armageddon?.active
+                ? general.gameOutcome === 'victory'
+                  ? `Hut 6 Armageddon Cleared · ${general.armageddon.seedCode}`
+                  : `Hut 6 Armageddon Failed · ${general.armageddon.seedCode}`
+                : general.gameOutcome === 'victory'
+                  ? 'Team 2 Eliminated'
+                  : 'Team 1 Eliminated'}
             </div>
             <h2
               className={`mt-1 font-display text-3xl font-bold ${
@@ -1143,22 +1330,81 @@ export function GameHud({
                   : 'text-[#ffdede]'
               }`}
             >
-              {general.gameOutcome === 'victory'
-                ? 'Victory!'
-                : 'Defeat — Game Over'}
+              {general.armageddon?.active
+                ? general.gameOutcome === 'victory'
+                  ? 'Elder Temple Toppled!'
+                  : 'Armageddon Overwhelmed'
+                : general.gameOutcome === 'victory'
+                  ? 'Victory!'
+                  : 'Defeat — Game Over'}
             </h2>
             <p className="mt-2.5 text-sm text-[#b9c9d8]">
-              {general.gameOutcome === 'victory'
-                ? 'All Red Knights and the Red Wizard are gone. Your tribe claims total dominion over the world.'
-                : 'All Team 1 Knights and the Black Wizard are gone. Without followers to anchor the Reincarnation Site, Team 1 has fallen.'}
+              {general.armageddon?.active
+                ? general.gameOutcome === 'victory'
+                  ? 'The Elder Shaman and her obsidian Temple have fallen! Your speedrun time has been recorded for today’s daily seed.'
+                  : 'Time ran out or your tribe fell before the Elder Shaman’s Temple could be destroyed.'
+                : general.gameOutcome === 'victory'
+                  ? 'All Red Knights and the Red Wizard are gone. Your tribe claims total dominion over the world.'
+                  : 'All Team 1 Knights and the Black Wizard are gone. Without followers to anchor the Reincarnation Site, Team 1 has fallen.'}
             </p>
-            <div className="mt-5 flex items-center justify-center gap-3">
+            {general.armageddon?.active && (
+              <div className="mt-4 rounded-xl border border-amber-400/25 bg-[#0d141d] p-3.5 text-left">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] uppercase tracking-wider text-slate-400">
+                    {general.gameOutcome === 'victory' ? 'Clear Time' : 'Time Survived'}
+                  </span>
+                  <span className="font-mono text-xl font-black text-amber-300">
+                    {formatSpeedrunTime(
+                      general.armageddon.clearTimeMs ??
+                        Math.round(general.armageddon.elapsedSeconds * 1000),
+                    )}
+                  </span>
+                </div>
+                {general.gameOutcome === 'victory' && armageddonSubmitResult?.isNewBest && (
+                  <div className="mt-1.5 inline-flex items-center gap-1 rounded bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                    <Trophy className="h-3 w-3 text-emerald-300" aria-hidden="true" />
+                    New Daily Personal Best!
+                  </div>
+                )}
+                <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-white/10 pt-2.5 text-center text-[11px]">
+                  <div>
+                    <div className="text-slate-400">Waves</div>
+                    <div className="font-mono font-bold text-white">
+                      {general.armageddon.waveNumber}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Parries</div>
+                    <div className="font-mono font-bold text-cyan-300">
+                      {general.parriesCount}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Sculpts</div>
+                    <div className="font-mono font-bold text-amber-300">
+                      {general.counterSculptCount}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              {general.armageddon?.active && onOpenArmageddonLeaderboard && (
+                <button
+                  type="button"
+                  onClick={onOpenArmageddonLeaderboard}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-bold text-[#151c24] hover:bg-amber-300 transition-colors cursor-pointer"
+                >
+                  <Trophy className="h-4 w-4" aria-hidden="true" />
+                  Daily Leaderboard
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onRestartWorld}
                 className="inline-flex items-center justify-center rounded-lg bg-[#f6c959] px-5 py-2.5 text-sm font-semibold text-[#151c24] hover:bg-[#ffd773] transition-colors cursor-pointer"
               >
-                Restart World
+                {general.armageddon?.active ? 'Retry Seed' : 'Restart World'}
               </button>
               <button
                 type="button"

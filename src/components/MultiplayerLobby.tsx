@@ -20,6 +20,7 @@ import {
   User,
 } from 'firebase/auth';
 import { SpellHotkeyEditor } from './SpellHotkeyEditor';
+import { ArmageddonLeaderboardModal } from './ArmageddonLeaderboardModal';
 import {
   Ban,
   Bell,
@@ -78,6 +79,7 @@ import {
   canModerateMatchMaker,
   canReviewClanSubmissions,
   canReviewMapSubmissions,
+  createArmageddonHut,
   createHut,
   deleteLobbyMessage,
   fetchOnlinePlayersFromServer,
@@ -87,6 +89,7 @@ import {
   heartbeatLobbyPresence,
   HutRoom,
   HutSettingsPatch,
+  isArmageddonHut,
   joinHut,
   leaveHut,
   LobbyChatMessage,
@@ -300,6 +303,7 @@ export function MultiplayerLobby({
   const [streamUrlDraft, setStreamUrlDraft] = useState('');
   const [streamTitleDraft, setStreamTitleDraft] = useState('');
   const [savingStream, setSavingStream] = useState(false);
+  const [armageddonLeaderboardOpen, setArmageddonLeaderboardOpen] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const pmEndRef = useRef<HTMLDivElement | null>(null);
@@ -1355,6 +1359,52 @@ export function MultiplayerLobby({
     }
   }, [profile, busyAction, activeHutId, activeHut, openHuts]);
 
+  // Opens or joins Hut 6: Armageddon Test Hut (1-8P co-op, 10m daily speedrun vs Elder Shaman Boss)
+  const handleOpenArmageddonHutClick = useCallback(async () => {
+    if (!profile || busyAction) return;
+    setStatusBanner(null);
+    setBusyAction(true);
+    const wasInHut = Boolean(activeHutId && activeHut?.status === 'open');
+    let leftPrevious = false;
+    if (wasInHut && activeHutId) {
+      switchingFromHutIdRef.current = activeHutId;
+    }
+    try {
+      if (wasInHut && activeHutId) {
+        await leaveHut(activeHutId, profile.uid, true);
+        leftPrevious = true;
+      }
+      const priorOwnedHuts = openHuts.filter(
+        (h) => h.hostUid === profile.uid && h.id !== activeHutId,
+      );
+      for (const oldHut of priorOwnedHuts) {
+        await leaveHut(oldHut.id, profile.uid, true).catch(() => {});
+      }
+
+      const createdHut = await createArmageddonHut(profile);
+      activeHutIdRef.current = createdHut.id;
+      joiningHutIdRef.current = createdHut.id;
+      setActiveHut(createdHut);
+      setActiveHutId(createdHut.id);
+      setStatusBanner(
+        'Hut 6 Armageddon Test opened! Up to 8 players can join — launch anytime to challenge the Elder Shaman Boss.',
+      );
+    } catch (error) {
+      switchingFromHutIdRef.current = null;
+      if (leftPrevious) {
+        activeHutIdRef.current = null;
+        setActiveHut(null);
+        setActiveHutId(null);
+        void setPlayerCurrentHut(profile.uid, null).catch(() => {});
+      }
+      setStatusBanner(
+        error instanceof Error ? error.message : 'Could not open Hut 6 Armageddon Test.',
+      );
+    } finally {
+      setBusyAction(false);
+    }
+  }, [profile, busyAction, activeHutId, activeHut, openHuts]);
+
   const handleUpdateHutSettings = useCallback(
     async (patch: HutSettingsPatch) => {
       if (!profile || !activeHut || busyAction) return;
@@ -2068,22 +2118,27 @@ export function MultiplayerLobby({
   }
 
   const isHost = Boolean(activeHut && profile && activeHut.hostUid === profile.uid);
+  const activeHutIsArmageddon = isArmageddonHut(activeHut);
   const allEnabledFilled = Boolean(
     activeHut &&
-      activeHut.playerCount === activeHut.maxPlayers &&
-      (!activeHut.slot2Enabled || activeHut.slot2 !== null) &&
-      (!activeHut.slot3Enabled || activeHut.slot3 !== null) &&
-      (!activeHut.slot4Enabled || activeHut.slot4 !== null) &&
-      (!activeHut.slot5Enabled || activeHut.slot5 !== null) &&
-      (!activeHut.slot6Enabled || activeHut.slot6 !== null) &&
-      (!activeHut.slot7Enabled || activeHut.slot7 !== null) &&
-      (!activeHut.slot8Enabled || activeHut.slot8 !== null),
+      (activeHutIsArmageddon
+        ? activeHut.playerCount >= 1
+        : activeHut.playerCount === activeHut.maxPlayers &&
+          (!activeHut.slot2Enabled || activeHut.slot2 !== null) &&
+          (!activeHut.slot3Enabled || activeHut.slot3 !== null) &&
+          (!activeHut.slot4Enabled || activeHut.slot4 !== null) &&
+          (!activeHut.slot5Enabled || activeHut.slot5 !== null) &&
+          (!activeHut.slot6Enabled || activeHut.slot6 !== null) &&
+          (!activeHut.slot7Enabled || activeHut.slot7 !== null) &&
+          (!activeHut.slot8Enabled || activeHut.slot8 !== null)),
   );
   const canLaunch = Boolean(
     isHost && activeHut && activeHut.status === 'open' && allEnabledFilled,
   );
   const neededPlayers = activeHut
-    ? Math.max(0, activeHut.maxPlayers - activeHut.playerCount)
+    ? activeHutIsArmageddon
+      ? 0
+      : Math.max(0, activeHut.maxPlayers - activeHut.playerCount)
     : 3;
 
   return (
@@ -2182,6 +2237,8 @@ export function MultiplayerLobby({
             onCreateHut={handleCreateHutClick}
             onJoinHut={handleJoinHutClick}
             onLaunchSinglePlayer={handleLaunchSinglePlayer}
+            onOpenArmageddonHut={handleOpenArmageddonHutClick}
+            onOpenArmageddonLeaderboard={() => setArmageddonLeaderboardOpen(true)}
           />
         </div>
 
@@ -3432,6 +3489,24 @@ export function MultiplayerLobby({
           </div>
         </div>
       )}
+
+      <ArmageddonLeaderboardModal
+        open={armageddonLeaderboardOpen}
+        onClose={() => setArmageddonLeaderboardOpen(false)}
+        currentUid={profile?.uid ?? null}
+        onJoinHut6={
+          profile
+            ? () => {
+                const existingArm = openHuts.find((h) => isArmageddonHut(h));
+                if (existingArm && existingArm.id !== activeHutId && existingArm.playerCount < existingArm.maxPlayers) {
+                  void handleJoinHutClick(existingArm);
+                } else if (!existingArm) {
+                  void handleOpenArmageddonHutClick();
+                }
+              }
+            : undefined
+        }
+      />
     </main>
   );
 }

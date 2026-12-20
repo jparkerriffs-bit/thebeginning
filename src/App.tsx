@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CampaignHub } from './components/CampaignHub';
 import { CommunityPortal, PortalTabId } from './components/CommunityPortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ArmageddonLeaderboardModal } from './components/ArmageddonLeaderboardModal';
 import { GameHud } from './components/GameHud';
 import { InGameChat } from './components/InGameChat';
 import { LevelEditorHud } from './components/LevelEditorHud';
@@ -11,6 +12,19 @@ import { auth } from './firebase';
 import { EdgeScrollState } from './game/cameraController';
 import { SpellId } from './game/constants';
 import { GeneralSnapshot, RivalTeamId } from './game/general';
+import {
+  ARMAGEDDON_DURATION_SECONDS,
+  ARMAGEDDON_MAP_NAME,
+  createArmageddonChallengeLevel,
+  formatArmageddonSeedCode,
+  formatSpeedrunTime,
+  getDailyArmageddonDateKey,
+  getDailyArmageddonSeed,
+} from './game/armageddonChallenge';
+import {
+  submitArmageddonClearTime,
+  type SubmitArmageddonRunResult,
+} from './services/armageddonLeaderboardService';
 import {
   CampaignWorldRecord,
   createCampaignWorld,
@@ -152,6 +166,11 @@ export default function App() {
   const activeLaunchOptionsRef = useRef<RtsEngineLaunchOptions | undefined>(
     undefined,
   );
+  const [armageddonSubmitResult, setArmageddonSubmitResult] =
+    useState<SubmitArmageddonRunResult | null>(null);
+  const [armageddonLeaderboardOpen, setArmageddonLeaderboardOpen] =
+    useState(false);
+  const armageddonRunSubmittedRef = useRef(false);
 
   const [tribe, setTribe] = useState<TribeSnapshot | null>(null);
   const [general, setGeneral] = useState<GeneralSnapshot | null>(null);
@@ -322,28 +341,42 @@ export default function App() {
       if (currentProfile) {
         void setPlayerInGameStatus(currentProfile.uid, true, hut.id, hut.mapName);
       }
-      const levelMap =
-        hut.mapPack === 'Bastion Ridge Official' &&
-        hut.mapName === FIRST_LEVEL_NAME
+      const isArmageddon = hut.mapName === ARMAGEDDON_MAP_NAME;
+      const dailyDateKey = getDailyArmageddonDateKey();
+      const armageddonLevel = isArmageddon
+        ? createArmageddonChallengeLevel(dailyDateKey)
+        : null;
+      const levelMap = armageddonLevel
+        ? armageddonLevel.level
+        : hut.mapPack === 'Bastion Ridge Official' &&
+            hut.mapName === FIRST_LEVEL_NAME
           ? createDefaultLevelHeightmap(FIRST_LEVEL_NAME)
           : (getPublishedLevelHeightmapByName(hut.mapName) ??
             getFirstLevelHeightmap());
       const matchedClanTag = getMatchingClanTagInHut(hut) ?? '';
-      const mode: MatchModeId = hut.rankedClanGame
-        ? 'ranked_clan'
-        : hut.nonRanked
-          ? 'non_ranked'
-          : hut.maxPlayers === 1
-            ? 'ai_training'
-            : 'ranked';
+      const mode: MatchModeId = isArmageddon
+        ? 'non_ranked'
+        : hut.rankedClanGame
+          ? 'ranked_clan'
+          : hut.nonRanked
+            ? 'non_ranked'
+            : hut.maxPlayers === 1
+              ? 'ai_training'
+              : 'ranked';
       const seats = getHutSlots(hut).filter(
         (s): s is NonNullable<typeof s> => Boolean(s),
+      );
+      const squadNames = seats.map((s) =>
+        s.clanTag ? `[${s.clanTag}] ${s.displayName}` : s.displayName,
       );
       const opponentNames = seats
         .filter((s) => s.uid !== currentProfile?.uid)
         .map((s) => (s.clanTag ? `[${s.clanTag}] ${s.displayName}` : s.displayName));
-      const oppSummary =
-        opponentNames.length > 0 ? opponentNames.join(', ') : 'AI Rival Tribes';
+      const oppSummary = isArmageddon
+        ? `Elder Shaman Boss (${dailyDateKey})`
+        : opponentNames.length > 0
+          ? opponentNames.join(', ')
+          : 'AI Rival Tribes';
       activeMatchSessionRef.current = {
         hutId: hut.id,
         mapName: hut.mapName,
@@ -361,24 +394,42 @@ export default function App() {
             })
           : null,
       };
-      const initialTeamAlliances = buildInGameTeamAlliancesForHut(
-        hut,
-        currentProfile?.uid,
-      );
-      const teamSpawnOrder = buildInGameTeamSpawnOrderForHut(
-        hut,
-        currentProfile?.uid,
-      );
+      armageddonRunSubmittedRef.current = false;
+      setArmageddonSubmitResult(null);
+      const initialTeamAlliances = isArmageddon
+        ? { 1: 1, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1 }
+        : buildInGameTeamAlliancesForHut(hut, currentProfile?.uid);
+      const teamSpawnOrder = isArmageddon
+        ? undefined
+        : buildInGameTeamSpawnOrderForHut(hut, currentProfile?.uid);
       activeLaunchOptionsRef.current = {
         generalVariant: getPlayerGeneralForHut(hut, currentProfile?.uid),
-        minActiveTribes: hut.maxPlayers,
+        minActiveTribes: isArmageddon ? 8 : hut.maxPlayers,
         initialTeamAlliances,
         teamSpawnOrder,
+        armageddonChallenge: armageddonLevel
+          ? {
+              dateKey: dailyDateKey,
+              seed: getDailyArmageddonSeed(dailyDateKey),
+              seedCode: formatArmageddonSeedCode(
+                getDailyArmageddonSeed(dailyDateKey),
+              ),
+              squadSize: Math.max(1, Math.min(8, seats.length)),
+              squadNames:
+                squadNames.length > 0
+                  ? squadNames
+                  : [currentProfile?.displayName ?? 'Shaman'],
+              templePos: armageddonLevel.templePos,
+              durationSeconds: ARMAGEDDON_DURATION_SECONDS,
+            }
+          : null,
       };
       setActiveLevel(levelMap);
       setScreen('playing');
       showNotice(
-        `Launching ${hut.mapName} (${hut.playerCount}/${hut.maxPlayers} ${hut.maxPlayers === 1 ? 'player' : 'players'})`,
+        isArmageddon
+          ? `ARMAGEDDON TEST (${formatArmageddonSeedCode(getDailyArmageddonSeed(dailyDateKey))}) — Topple the Elder Shaman's Temple within 10:00!`
+          : `Launching ${hut.mapName} (${hut.playerCount}/${hut.maxPlayers} ${hut.maxPlayers === 1 ? 'player' : 'players'})`,
       );
     },
     [showNotice],
@@ -587,6 +638,36 @@ export default function App() {
       });
     })().catch(() => {});
   }, [screen, general?.gameOutcome, lobbyProfile]);
+
+  // Automatically submit daily Armageddon Hut 6 victory time to Firestore leaderboard
+  useEffect(() => {
+    if (screen !== 'playing' || !general || !lobbyProfile) return;
+    if (!general.armageddon?.active || general.gameOutcome !== 'victory') return;
+    if (armageddonRunSubmittedRef.current) return;
+    const clearMs =
+      general.armageddon.clearTimeMs ??
+      Math.max(10000, Math.round(general.armageddon.elapsedSeconds * 1000));
+    armageddonRunSubmittedRef.current = true;
+    const arm = general.armageddon;
+    void submitArmageddonClearTime(lobbyProfile, {
+      dateKey: arm.dateKey,
+      seedCode: arm.seedCode,
+      clearTimeMs: clearMs,
+      squadSize: arm.squadSize,
+      wavesCleared: arm.waveNumber,
+      parriesCount: general.parriesCount,
+      counterSculptCount: general.counterSculptCount,
+    })
+      .then((res) => {
+        setArmageddonSubmitResult(res);
+        if (res.isNewBest) {
+          showNotice(
+            `NEW DAILY BEST! ${formatSpeedrunTime(clearMs)} recorded on the Armageddon Leaderboard!`,
+          );
+        }
+      })
+      .catch(() => {});
+  }, [screen, general, lobbyProfile, showNotice]);
 
   // Mount Three.js gameplay engine when entering gameplay
   useEffect(() => {
@@ -1304,6 +1385,9 @@ export default function App() {
           onZoomToGeneral={handleZoomToGeneral}
           onSelectSpell={handleSelectSpell}
           onToggleSpellCharging={handleToggleSpellCharging}
+          onTriggerSpellParry={() => engineRef.current?.triggerSpellParry()}
+          armageddonSubmitResult={armageddonSubmitResult}
+          onOpenArmageddonLeaderboard={() => setArmageddonLeaderboardOpen(true)}
           onToggleGuard={handleToggleGuard}
           onTriggerCallToArms={handleTriggerCallToArms}
           onToggleCirclePatrol={handleToggleCirclePatrol}
@@ -1335,6 +1419,13 @@ export default function App() {
           teamGroup={activeChatTeamGroup}
           isSpectator={Boolean(spectatorInfo)}
           onNotice={showNotice}
+        />
+
+        {/* Daily Armageddon Leaderboard Modal (accessible from Victory/HUD) */}
+        <ArmageddonLeaderboardModal
+          open={armageddonLeaderboardOpen}
+          currentUid={lobbyProfile?.uid ?? null}
+          onClose={() => setArmageddonLeaderboardOpen(false)}
         />
       </main>
     </ErrorBoundary>

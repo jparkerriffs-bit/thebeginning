@@ -163,7 +163,7 @@
         "mapName": {
           "type": "string",
           "description": "Selected battleground map.",
-          "enum": ["Pressured Point", "Bastion Ridge", "Four Tribes Archipelago"]
+          "enum": ["Pressured Point", "Bastion Ridge", "Four Tribes Archipelago", "Armageddon Test"]
         },
         "hostUid": {
           "type": "string",
@@ -781,6 +781,126 @@
         "body",
         "createdAt"
       ]
+    },
+    "UsernameRegistry": {
+      "title": "UsernameRegistry",
+      "description": "Create-once lowercase gamertag reservation mapping usernames to Firebase Auth accounts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[a-z0-9_]{3,16}$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "email", "createdAt"]
+    },
+    "SignupIpGuard": {
+      "title": "SignupIpGuard",
+      "description": "Create-once SHA-256 network hash guarding against duplicate signups per IP.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "ArmageddonRun": {
+      "title": "ArmageddonRun",
+      "description": "Daily Hut 6 Armageddon Test speedrun personal-best clear record for a signed-in player (one document per UTC day per player).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "rank": {
+          "type": "string",
+          "enum": [
+            "Initiate",
+            "Brave",
+            "Warrior",
+            "Preacher",
+            "Firewarrior",
+            "High Shaman",
+            "Yellow Shaman",
+            "Creator"
+          ]
+        },
+        "iconId": {
+          "type": "string",
+          "enum": [
+            "initiate",
+            "brave",
+            "warrior",
+            "preacher",
+            "firewarrior",
+            "high_shaman",
+            "yellow_shaman",
+            "creator"
+          ]
+        },
+        "clanTag": { "type": "string", "minLength": 0, "maxLength": 5 },
+        "dateKey": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "seedCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "clearTimeMs": {
+          "type": "integer",
+          "description": "Fastest clear time in milliseconds (10000..600000)."
+        },
+        "squadSize": {
+          "type": "integer",
+          "description": "Number of teamed players in the Hut 6 challenge (1..8)."
+        },
+        "wavesCleared": { "type": "integer" },
+        "parriesCount": { "type": "integer" },
+        "counterSculptCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "rank",
+        "iconId",
+        "clanTag",
+        "dateKey",
+        "seedCode",
+        "clearTimeMs",
+        "squadSize",
+        "wavesCleared",
+        "parriesCount",
+        "counterSculptCount",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -839,6 +959,18 @@
     "/siteNews/{newsId}": {
       "schema": { "$ref": "#/entities/SiteNews" },
       "description": "Official site news announcements (Creator-authored)."
+    },
+    "/usernames/{nameKey}": {
+      "schema": { "$ref": "#/entities/UsernameRegistry" },
+      "description": "Unique lowercase gamertag reservations for username+password authentication."
+    },
+    "/signupIps/{ipHash}": {
+      "schema": { "$ref": "#/entities/SignupIpGuard" },
+      "description": "Hashed network identifiers enforcing one account per IP on signup."
+    },
+    "/armageddonRuns/{runId}": {
+      "schema": { "$ref": "#/entities/ArmageddonRun" },
+      "description": "Daily Hut 6 Armageddon Test speedrun leaderboard records keyed by {YYYY-MM-DD}_{uid}."
     }
   }
 }

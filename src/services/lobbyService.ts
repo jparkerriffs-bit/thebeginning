@@ -26,6 +26,7 @@ import {
 } from '../components/RankIcon';
 
 import { GeneralSpriteVariant } from '../game/generalSprites';
+import { ARMAGEDDON_MAP_NAME } from '../game/armageddonChallenge';
 
 export type HutMapName = string;
 export type HutMapPack = 'Bastion Ridge Official' | 'Community Maps';
@@ -1330,6 +1331,80 @@ export async function createHut(profile: LobbyPlayer): Promise<HutRoom> {
   });
 }
 
+export function isArmageddonHut(
+  hut: Pick<HutRoom, 'mapName'> | null | undefined,
+): boolean {
+  return Boolean(hut && hut.mapName === ARMAGEDDON_MAP_NAME);
+}
+
+export async function createArmageddonHut(profile: LobbyPlayer): Promise<HutRoom> {
+  const safeDisplayName = (profile.displayName?.trim() || 'Shaman').slice(0, 32);
+  const hutId = makeDocId('hut');
+  const path = `huts/${hutId}`;
+
+  const hostTag = sanitizeOptionalClanTag(profile.clanTag);
+  const hostSlot: HutSlot = {
+    uid: profile.uid,
+    displayName: safeDisplayName,
+    rank: profile.rank,
+    iconId: profile.iconId,
+    ...(hostTag ? { clanTag: hostTag } : {}),
+  };
+
+  const rawPayload = {
+    name: 'Hut 6 · Armageddon Test',
+    mapName: ARMAGEDDON_MAP_NAME as HutMapName,
+    mapPack: 'Bastion Ridge Official' as HutMapPack,
+    passwordRequired: false,
+    roomCode: '',
+    minGrade: 0,
+    maxGrade: 6,
+    hidePlayerNames: false,
+    nonRanked: true,
+    rankedClanGame: false,
+    gameVersion: '1.0' as HutGameVersion,
+    mods: [] as HutModId[],
+    slotColors: [...DEFAULT_SLOT_COLORS] as SlotColors8,
+    slotAlliances: [1, 1, 1, 1, 1, 1, 1, 1] as SlotAlliances8,
+    hostUid: profile.uid,
+    status: 'open' as HutStatus,
+    maxPlayers: 8,
+    playerCount: 1,
+    slot1: hostSlot,
+    slot2: null,
+    slot3: null,
+    slot4: null,
+    slot5: null,
+    slot6: null,
+    slot7: null,
+    slot8: null,
+    slot2Enabled: true,
+    slot3Enabled: true,
+    slot4Enabled: true,
+    slot5Enabled: true,
+    slot6Enabled: true,
+    slot7Enabled: true,
+    slot8Enabled: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    launchedAt: null,
+  };
+
+  try {
+    await setDoc(doc(db, 'huts', hutId), rawPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  await setPlayerCurrentHut(profile.uid, hutId);
+  return normalizeHutRoom(hutId, {
+    ...rawPayload,
+    createdAt: null,
+    updatedAt: null,
+    launchedAt: null,
+  });
+}
+
 export async function updateHutSettings(
   hutId: string,
   hostUid: string,
@@ -1724,14 +1799,16 @@ export async function startHutStaging(
         throw new Error('This Hut is no longer open.');
       }
       const allFilled =
-        data.playerCount === data.maxPlayers &&
-        (!data.slot2Enabled || data.slot2 !== null) &&
-        (!data.slot3Enabled || data.slot3 !== null) &&
-        (!data.slot4Enabled || data.slot4 !== null) &&
-        (!data.slot5Enabled || data.slot5 !== null) &&
-        (!data.slot6Enabled || data.slot6 !== null) &&
-        (!data.slot7Enabled || data.slot7 !== null) &&
-        (!data.slot8Enabled || data.slot8 !== null);
+        isArmageddonHut(data)
+          ? data.playerCount >= 1
+          : data.playerCount === data.maxPlayers &&
+            (!data.slot2Enabled || data.slot2 !== null) &&
+            (!data.slot3Enabled || data.slot3 !== null) &&
+            (!data.slot4Enabled || data.slot4 !== null) &&
+            (!data.slot5Enabled || data.slot5 !== null) &&
+            (!data.slot6Enabled || data.slot6 !== null) &&
+            (!data.slot7Enabled || data.slot7 !== null) &&
+            (!data.slot8Enabled || data.slot8 !== null);
 
       if (!allFilled) {
         throw new Error(
@@ -1964,14 +2041,16 @@ export async function launchHut(hutId: string, hostUid: string): Promise<void> {
         throw new Error('This Hut is no longer open.');
       }
       const allFilled =
-        data.playerCount === data.maxPlayers &&
-        (!data.slot2Enabled || data.slot2 !== null) &&
-        (!data.slot3Enabled || data.slot3 !== null) &&
-        (!data.slot4Enabled || data.slot4 !== null) &&
-        (!data.slot5Enabled || data.slot5 !== null) &&
-        (!data.slot6Enabled || data.slot6 !== null) &&
-        (!data.slot7Enabled || data.slot7 !== null) &&
-        (!data.slot8Enabled || data.slot8 !== null);
+        isArmageddonHut(data)
+          ? data.playerCount >= 1
+          : data.playerCount === data.maxPlayers &&
+            (!data.slot2Enabled || data.slot2 !== null) &&
+            (!data.slot3Enabled || data.slot3 !== null) &&
+            (!data.slot4Enabled || data.slot4 !== null) &&
+            (!data.slot5Enabled || data.slot5 !== null) &&
+            (!data.slot6Enabled || data.slot6 !== null) &&
+            (!data.slot7Enabled || data.slot7 !== null) &&
+            (!data.slot8Enabled || data.slot8 !== null);
 
       if (!allFilled) {
         throw new Error(

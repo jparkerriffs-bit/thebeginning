@@ -26,6 +26,7 @@ import {
   GeneralSystem,
   RivalTeamId,
 } from './general';
+import type { ArmageddonChallengeConfig } from './armageddonChallenge';
 import {
   GeneralSpriteVariant,
   getVisualTeamForGeneralVariant,
@@ -166,6 +167,7 @@ export interface RtsEngineHandle {
   zoomToGeneral: () => void;
   selectSpell: (spellId: SpellId | null) => void;
   toggleSpellCharging: (spellId: SpellId) => void;
+  triggerSpellParry: () => void;
   toggleGuardGeneral: () => void;
   triggerCallToArms: () => void;
   toggleCirclePatrol: () => void;
@@ -495,6 +497,7 @@ export interface RtsEngineLaunchOptions {
   initialTeamAlliances?: Partial<Record<AllTeamId, number>>;
   teamSpawnOrder?: readonly number[];
   spectatorMode?: boolean;
+  armageddonChallenge?: ArmageddonChallengeConfig | null;
 }
 
 // Module-scope scratch math objects to keep render loop GC-free
@@ -855,7 +858,19 @@ export function createRtsEngine(
   );
   if (customEntities?.huts) {
     for (const h of customEntities.huts) {
-      hutSystem.placePrebuiltHutAt(h.x, h.z, h.stage);
+      const buildingTeam = h.team ?? 1;
+      if (h.kind === 'guard_tower') {
+        const tower = hutSystem.placePrebuiltGuardTowerAt(
+          h.x,
+          h.z,
+          buildingTeam,
+        );
+        if (tower && h.garrisonRole) {
+          hutSystem.setGuardTowerGarrisonRole(tower.id, h.garrisonRole);
+        }
+      } else {
+        hutSystem.placePrebuiltHutAt(h.x, h.z, h.stage, buildingTeam);
+      }
     }
   }
 
@@ -881,6 +896,7 @@ export function createRtsEngine(
     customEntities?.suppressDefaultWildmen ?? false,
     customEntities?.disableRivalBaseBuilding ?? false,
     customEntities?.aiProfiles ?? null,
+    launchOptions?.armageddonChallenge ?? null,
   );
   // Start with nothing selected so all menus stay cleanly hidden until the player clicks a unit or building!
   generalSystem.setSelected(false);
@@ -3574,6 +3590,34 @@ export function createRtsEngine(
             }
             rebuildMinimapTerrain();
           },
+          onErodePulse: (ex, ez, radius, pulseIndex) => {
+            const resE = hutSystem.erodeBuildingsInRadius(
+              ex,
+              ez,
+              radius,
+              pulseIndex,
+            );
+            for (const d of resE.destroyed) {
+              if (activeSelectedHutId === d.id) {
+                activeSelectedHutId = null;
+              }
+              if (d.ejectedIds.length > 0) {
+                releaseDestroyedOccupants(d.ejectedIds, d.doorPos);
+              }
+            }
+            for (const ej of resE.ejected) {
+              releaseDestroyedOccupants(ej.ejectedIds, ej.doorPos);
+            }
+            if (resE.evictedEnemies.length > 0) {
+              releaseEvictedEnemyDefenders(resE.evictedEnemies);
+            }
+            rebuildMinimapTerrain();
+            return {
+              poppedCount: resE.poppedCount,
+              poppedPositions: resE.poppedPositions,
+              destroyedCount: resE.destroyed.length,
+            };
+          },
         },
         null,
       );
@@ -3715,6 +3759,18 @@ export function createRtsEngine(
           ? generalSystem.getPosition()
           : knightManager.getPrimaryFocusPosition();
         camController.focusOn(pos.x, pos.z);
+      }
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      const parryRes = generalSystem.triggerSpellParry();
+      if (parryRes.notice) callbacks.onNotice(parryRes.notice);
+      if (parryRes.triggered) {
+        if (parryRes.parriedCount > 0) {
+          sfx.playSpellParry();
+        } else {
+          sfx.playSelect();
+        }
+        syncHudNow();
       }
     } else if ((e.key === 'a' || e.key === 'A') && !e.ctrlKey && !e.altKey) {
       if (knightManager.getSelectedCount() > 0 || generalSystem.isSelected()) {
@@ -4091,6 +4147,9 @@ export function createRtsEngine(
         sfx.at(pos, () => sfx.playLightningCharge()),
       onPlayLightningBounce: (pos) =>
         sfx.at(pos, () => sfx.playLightningBounce()),
+      onPlaySpellParry: () => sfx.playSpellParry(),
+      onPlayCounterSculpt: () => sfx.playCounterSculpt(),
+      onPlayWaveHorn: () => sfx.playWaveHorn(),
       buildings: allBuildingsSnapshot,
       placeTeamBuildingPlanAt: (x, z, kind, team) => {
         const created = hutSystem.placeTeamBuildingPlanAt(x, z, kind, team);
@@ -4125,6 +4184,20 @@ export function createRtsEngine(
       onGeneralExitGuardTower: (towerId) => {
         hutSystem.removeOccupant(towerId, GENERAL_GARRISON_ID);
         syncHudNow();
+      },
+      garrisonTeamGuardTower: (towerId, role) => {
+        const tower = hutSystem.getHutById(towerId);
+        if (
+          !tower ||
+          tower.team < 2 ||
+          tower.kind !== 'guard_tower' ||
+          tower.stage <= 0 ||
+          tower.garrisonRole
+        ) {
+          return false;
+        }
+        hutSystem.setGuardTowerGarrisonRole(towerId, role);
+        return true;
       },
       findNearestWoodSource: (from) => {
         const src = woodSystem.findNearestWoodSource(from);
@@ -4794,6 +4867,19 @@ export function createRtsEngine(
       sfx.playSelect();
       syncHudNow();
     },
+    triggerSpellParry: () => {
+      if (isSpectator || generalSystem.isGameOver()) return;
+      const parryRes = generalSystem.triggerSpellParry();
+      if (parryRes.notice) callbacks.onNotice(parryRes.notice);
+      if (parryRes.triggered) {
+        if (parryRes.parriedCount > 0) {
+          sfx.playSpellParry();
+        } else {
+          sfx.playSelect();
+        }
+        syncHudNow();
+      }
+    },
     toggleGuardGeneral: () => {
       handleToggleGuardKey();
     },
@@ -5202,7 +5288,19 @@ export function createRtsEngine(
       );
       if (mapEntities?.huts) {
         for (const h of mapEntities.huts) {
-          hutSystem.placePrebuiltHutAt(h.x, h.z, h.stage);
+          const buildingTeam = h.team ?? 1;
+          if (h.kind === 'guard_tower') {
+            const tower = hutSystem.placePrebuiltGuardTowerAt(
+              h.x,
+              h.z,
+              buildingTeam,
+            );
+            if (tower && h.garrisonRole) {
+              hutSystem.setGuardTowerGarrisonRole(tower.id, h.garrisonRole);
+            }
+          } else {
+            hutSystem.placePrebuiltHutAt(h.x, h.z, h.stage, buildingTeam);
+          }
         }
       }
       rebuildLevelBuildingModels(mapEntities?.levelBuildings);

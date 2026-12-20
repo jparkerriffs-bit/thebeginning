@@ -1,7 +1,13 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Lock, RotateCcw } from 'lucide-react';
+import { Flame, Lock, RotateCcw, Trophy } from 'lucide-react';
+import {
+  ARMAGEDDON_MAP_NAME,
+  formatArmageddonSeedCode,
+  getDailyArmageddonDateKey,
+  getDailyArmageddonSeed,
+} from '../game/armageddonChallenge';
 import {
   createGeneralSpriteAtlas,
   GeneralFacingDir,
@@ -69,6 +75,7 @@ import {
 } from './RankIcon';
 import { TribalLaunchSinglePlayerIcon } from './TribalTechIcons';
 
+const ARMAGEDDON_HUT_SLOT = 5; // Hut 6 (1-indexed)
 const SINGLEPLAYER_HUT_SLOT = 6; // Hut 7 (1-indexed)
 
 interface MatchMakerVillageCanvasProps {
@@ -85,6 +92,8 @@ interface MatchMakerVillageCanvasProps {
   onCreateHut: () => void;
   onJoinHut: (hut: HutRoom, enteredPassword?: string) => void;
   onLaunchSinglePlayer?: () => void;
+  onOpenArmageddonHut?: () => void;
+  onOpenArmageddonLeaderboard?: () => void;
   localPlayerGeneralVariant?: GeneralSpriteVariant;
 }
 
@@ -134,7 +143,7 @@ const DEFAULT_HUT_STYLES: ReadonlyArray<{ stage: 1 | 2 | 3; team: BuildingTeam }
   { stage: 2, team: 4 }, // Hut 3: Green Stage 2
   { stage: 1, team: 3 }, // Hut 4: Yellow Stage 1
   { stage: 3, team: 2 }, // Hut 5: Red Stage 3
-  { stage: 3, team: 4 }, // Hut 6: Green Stage 3
+  { stage: 3, team: 2 }, // Hut 6 (Armageddon Test Hut): Crimson Elder Stage 3
   { stage: 3, team: 3 }, // Hut 7 (Singleplayer): Yellow/Gold Stage 3
   { stage: 2, team: 1 }, // Hut 8: Blue Stage 2
 ];
@@ -822,6 +831,8 @@ export function MatchMakerVillageCanvas({
   onCreateHut,
   onJoinHut,
   onLaunchSinglePlayer,
+  onOpenArmageddonHut,
+  onOpenArmageddonLeaderboard,
   localPlayerGeneralVariant,
 }: MatchMakerVillageCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -837,23 +848,44 @@ export function MatchMakerVillageCanvas({
     const map = hutIdToSlotRef.current;
     const activeIds = new Set(openHuts.map((h) => h.id));
     for (const [key, assignedSlot] of Array.from(map.entries())) {
-      if (!activeIds.has(key) || assignedSlot === SINGLEPLAYER_HUT_SLOT) {
+      const h = openHuts.find((item) => item.id === key);
+      const isArm = h?.mapName === ARMAGEDDON_MAP_NAME;
+      if (
+        !activeIds.has(key) ||
+        assignedSlot === SINGLEPLAYER_HUT_SLOT ||
+        (!isArm && assignedSlot === ARMAGEDDON_HUT_SLOT) ||
+        (isArm && assignedSlot !== ARMAGEDDON_HUT_SLOT)
+      ) {
         map.delete(key);
       }
     }
 
     const usedSlots = new Set<number>(map.values());
     usedSlots.add(SINGLEPLAYER_HUT_SLOT);
+    usedSlots.add(ARMAGEDDON_HUT_SLOT);
     const result: Array<HutRoom | null> = Array.from({ length: 8 }, () => null);
 
+    // Pin the first active Armageddon Test Hut specifically to Hut 6 (slot 5)
+    const armageddonHut = openHuts.find((h) => h.mapName === ARMAGEDDON_MAP_NAME) ?? null;
+    if (armageddonHut) {
+      map.set(armageddonHut.id, ARMAGEDDON_HUT_SLOT);
+      result[ARMAGEDDON_HUT_SLOT] = armageddonHut;
+    }
+
     for (const hut of openHuts) {
+      if (hut.mapName === ARMAGEDDON_MAP_NAME) continue;
       let slot = map.get(hut.id);
-      if (slot === undefined || slot === SINGLEPLAYER_HUT_SLOT) {
+      if (
+        slot === undefined ||
+        slot === SINGLEPLAYER_HUT_SLOT ||
+        slot === ARMAGEDDON_HUT_SLOT
+      ) {
         slot = undefined;
         const preferred = preferredCreateSlotRef.current;
         if (
           preferred !== null &&
           preferred !== SINGLEPLAYER_HUT_SLOT &&
+          preferred !== ARMAGEDDON_HUT_SLOT &&
           !usedSlots.has(preferred) &&
           profile &&
           hut.hostUid === profile.uid
@@ -879,7 +911,13 @@ export function MatchMakerVillageCanvas({
           usedSlots.add(slot);
         }
       }
-      if (slot !== undefined && slot >= 0 && slot < 8 && slot !== SINGLEPLAYER_HUT_SLOT) {
+      if (
+        slot !== undefined &&
+        slot >= 0 &&
+        slot < 8 &&
+        slot !== SINGLEPLAYER_HUT_SLOT &&
+        slot !== ARMAGEDDON_HUT_SLOT
+      ) {
         result[slot] = hut;
       }
     }
@@ -911,9 +949,11 @@ export function MatchMakerVillageCanvas({
   const onCreateHutRef = useRef(onCreateHut);
   const onJoinHutRef = useRef(onJoinHut);
   const onLaunchSinglePlayerRef = useRef(onLaunchSinglePlayer);
+  const onOpenArmageddonHutRef = useRef(onOpenArmageddonHut);
   onCreateHutRef.current = onCreateHut;
   onJoinHutRef.current = onJoinHut;
   onLaunchSinglePlayerRef.current = onLaunchSinglePlayer;
+  onOpenArmageddonHutRef.current = onOpenArmageddonHut;
 
   // Direct DOM refs for zero-React-rerender 3D-to-2D projected labels
   const hutLabelElsRef = useRef<Array<HTMLButtonElement | null>>([]);
@@ -928,6 +968,16 @@ export function MatchMakerVillageCanvas({
     }
     if (!profileRef.current) return;
     const hut = slotToHutRef.current[slotIndex];
+    if (slotIndex === ARMAGEDDON_HUT_SLOT) {
+      if (hut) {
+        if (hut.id === activeHutIdRef.current) return;
+        if (hut.playerCount >= hut.maxPlayers) return;
+        onJoinHutRef.current(hut);
+      } else {
+        onOpenArmageddonHutRef.current?.();
+      }
+      return;
+    }
     if (hut) {
       if (hut.id === activeHutIdRef.current) return;
       if (hut.playerCount >= hut.maxPlayers) return;
@@ -1641,6 +1691,14 @@ export function MatchMakerVillageCanvas({
           rt.ringMat.opacity = isHovered ? 0.92 : 0.56;
           continue;
         }
+        if (i === ARMAGEDDON_HUT_SLOT) {
+          rebuildHutVisualIfNeeded(rt, 3, 2, true);
+          const isInsideArm = Boolean(hut && hut.id === currentActiveHutId);
+          const isHovered = hoveredIdx === i;
+          rt.ringMat.color.setHex(isInsideArm ? 0x6ce8a0 : 0xff4b2b);
+          rt.ringMat.opacity = isHovered ? 0.95 : hut ? 0.78 : 0.62;
+          if (!hut) continue;
+        }
         if (!hut) {
           const defaultStyle = DEFAULT_HUT_STYLES[i] ?? {
             stage: 1 as const,
@@ -1657,10 +1715,12 @@ export function MatchMakerVillageCanvas({
           rt.ringMat.opacity = isHovered ? 0.65 : 0.12;
         } else {
           hutIdToSlot.set(hut.id, i);
-          const nextStage: 1 | 2 | 3 =
-            hut.playerCount >= 5 ? 3 : hut.playerCount >= 2 ? 2 : 1;
-          const nextTeam = rankToHutTeam(hut.slot1.iconId);
-          rebuildHutVisualIfNeeded(rt, nextStage, nextTeam, true);
+          if (i !== ARMAGEDDON_HUT_SLOT) {
+            const nextStage: 1 | 2 | 3 =
+              hut.playerCount >= 5 ? 3 : hut.playerCount >= 2 ? 2 : 1;
+            const nextTeam = rankToHutTeam(hut.slot1.iconId);
+            rebuildHutVisualIfNeeded(rt, nextStage, nextTeam, true);
+          }
 
           const isInside = hut.id === currentActiveHutId;
           const isHovered = hoveredIdx === i;
@@ -2243,10 +2303,16 @@ export function MatchMakerVillageCanvas({
         {/* 8 Village Hut Floating Badges (translucent dark pills, zero backdrop-blur over WebGL) */}
         {HUT_PLOTS.map((plot, idx) => {
           const isSinglePlayerHut = idx === SINGLEPLAYER_HUT_SLOT;
+          const isArmageddonSlot = idx === ARMAGEDDON_HUT_SLOT;
           const hut = isSinglePlayerHut ? null : slotToHut[idx];
           const isHovered = hoveredSlotIdx === idx;
           const isInside = Boolean(hut && activeHutId === hut.id);
           const isFull = Boolean(hut && hut.playerCount >= hut.maxPlayers);
+          const dailySeedCode = isArmageddonSlot
+            ? formatArmageddonSeedCode(
+                getDailyArmageddonSeed(getDailyArmageddonDateKey()),
+              )
+            : '';
 
           return (
             <button
@@ -2263,7 +2329,9 @@ export function MatchMakerVillageCanvas({
               title={
                 isSinglePlayerHut
                   ? 'Launch Single Player Campaign Levels & Storage'
-                  : undefined
+                  : isArmageddonSlot
+                    ? `Hut 6 · Armageddon Test — 10-Min Daily Speedrun (${dailySeedCode}) vs Elder Shaman Boss (1–8P Co-op)`
+                    : undefined
               }
               disabled={
                 isSinglePlayerHut
@@ -2275,15 +2343,21 @@ export function MatchMakerVillageCanvas({
                   ? isHovered
                     ? 'border-amber-300/95 bg-amber-950/92 text-amber-50 shadow-[0_6px_22px_rgba(245,158,11,0.38)]'
                     : 'border-amber-400/70 bg-amber-950/84 text-amber-100 shadow-[0_6px_18px_rgba(245,158,11,0.22)]'
-                  : hut
+                  : isArmageddonSlot
                     ? isInside
-                      ? 'border-emerald-400/75 bg-emerald-950/88 text-emerald-100 shadow-[0_6px_20px_rgba(16,185,129,0.28)]'
+                      ? 'border-emerald-400/85 bg-emerald-950/90 text-emerald-100 shadow-[0_6px_22px_rgba(16,185,129,0.35)]'
                       : isHovered
-                        ? 'border-amber-300/90 bg-slate-900/92 text-amber-100 shadow-[0_6px_20px_rgba(245,158,11,0.3)]'
-                        : 'border-amber-400/50 bg-slate-950/85 text-slate-100'
-                    : isHovered
-                      ? 'border-amber-400/75 bg-slate-900/90 text-amber-200 shadow-[0_6px_18px_rgba(245,158,11,0.24)]'
-                      : 'border-white/15 bg-slate-950/78 text-slate-300 hover:border-amber-400/55'
+                        ? 'border-red-400/95 bg-red-950/92 text-amber-50 shadow-[0_6px_24px_rgba(239,68,68,0.45)]'
+                        : 'border-red-500/75 bg-[#240a0a]/90 text-red-100 shadow-[0_6px_20px_rgba(220,38,38,0.32)]'
+                    : hut
+                      ? isInside
+                        ? 'border-emerald-400/75 bg-emerald-950/88 text-emerald-100 shadow-[0_6px_20px_rgba(16,185,129,0.28)]'
+                        : isHovered
+                          ? 'border-amber-300/90 bg-slate-900/92 text-amber-100 shadow-[0_6px_20px_rgba(245,158,11,0.3)]'
+                          : 'border-amber-400/50 bg-slate-950/85 text-slate-100'
+                      : isHovered
+                        ? 'border-amber-400/75 bg-slate-900/90 text-amber-200 shadow-[0_6px_18px_rgba(245,158,11,0.24)]'
+                        : 'border-white/15 bg-slate-950/78 text-slate-300 hover:border-amber-400/55'
               }`}
             >
               {isSinglePlayerHut ? (
@@ -2296,6 +2370,25 @@ export function MatchMakerVillageCanvas({
                   </div>
                   <span className="mt-0.5 text-[9.5px] font-semibold leading-tight text-amber-300/90 whitespace-nowrap">
                     {isHovered ? 'Click to Launch' : 'Campaign & Worlds'}
+                  </span>
+                </>
+              ) : isArmageddonSlot ? (
+                <>
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold leading-tight whitespace-nowrap">
+                    <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+                    <span className="font-display tracking-wide text-amber-100">
+                      Hut 6 · Armageddon Test
+                    </span>
+                    <span className="font-mono-data tabular-nums text-amber-300">
+                      {hut ? `${hut.playerCount}/8` : '0/8'}
+                    </span>
+                  </div>
+                  <span className="mt-0.5 text-[9.5px] font-semibold leading-tight text-orange-300/95 whitespace-nowrap">
+                    {isInside
+                      ? `Inside · 10m Elder Boss (${dailySeedCode})`
+                      : hut
+                        ? `Join Squad (${hut.slot1.displayName.slice(0, 12)}) · 10m Boss`
+                        : `10m Daily Speedrun · ${dailySeedCode}`}
                   </span>
                 </>
               ) : hut ? (
@@ -2422,15 +2515,28 @@ export function MatchMakerVillageCanvas({
           <span className="hidden sm:inline text-[11.5px] text-slate-300 whitespace-nowrap">
             {hoveredSlotIdx === SINGLEPLAYER_HUT_SLOT
               ? 'Hut 7 · Singleplayer Campaign — click to launch'
-              : hoveredSlotIdx !== null
-                ? hoveredHut
-                  ? `Hut ${hoveredSlotIdx + 1}: ${hoveredHut.mapName} (${hoveredHut.slot1.displayName}) · ${hoveredHut.playerCount}/${hoveredHut.maxPlayers}`
-                  : `Hut ${hoveredSlotIdx + 1} is empty — click to host Pressured Point`
-                : 'Click any empty Hut to host/join · Hut 7 for Singleplayer'}
+              : hoveredSlotIdx === ARMAGEDDON_HUT_SLOT
+                ? 'Hut 6 · Armageddon Test — 10m Daily Seed vs Elder Shaman Boss (1–8P Co-op)'
+                : hoveredSlotIdx !== null
+                  ? hoveredHut
+                    ? `Hut ${hoveredSlotIdx + 1}: ${hoveredHut.mapName} (${hoveredHut.slot1.displayName}) · ${hoveredHut.playerCount}/${hoveredHut.maxPlayers}`
+                    : `Hut ${hoveredSlotIdx + 1} is empty — click to host Pressured Point`
+                  : 'Click any Hut to host/join · Hut 6 Armageddon Speedrun · Hut 7 Singleplayer'}
           </span>
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          {onOpenArmageddonLeaderboard && (
+            <button
+              type="button"
+              onClick={onOpenArmageddonLeaderboard}
+              title="View Hut 6 Daily Armageddon Speedrun Leaderboard"
+              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-full border border-red-400/55 bg-red-950/88 px-3 py-1 text-[11px] font-bold text-amber-200 shadow transition-colors hover:border-amber-300 hover:bg-red-900/90 hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Trophy className="h-3 w-3 text-amber-300" aria-hidden="true" />
+              <span>Armageddon Daily</span>
+            </button>
+          )}
           {Math.abs(cameraYawOffset) > 0.03 && (
             <button
               type="button"

@@ -88,7 +88,7 @@ const PANEL_SPELL_SLOTS: PanelSpellSlot[] = [
   },
   {
     key: 'erode',
-    name: 'Erode',
+    name: SPELL_BY_ID.erode.name,
     maxCharges: SPELL_BY_ID.erode.maxCharges,
     summary: SPELL_BY_ID.erode.summary,
     spellId: 'erode',
@@ -857,6 +857,14 @@ export function SpellPanel({
                         ? 'Vertical (N–S)'
                         : 'Horizontal (E–W)'}{' '}
                       · Press Space to shift
+                    </div>
+                  )}
+                  {sid === 'erode' && (
+                    <div
+                      className="font-mono-data text-[10px]"
+                      style={{ color: '#8ad0ff' }}
+                    >
+                      Lvl 7 Stone Head (Unseen Enemy) · Lvl 12 Matak Vault (An Easy Target)
                     </div>
                   )}
                   <div className="pt-0.5 text-[10px]" style={{ color: '#8ea5ba' }}>

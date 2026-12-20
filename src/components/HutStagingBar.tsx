@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DoorOpen, Minus, Plus } from 'lucide-react';
 import {
+  ARMAGEDDON_MAP_NAME,
+  createArmageddonChallengeLevel,
+  formatArmageddonSeedCode,
+  getDailyArmageddonDateKey,
+  getDailyArmageddonSeed,
+} from '../game/armageddonChallenge';
+import {
   createDefaultLevelHeightmap,
   FIRST_LEVEL_CHANGED_EVENT,
   FIRST_LEVEL_NAME,
@@ -1174,13 +1181,21 @@ export function HutStagingBar({
 }: HutStagingBarProps) {
   const [preview3DOpen, setPreview3DOpen] = useState(false);
 
+  const isArmageddon = hut.mapName === ARMAGEDDON_MAP_NAME;
+  const armageddonDateKey = getDailyArmageddonDateKey();
+  const armageddonSeedCode = formatArmageddonSeedCode(
+    getDailyArmageddonSeed(armageddonDateKey),
+  );
+
   const activeCustomLevel = useMemo(
     () =>
-      hut.mapPack === 'Bastion Ridge Official' &&
-      hut.mapName === FIRST_LEVEL_NAME
-        ? createDefaultLevelHeightmap(FIRST_LEVEL_NAME)
-        : getPublishedLevelHeightmapByName(hut.mapName),
-    [hut.mapPack, hut.mapName, publishedMaps],
+      isArmageddon
+        ? createArmageddonChallengeLevel(armageddonDateKey).level
+        : hut.mapPack === 'Bastion Ridge Official' &&
+            hut.mapName === FIRST_LEVEL_NAME
+          ? createDefaultLevelHeightmap(FIRST_LEVEL_NAME)
+          : getPublishedLevelHeightmapByName(hut.mapName),
+    [isArmageddon, armageddonDateKey, hut.mapPack, hut.mapName, publishedMaps],
   );
 
   const availableMapPacks = useMemo<HutMapPack[]>(() => {
@@ -1377,7 +1392,7 @@ export function HutStagingBar({
         <div className="flex w-[204px] shrink-0 flex-col justify-between gap-1.5 rounded-xl border border-white/10 bg-slate-950/45 p-2.5">
           <div className="flex items-center justify-between gap-1.5">
             <span className="font-display text-[11px] font-bold tracking-wide text-slate-200">
-              MapPack &amp; Level
+              {isArmageddon ? `Armageddon · ${armageddonSeedCode}` : 'MapPack & Level'}
             </span>
             <span className="font-mono-data text-[10px] font-semibold text-amber-300 tabular-nums whitespace-nowrap">
               {hut.playerCount}/{hut.maxPlayers} seated
@@ -1386,7 +1401,7 @@ export function HutStagingBar({
 
           <select
             value={hut.mapPack}
-            disabled={!isHost || busyAction}
+            disabled={!isHost || busyAction || isArmageddon}
             aria-label="MapPack"
             onChange={(e) => {
               const nextPack = e.target.value as HutMapPack;
@@ -1418,7 +1433,7 @@ export function HutStagingBar({
 
           <select
             value={hut.mapName}
-            disabled={!isHost || busyAction}
+            disabled={!isHost || busyAction || isArmageddon}
             aria-label="Level"
             onChange={(e) =>
               onUpdateSettings({
@@ -1429,7 +1444,9 @@ export function HutStagingBar({
           >
             {mapsInSelectedPack.map((map) => (
               <option key={map} value={map}>
-                {map} ({hut.maxPlayers}p)
+                {isArmageddon
+                  ? `${map} · 10m Elder Boss`
+                  : `${map} (${hut.maxPlayers}p)`}
               </option>
             ))}
           </select>

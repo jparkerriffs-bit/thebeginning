@@ -155,6 +155,17 @@ import {
   WildmanFacingDir,
   WildmanSpriteFrameCache,
 } from './wildmanSprites';
+import {
+  ARMAGEDDON_DURATION_SECONDS,
+  ARMAGEDDON_ELDER_SHAMAN_BASE_HP,
+  ARMAGEDDON_ELDER_TEMPLE_MAX_HP,
+  ARMAGEDDON_START_SPELL_CHARGES,
+  ARMAGEDDON_WAVE_FIRST_SECONDS,
+  ARMAGEDDON_WAVE_INTERVAL_SECONDS,
+  ArmageddonChallengeConfig,
+  ArmageddonStateSnapshot,
+  getArmageddonWaveSpec,
+} from './armageddonChallenge';
 
 export type GeneralStatus = 'alive' | 'reincarnating' | 'dead';
 export type GameOutcome = 'playing' | 'victory' | 'defeat';
@@ -240,6 +251,12 @@ export interface GeneralSnapshot {
   team8FollowersCount: number;
   activeExtraTeams: ExtraRivalTeamId[];
   allyTeams: Record<RivalTeamId, boolean>;
+  parryActive: boolean;
+  parryCooldown: number;
+  parryCooldownDuration: number;
+  parriesCount: number;
+  counterSculptCount: number;
+  armageddon: ArmageddonStateSnapshot | null;
   gameOver: boolean;
   gameOutcome: GameOutcome;
   eliminatedTeam: 'team1' | 'team2' | null;
@@ -316,6 +333,16 @@ export interface SpellCastHooks {
   ) => void;
   onSpawnGhostArmy?: (x: number, z: number) => string | void;
   onLandbridgeComplete?: () => void;
+  onErodePulse?: (
+    x: number,
+    z: number,
+    radius: number,
+    pulseIndex: number,
+  ) => {
+    poppedCount: number;
+    poppedPositions: THREE.Vector3[];
+    destroyedCount: number;
+  };
   onPlayBlastTrick?: () => void;
 }
 
@@ -401,6 +428,9 @@ export interface GeneralUpdateContext {
   ) => void;
   onPlayLightningCharge?: (pos?: { x: number; z: number }) => void;
   onPlayLightningBounce?: (pos?: { x: number; z: number }) => void;
+  onPlaySpellParry?: () => void;
+  onPlayCounterSculpt?: () => void;
+  onPlayWaveHorn?: () => void;
   buildings?: AiBuildingInfo[];
   placeTeamBuildingPlanAt?: (
     x: number,
@@ -414,6 +444,10 @@ export interface GeneralUpdateContext {
   ) => { completedNow: boolean };
   onGeneralEnterGuardTower?: (towerId: string) => boolean;
   onGeneralExitGuardTower?: (towerId: string) => void;
+  garrisonTeamGuardTower?: (
+    towerId: string,
+    role: 'firewarrior' | 'warrior',
+  ) => boolean;
   findNearestWoodSource?: (
     from: THREE.Vector3,
   ) => { kind: 'tree' | 'pile'; id: string; position: THREE.Vector3 } | null;
@@ -606,6 +640,14 @@ export interface GeneralSystem {
     disableRivalBaseBuilding?: boolean,
     initialAiProfiles?: Partial<Record<AllTeamId, AiScriptProfile>> | null,
   ) => void;
+  triggerSpellParry: () => {
+    triggered: boolean;
+    parriedCount: number;
+    onCooldown?: boolean;
+    notice?: string;
+  };
+  damageElderTemple: (amount: number) => boolean;
+  getElderTemplePosition: () => THREE.Vector3 | null;
   getSnapshot: () => GeneralSnapshot;
   dispose: () => void;
 }
@@ -806,6 +848,7 @@ interface ActiveFireball {
     | 'earthquake';
   owner: 'player' | 'enemy';
   casterTeam?: AllTeamId;
+  parried?: boolean;
   group: THREE.Group;
   visual?: Fireball3DVisual;
   blastRockGeometry?: THREE.BufferGeometry;
@@ -1025,7 +1068,48 @@ export function createGeneralSystem(
   suppressDefaultWildmen = false,
   disableRivalBaseBuilding = false,
   initialAiProfiles?: Partial<Record<AllTeamId, AiScriptProfile>> | null,
+  initialArmageddonConfig?: ArmageddonChallengeConfig | null,
 ): GeneralSystem {
+  const armageddonConfig: ArmageddonChallengeConfig | null =
+    initialArmageddonConfig ?? null;
+  const PARRY_WINDOW_SECONDS = 0.55;
+  const PARRY_COOLDOWN_SECONDS = 1.6;
+  const PARRY_RADIUS = 9.5;
+  let parryActiveTimer = 0;
+  let parryCooldownTimer = 0;
+  let parriesCount = 0;
+  let counterSculptCount = 0;
+  let lastPlaySpellParryCallback: (() => void) | null = null;
+  let lastPlayCounterSculptCallback: (() => void) | null = null;
+  let lastPlayWaveHornCallback: (() => void) | null = null;
+
+  // Armageddon Challenge state (Hut 6 Daily Speedrun vs Massive Elder Shaman Boss & Temple)
+  let armageddonElapsed = 0;
+  let armageddonWaveNumber = 0;
+  let armageddonNextWaveAt = ARMAGEDDON_WAVE_FIRST_SECONDS;
+  let armageddonClearTimeMs: number | null = null;
+  const elderTempleMaxHp = armageddonConfig
+    ? Math.round(
+        ARMAGEDDON_ELDER_TEMPLE_MAX_HP +
+          Math.max(0, armageddonConfig.squadSize - 1) * 45,
+      )
+    : ARMAGEDDON_ELDER_TEMPLE_MAX_HP;
+  let elderTempleHp = armageddonConfig ? elderTempleMaxHp : 0;
+  let elderTempleDestroyed = !armageddonConfig;
+  let elderTempleSiegeAccum = 0;
+
+  // Elder Shaman Boss High Gravity & Spell Resistance tuning
+  const ELDER_BOSS_GRAVITY_MULT = 3.4;
+  const ELDER_BOSS_KNOCKBACK_MULT = 0.24;
+  const ELDER_BOSS_LAUNCH_VY_MULT = 0.38;
+  const ELDER_BOSS_FALL_DAMAGE_MULT = 0.3;
+  const ELDER_BOSS_LIGHTNING_DIRECT_DAMAGE = 24;
+  const ELDER_BOSS_LIGHTNING_ARC_DAMAGE = 16;
+  const enemyTowerFireCooldowns = new Map<string, number>();
+  let elderHeavyLabelCooldown = 0;
+  const isElderShamanBoss = (e: EnemyEntity): boolean =>
+    Boolean(armageddonConfig && e.isGeneral && e.team === 2);
+
   let mapSuppressesDefaultWildmen = suppressDefaultWildmen;
   let mapDisablesRivalBaseBuilding = disableRivalBaseBuilding;
   const aiScriptProfiles: Partial<Record<AllTeamId, AiScriptProfile>> = {
@@ -1042,11 +1126,11 @@ export function createGeneralSystem(
   };
   const aiMaxConcurrentPlans = (team: RivalTeamId): number => {
     const v = aiScriptProfiles[team]?.maxBuildingsOnGo ?? 0;
-    if (v <= 0) return 2;
-    return Math.max(1, Math.min(4, Math.round(v / 20)));
+    if (v <= 0) return 3;
+    return Math.max(2, Math.min(4, Math.round(v / 16)));
   };
   const aiHutTargetFor = (team: RivalTeamId): number =>
-    aiScriptProfiles[team]?.hutTarget ?? 44;
+    Math.max(12, aiScriptProfiles[team]?.hutTarget ?? 44);
   const aiCanRaid = (team: RivalTeamId): boolean => {
     const p = aiScriptProfiles[team];
     if (!p) return true;
@@ -1535,6 +1619,160 @@ export function createGeneralSystem(
   reincarnateBeamGroup.visible = false;
   worldGroup.add(reincarnateBeamGroup);
 
+  // Golden Arcane Parry Shield Dome attached to the player Shaman during active Spell Parry window
+  const parryDomeGroup = new THREE.Group();
+  parryDomeGroup.visible = false;
+  const parrySphereMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf6b,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const parrySphereMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(2.35, 22, 16),
+    parrySphereMat,
+  );
+  parrySphereMesh.position.y = 1.45;
+  parryDomeGroup.add(parrySphereMesh);
+  const parryRingMat = new THREE.MeshBasicMaterial({
+    color: 0x7ef6ff,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const parryRingMesh = new THREE.Mesh(
+    new THREE.RingGeometry(2.2, 2.75, 32),
+    parryRingMat,
+  );
+  parryRingMesh.rotation.x = -Math.PI / 2;
+  parryRingMesh.position.y = 0.14;
+  parryDomeGroup.add(parryRingMesh);
+  generalRoot.add(parryDomeGroup);
+
+  // Destructible 3D Elder Shaman's Temple (Armageddon Hut 6 Boss Objective)
+  const elderTempleGroup = new THREE.Group();
+  elderTempleGroup.visible = false;
+  let elderTempleCrystal: THREE.Mesh | null = null;
+  let elderTempleRing: THREE.Mesh | null = null;
+  let elderTempleHpFill: THREE.Mesh | null = null;
+  let elderTempleHpBg: THREE.Mesh | null = null;
+  const elderTempleWorldPos = new THREE.Vector3();
+  if (armageddonConfig) {
+    const tPos = armageddonConfig.templePos;
+    const ts = terrain.sampleHeight(tPos.x, tPos.z);
+    elderTempleWorldPos.set(tPos.x, ts ? ts.y : 2.5, tPos.z);
+    elderTempleGroup.position.copy(elderTempleWorldPos);
+    elderTempleGroup.visible = true;
+
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0x241922,
+      roughness: 0.72,
+      metalness: 0.18,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x991b1b,
+      emissive: 0x5c0d0d,
+      emissiveIntensity: 0.65,
+      roughness: 0.45,
+      metalness: 0.35,
+    });
+
+    // 3-tier obsidian stepped pyramid temple base
+    const base1 = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.3, 6.4), stoneMat);
+    base1.position.y = 0.65;
+    elderTempleGroup.add(base1);
+
+    const base2 = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.5, 4.8), stoneMat);
+    base2.position.y = 2.0;
+    elderTempleGroup.add(base2);
+
+    const sanctum = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 3.2), trimMat);
+    sanctum.position.y = 3.7;
+    elderTempleGroup.add(sanctum);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.7, 2.1, 4), stoneMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 5.75;
+    elderTempleGroup.add(roof);
+
+    // 4 corner flame braziers
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0xff6a24,
+      transparent: true,
+      opacity: 0.92,
+    });
+    for (const [bx, bz] of [
+      [-2.6, -2.6],
+      [2.6, -2.6],
+      [-2.6, 2.6],
+      [2.6, 2.6],
+    ] as const) {
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 2.4, 8), stoneMat);
+      pillar.position.set(bx, 1.2, bz);
+      elderTempleGroup.add(pillar);
+      const ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), flameMat);
+      ember.position.set(bx, 2.75, bz);
+      elderTempleGroup.add(ember);
+    }
+
+    // Hovering crimson-gold arcane obelisk crystal above roof
+    elderTempleCrystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.95, 0),
+      new THREE.MeshBasicMaterial({
+        color: 0xffc145,
+        transparent: true,
+        opacity: 0.95,
+      }),
+    );
+    elderTempleCrystal.position.y = 7.8;
+    elderTempleGroup.add(elderTempleCrystal);
+
+    // Pulsing sanctuary ring on the ground
+    elderTempleRing = new THREE.Mesh(
+      new THREE.RingGeometry(4.1, 4.75, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0xff3b26,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    elderTempleRing.rotation.x = -Math.PI / 2;
+    elderTempleRing.position.y = 0.14;
+    elderTempleGroup.add(elderTempleRing);
+
+    // Floating Temple HP Bar above the crystal
+    elderTempleHpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.2, 0.34),
+      new THREE.MeshBasicMaterial({
+        color: 0x16090c,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      }),
+    );
+    elderTempleHpBg.position.set(0, 9.5, 0);
+    elderTempleHpBg.renderOrder = 14;
+    elderTempleGroup.add(elderTempleHpBg);
+
+    elderTempleHpFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.0, 0.22),
+      new THREE.MeshBasicMaterial({
+        color: 0xff4b2b,
+        side: THREE.DoubleSide,
+        depthTest: false,
+      }),
+    );
+    elderTempleHpFill.position.set(0, 0, 0.01);
+    elderTempleHpBg.add(elderTempleHpFill);
+
+    worldGroup.add(elderTempleGroup);
+  }
+
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0x73d4ff,
     transparent: true,
@@ -1917,15 +2155,39 @@ export function createGeneralSystem(
     volcano: false,
   };
   const spellCharges: Record<SpellId, number> = {
-    convert: SPELL_BY_ID.convert.startingCharges,
-    blast: SPELL_BY_ID.blast.startingCharges,
-    ghost_army: SPELL_BY_ID.ghost_army.startingCharges,
-    swarm: SPELL_BY_ID.swarm.startingCharges,
-    landbridge: SPELL_BY_ID.landbridge.startingCharges,
-    lightning: SPELL_BY_ID.lightning.startingCharges,
+    convert:
+      armageddonConfig && ARMAGEDDON_START_SPELL_CHARGES.convert !== undefined
+        ? ARMAGEDDON_START_SPELL_CHARGES.convert
+        : SPELL_BY_ID.convert.startingCharges,
+    blast:
+      armageddonConfig && ARMAGEDDON_START_SPELL_CHARGES.blast !== undefined
+        ? ARMAGEDDON_START_SPELL_CHARGES.blast
+        : SPELL_BY_ID.blast.startingCharges,
+    ghost_army:
+      armageddonConfig && ARMAGEDDON_START_SPELL_CHARGES.ghost_army !== undefined
+        ? ARMAGEDDON_START_SPELL_CHARGES.ghost_army
+        : SPELL_BY_ID.ghost_army.startingCharges,
+    swarm:
+      armageddonConfig && ARMAGEDDON_START_SPELL_CHARGES.swarm !== undefined
+        ? ARMAGEDDON_START_SPELL_CHARGES.swarm
+        : SPELL_BY_ID.swarm.startingCharges,
+    landbridge:
+      armageddonConfig && ARMAGEDDON_START_SPELL_CHARGES.landbridge !== undefined
+        ? ARMAGEDDON_START_SPELL_CHARGES.landbridge
+        : SPELL_BY_ID.landbridge.startingCharges,
+    lightning:
+      armageddonConfig && ARMAGEDDON_START_SPELL_CHARGES.lightning !== undefined
+        ? ARMAGEDDON_START_SPELL_CHARGES.lightning
+        : SPELL_BY_ID.lightning.startingCharges,
     tornado: SPELL_BY_ID.tornado.startingCharges,
-    flatten: SPELL_BY_ID.flatten.startingCharges,
-    erode: SPELL_BY_ID.erode.startingCharges,
+    flatten:
+      armageddonConfig && ARMAGEDDON_START_SPELL_CHARGES.flatten !== undefined
+        ? ARMAGEDDON_START_SPELL_CHARGES.flatten
+        : SPELL_BY_ID.flatten.startingCharges,
+    erode:
+      armageddonConfig && ARMAGEDDON_START_SPELL_CHARGES.erode !== undefined
+        ? ARMAGEDDON_START_SPELL_CHARGES.erode
+        : SPELL_BY_ID.erode.startingCharges,
     earthquake: SPELL_BY_ID.earthquake.startingCharges,
     firestorm: SPELL_BY_ID.firestorm.startingCharges,
     volcano: SPELL_BY_ID.volcano.startingCharges,
@@ -2116,6 +2378,39 @@ export function createGeneralSystem(
     casterTeam: AllTeamId;
     embers: EarthquakeLavaEmber[];
   }
+  interface ErodeDebrisClod {
+    mesh: THREE.Mesh;
+    angle: number;
+    radiusFrac: number;
+    speed: number;
+    phase: number;
+    maxRise: number;
+  }
+  interface ActiveErodeHazard {
+    group: THREE.Group;
+    outerRing: THREE.Mesh;
+    innerRing: THREE.Mesh;
+    clods: ErodeDebrisClod[];
+    center: THREE.Vector3;
+    radius: number;
+    age: number;
+    duration: number;
+    nextPulseAt: number;
+    pulseIndex: number;
+    totalPulses: number;
+    seed: number;
+    comboMult: number;
+    drownedTotal: number;
+    submergedAny: boolean;
+    casterTeam: AllTeamId;
+    hooks: SpellCastHooks;
+  }
+  interface RecentEarthquakeZone {
+    x: number;
+    z: number;
+    radius: number;
+    expiresAt: number;
+  }
 
   // Soft feathered textures for Earthquake fault fissures so they blend seamlessly
   // into the translucent orange glow instead of appearing as flat rectangular strips.
@@ -2164,6 +2459,8 @@ export function createGeneralSystem(
   const activeFirestormBarrages: ActiveFirestormBarrage[] = [];
   const activeFirestormBurnZones: ActiveFirestormBurnZone[] = [];
   const activeVolcanoHazards: ActiveVolcanoHazard[] = [];
+  const activeErodeHazards: ActiveErodeHazard[] = [];
+  const recentEarthquakeZones: RecentEarthquakeZone[] = [];
   const floatingTexts: FloatingTextSprite[] = [];
   let nextEntitySeq = 1;
 
@@ -2218,6 +2515,9 @@ export function createGeneralSystem(
     activeFirestormBurnZones.length = 0;
     for (const v of activeVolcanoHazards) disposeSimpleHazardGroup(v.group);
     activeVolcanoHazards.length = 0;
+    for (const er of activeErodeHazards) disposeSimpleHazardGroup(er.group);
+    activeErodeHazards.length = 0;
+    recentEarthquakeZones.length = 0;
   };
 
   const spawnFirestormBurnZone = (
@@ -2896,6 +3196,97 @@ export function createGeneralSystem(
       embers,
       onCrackProgress,
     });
+    recentEarthquakeZones.push({
+      x: center.x,
+      z: center.z,
+      radius: Math.max(10.0, EARTHQUAKE_RADIUS * 1.35),
+      expiresAt: matchElapsed + 28.0,
+    });
+  };
+
+  const spawnErodeHazard = (
+    center: THREE.Vector3,
+    radius: number,
+    casterTeam: AllTeamId,
+    hooks: SpellCastHooks,
+    comboMult: number,
+  ) => {
+    const sCenter = terrain.sampleHeight(center.x, center.z);
+    const baseY = sCenter ? sCenter.y : center.y;
+    const g = new THREE.Group();
+    g.position.set(center.x, baseY, center.z);
+
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 0.78, radius * 1.02, 40),
+      new THREE.MeshBasicMaterial({
+        color: comboMult > 1.05 ? 0xffb36b : 0x7cb8ff,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.14;
+    g.add(outerRing);
+
+    const innerRing = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 0.28, radius * 0.54, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xc89d66,
+        transparent: true,
+        opacity: 0.36,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.16;
+    g.add(innerRing);
+
+    const clods: ErodeDebrisClod[] = [];
+    for (let i = 0; i < 16; i++) {
+      const isSurf = i % 3 === 0;
+      const clodMesh = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(isSurf ? 0.24 : 0.28, 0),
+        new THREE.MeshBasicMaterial({
+          color: isSurf ? 0x9bd4ff : i % 2 === 0 ? 0x8a6a47 : 0x5c4632,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        }),
+      );
+      g.add(clodMesh);
+      clods.push({
+        mesh: clodMesh,
+        angle: (i / 16) * Math.PI * 2,
+        radiusFrac: 0.18 + ((i * 37) % 100) / 120,
+        speed: (isSurf ? -1.4 : 1.15) * (0.85 + (i % 4) * 0.18),
+        phase: i * 1.17,
+        maxRise: 1.1 + (i % 4) * 0.38,
+      });
+    }
+
+    worldGroup.add(g);
+    activeErodeHazards.push({
+      group: g,
+      outerRing,
+      innerRing,
+      clods,
+      center: new THREE.Vector3(center.x, baseY, center.z),
+      radius,
+      age: 0,
+      duration: 5.0,
+      nextPulseAt: 0.0,
+      pulseIndex: 0,
+      totalPulses: 10,
+      seed: 1.1 + Math.random() * 97.3,
+      comboMult,
+      drownedTotal: 0,
+      submergedAny: false,
+      casterTeam,
+      hooks,
+    });
   };
 
   const setGeneralFacingToward = (dx: number, dz: number) => {
@@ -3516,26 +3907,55 @@ export function createGeneralSystem(
     hoverRing.visible = false;
     root.add(hoverRing);
 
+    const isElderBoss = Boolean(armageddonConfig && isGeneral && team === 2);
+    if (isElderBoss) {
+      sprite.scale.multiplyScalar(2.15);
+      hitMesh.scale.set(1.85, 2.0, 1.85);
+      hitMesh.position.y = 2.6;
+      sh.scale.setScalar(2.15);
+      const bossAuraRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.55, 2.15, 28),
+        new THREE.MeshBasicMaterial({
+          color: 0xff4b2b,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      bossAuraRing.rotation.x = -Math.PI / 2;
+      bossAuraRing.position.y = 0.08;
+      root.add(bossAuraRing);
+    }
+
     // Compact health bar (crimson for Team 2, golden-amber for Team 3, emerald for Team 4)
-    const maxHp = isGeneral ? ENEMY_GENERAL_MAX_HP : ENEMY_MAX_HP;
+    const maxHp = isElderBoss
+      ? Math.round(
+          ARMAGEDDON_ELDER_SHAMAN_BASE_HP +
+            Math.max(0, (armageddonConfig?.squadSize ?? 1) - 1) * 35,
+        )
+      : isGeneral
+        ? ENEMY_GENERAL_MAX_HP
+        : ENEMY_MAX_HP;
     const hpBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(isGeneral ? 1.35 : 1.15, 0.14),
+      new THREE.PlaneGeometry(isElderBoss ? 2.5 : isGeneral ? 1.35 : 1.15, isElderBoss ? 0.24 : 0.14),
       new THREE.MeshBasicMaterial({
         color: 0x1a0c0e,
         side: THREE.DoubleSide,
         depthTest: false,
       }),
     );
-    hpBg.position.set(0, isGeneral ? 2.95 : 2.65, 0);
+    hpBg.position.set(0, isElderBoss ? 5.65 : isGeneral ? 2.95 : 2.65, 0);
     hpBg.renderOrder = 10;
-    hpBg.visible = false;
+    hpBg.visible = isElderBoss;
     root.add(hpBg);
 
     const hpBarFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(isGeneral ? 1.28 : 1.08, 0.09),
+      new THREE.PlaneGeometry(isElderBoss ? 2.38 : isGeneral ? 1.28 : 1.08, isElderBoss ? 0.16 : 0.09),
       new THREE.MeshBasicMaterial({
-        color:
-          team === 2 && !isGeneral
+        color: isElderBoss
+          ? 0xff5a26
+          : team === 2 && !isGeneral
             ? 0xef5350
             : RIVAL_TEAM_NAMES[team].hpColor,
         side: THREE.DoubleSide,
@@ -3546,18 +3966,18 @@ export function createGeneralSystem(
     hpBg.add(hpBarFill);
 
     const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-    shieldMesh.position.y = isGeneral ? 1.25 : 1.1;
+    shieldMesh.position.y = isElderBoss ? 2.4 : isGeneral ? 1.25 : 1.1;
     shieldMesh.visible = false;
     shieldMesh.renderOrder = 5;
     const shieldFoot = new THREE.Mesh(shieldRimGeo, shieldRimMat);
-    shieldFoot.position.y = -(isGeneral ? 1.17 : 1.02);
+    shieldFoot.position.y = -(isElderBoss ? 2.25 : isGeneral ? 1.17 : 1.02);
     shieldMesh.add(shieldFoot);
     root.add(shieldMesh);
 
     worldGroup.add(root);
     enemies.set(id, {
       id,
-      label,
+      label: isElderBoss ? 'ELDER SHAMAN' : label,
       team,
       role: 'knight',
       isGeneral,
@@ -3587,10 +4007,10 @@ export function createGeneralSystem(
       hp: maxHp,
       maxHp,
       attackCooldown: 0,
-      blastCooldown: 1.5,
+      blastCooldown: isElderBoss ? 0.8 : 1.5,
       convertCooldown: 1.2,
-      lightningCooldown: 4.0,
-      earthquakeCooldown: 8.0,
+      lightningCooldown: isElderBoss ? 2.2 : 4.0,
+      earthquakeCooldown: isElderBoss ? 4.5 : 8.0,
       aiTask: 'idle',
       aiTargetBuildingId: null,
       aiBuildTargetPos: null,
@@ -3657,6 +4077,35 @@ export function createGeneralSystem(
     if (!s || !s.walkable) return false;
     spawnEnemy(x, z, false, false, 0, team);
     return true;
+  };
+
+  const promoteAiFollowerRole = (
+    e: EnemyEntity,
+    role: 'warrior' | 'firewarrior',
+  ) => {
+    if (e.isGeneral || e.role === role) return;
+    const atlas = aiSpecialistAtlases[e.team][role];
+    const mat = aiSpecialistMats[e.team][role];
+    if (e.spriteGeo) e.spriteGeo.dispose();
+    const newGeo = atlas.createSpriteGeometry();
+    e.spriteGeo = newGeo;
+    e.sprite.geometry = newGeo;
+    e.sprite.material = mat;
+    e.sprite.center.set(0.5, atlas.spriteCenterY);
+    e.sprite.scale.set(atlas.spriteScale, atlas.spriteScale, 1);
+    e.specialistCache.lastSlot = -1;
+    e.specialistCache.lastFlip = false;
+    atlas.applyFrameToGeometry(e.spriteGeo, e.specialistCache, 'stand', 0, false);
+
+    e.role = role;
+    const teamPrefix = RIVAL_TEAM_NAMES[e.team].prefix;
+    e.label = `${teamPrefix} ${role === 'warrior' ? 'Warrior' : 'Firewarrior'}`;
+    e.maxHp = role === 'warrior' ? WARRIOR_MAX_HP : FIREWARRIOR_MAX_HP;
+    e.hp = e.maxHp;
+    e.aiTask = 'idle';
+    e.aiTargetBuildingId = null;
+    e.aiBuildTargetPos = null;
+    e.aiWaypoints = [];
   };
 
   const syncEnemySpawnPoint = (ex: number, ez: number) => {
@@ -3806,14 +4255,37 @@ export function createGeneralSystem(
       enemyGeneralReincarnating = false;
       enemyReincarnateTimer = 0;
       enemyReincarnateBeamGroup.visible = false;
+      if (armageddonConfig && armageddonClearTimeMs === null) {
+        armageddonClearTimeMs = Math.max(1000, Math.round(armageddonElapsed * 1000));
+      }
       onNotice?.(
-        'Team 2 eliminated! All Red Knights and the Red Wizard are gone — Victory!',
+        armageddonConfig
+          ? 'ARMAGEDDON CONQUERED! Elder Shaman Temple toppled & Boss Tribe eliminated!'
+          : 'Team 2 eliminated! All Red Knights and the Red Wizard are gone — Victory!',
       );
     }
   };
 
   const triggerEnemyGeneralReincarnation = () => {
     lastPlayDeathCallback?.();
+    if (armageddonConfig) {
+      if (!elderTempleDestroyed && elderTempleHp > 0) {
+        enemyGeneralReincarnating = true;
+        enemyReincarnateTimer = 8.0; // Rapid boss reincarnation while Elder Temple stands!
+        enemyReincarnateBeamGroup.position.copy(elderTempleWorldPos);
+        enemyReincarnateBeamGroup.visible = true;
+        lastNoticeCallback?.(
+          'ELDER SHAMAN reincarnating at her Temple (8s)! Topple the Elder Temple to end her immortality!',
+        );
+        return;
+      }
+      // Once the Elder Temple is toppled, killing the Elder Shaman ends the Armageddon boss!
+      enemyGeneralReincarnating = false;
+      enemyReincarnateTimer = 0;
+      enemyReincarnateBeamGroup.visible = false;
+      endGameForTeam('team2', lastNoticeCallback ?? undefined);
+      return;
+    }
     if (countLiveTeam2Followers() > 0) {
       enemyGeneralReincarnating = true;
       enemyReincarnateTimer = GENERAL_REINCARNATION_SECONDS;
@@ -3936,7 +4408,54 @@ export function createGeneralSystem(
       ? customEnemyGeneralPos.z
       : enemySpawnPoint.z + 0.25;
     spawnEnemy(enemyGenX, enemyGenZ, true, false, 0, 2);
-    spawnRivalKnightsNearSpawn(2, enemySpawnPoint, RIVAL_STARTING_KNIGHTS);
+    spawnRivalKnightsNearSpawn(
+      2,
+      enemySpawnPoint,
+      armageddonConfig ? 6 : RIVAL_STARTING_KNIGHTS,
+    );
+
+    if (armageddonConfig) {
+      enemyTowerFireCooldowns.clear();
+      // Station an opening citadel defense garrison (Warriors at bridge choke points + Firewarriors on upper perimeter)
+      const citadelGuards: Array<{
+        ox: number;
+        oz: number;
+        role: 'warrior' | 'firewarrior';
+      }> = [
+        // South bridge choke point Warriors
+        { ox: -3.5, oz: 19.5, role: 'warrior' },
+        { ox: 3.5, oz: 19.5, role: 'warrior' },
+        // Southwest & Southeast bridge choke point Warriors
+        { ox: -18.5, oz: 12.0, role: 'warrior' },
+        { ox: 18.5, oz: 12.0, role: 'warrior' },
+        // Inner courtyard flank Warriors
+        { ox: -11.0, oz: 15.0, role: 'warrior' },
+        { ox: 11.0, oz: 15.0, role: 'warrior' },
+        // Elevated perimeter Firewarriors covering all approaches
+        { ox: -7.0, oz: 17.0, role: 'firewarrior' },
+        { ox: 7.0, oz: 17.0, role: 'firewarrior' },
+        { ox: -19.5, oz: 5.0, role: 'firewarrior' },
+        { ox: 19.5, oz: 5.0, role: 'firewarrior' },
+      ];
+      for (const g of citadelGuards) {
+        const gx = enemySpawnPoint.x + g.ox;
+        const gz = enemySpawnPoint.z + g.oz;
+        const s = terrain.sampleHeight(gx, gz);
+        if (!s || !s.walkable) continue;
+        const prevSize = enemies.size;
+        spawnEnemy(gx, gz, false, false, 0, 2);
+        const created =
+          enemies.size > prevSize
+            ? Array.from(enemies.values())[enemies.size - 1]
+            : null;
+        if (created) {
+          promoteAiFollowerRole(created, g.role);
+          created.aiTask = 'defend_base';
+          created.home.set(gx, s.y, gz);
+          created.patrolTarget.set(gx, s.y, gz);
+        }
+      }
+    }
 
     // Team 3 General (Sunlight Wizard) & starting Sunlight Knights
     const team3GenX = customTeam3GeneralPos
@@ -5348,6 +5867,276 @@ export function createGeneralSystem(
     return false;
   };
 
+  const damageElderTemple = (amount: number): boolean => {
+    if (!armageddonConfig || elderTempleDestroyed || amount <= 0) return false;
+    elderTempleHp = Math.max(0, elderTempleHp - amount);
+    if (elderTempleHpFill) {
+      const ratio = Math.max(0.01, elderTempleHp / Math.max(1, elderTempleMaxHp));
+      elderTempleHpFill.scale.x = ratio;
+      elderTempleHpFill.position.x = -(1 - ratio) * 2.0;
+    }
+    if (elderTempleHp <= 0) {
+      elderTempleDestroyed = true;
+      elderTempleGroup.visible = false;
+      spawnSpellVfx('earthquake', elderTempleWorldPos);
+      spawnSpellVfx('blast', elderTempleWorldPos);
+      spawnIncantationLabel(
+        'ELDER TEMPLE TOPPLED!',
+        elderTempleWorldPos,
+        '#ffd966',
+        5.5,
+      );
+      lastPlayWaveHornCallback?.();
+      lastNoticeCallback?.(
+        'ELDER SHAMAN TEMPLE TOPPLED! The Elder Shaman can no longer reincarnate — finish her off!',
+      );
+      if (!hasLiveTeamGeneral(2)) {
+        endGameForTeam('team2', lastNoticeCallback ?? undefined);
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const reflectEnemyFireball = (fb: ActiveFireball): boolean => {
+    if (fb.owner !== 'enemy' || fb.parried) return false;
+    if (
+      fb.spellKind !== 'blast' &&
+      fb.spellKind !== 'firewarrior_blast' &&
+      fb.spellKind !== 'earthquake'
+    ) {
+      return false;
+    }
+    const origTeam = (fb.casterTeam ?? 2) as RivalTeamId;
+    const origCasterPos = fb.casterOrigin.clone();
+    // Try to lock onto the enemy General of the casting tribe (or fallback to caster origin)
+    let targetEnemy: EnemyEntity | null = null;
+    for (const e of enemies.values()) {
+      if (e.alive && e.team === origTeam && e.isGeneral) {
+        targetEnemy = e;
+        break;
+      }
+    }
+    if (!targetEnemy) {
+      let bestD = 24;
+      for (const e of enemies.values()) {
+        if (!e.alive || e.team !== origTeam) continue;
+        const d = e.root.position.distanceTo(origCasterPos);
+        if (d < bestD) {
+          bestD = d;
+          targetEnemy = e;
+        }
+      }
+    }
+
+    fb.owner = 'player';
+    fb.casterTeam = 1;
+    fb.parried = true;
+    fb.casterOrigin.copy(fb.currentPos);
+    fb.age = 0;
+    fb.maxLifetime = 3.2;
+    fb.group.scale.multiplyScalar(1.25);
+    if (targetEnemy) {
+      fb.homingTarget = { kind: 'enemy', id: targetEnemy.id };
+      fb.targetPos.copy(targetEnemy.root.position);
+      fb.homingRange = 45;
+    } else {
+      fb.homingTarget = null;
+      fb.targetPos.copy(origCasterPos);
+    }
+
+    parriesCount++;
+    if (spellCharges.blast < SPELL_BY_ID.blast.maxCharges) {
+      spellCharges.blast = Math.min(
+        SPELL_BY_ID.blast.maxCharges,
+        spellCharges.blast + 1,
+      );
+    }
+    spawnSpellVfx('blast_trick', fb.currentPos);
+    spawnIncantationLabel(
+      fb.spellKind === 'earthquake' ? 'QUAKE PARRIED!' : 'SPELL PARRIED!',
+      fb.currentPos,
+      '#ffe57f',
+      2.2,
+    );
+    lastPlaySpellParryCallback?.();
+    return true;
+  };
+
+  const reflectEnemyLightningAtIndex = (idx: number): boolean => {
+    const strike = activeLightningStrikes[idx];
+    if (!strike || strike.owner !== 'enemy') return false;
+    const origTeam = (strike.casterTeam ?? 2) as RivalTeamId;
+    const reflectFrom = strike.targetPos.clone();
+    let reflectTarget = strike.originPos.clone();
+    for (const e of enemies.values()) {
+      if (e.alive && e.team === origTeam && e.isGeneral) {
+        reflectTarget = e.root.position.clone();
+        break;
+      }
+    }
+    disposeLightningStrike(strike);
+    activeLightningStrikes.splice(idx, 1);
+
+    parriesCount++;
+    if (spellCharges.blast < SPELL_BY_ID.blast.maxCharges) {
+      spellCharges.blast = Math.min(
+        SPELL_BY_ID.blast.maxCharges,
+        spellCharges.blast + 1,
+      );
+    }
+    spawnSpellVfx('blast_trick', reflectFrom);
+    spawnIncantationLabel('LIGHTNING PARRIED!', reflectFrom, '#7ef6ff', 2.6);
+    lastPlaySpellParryCallback?.();
+
+    queueLightningStrike(
+      'player',
+      reflectFrom,
+      reflectTarget,
+      0.22,
+      0,
+      {
+        onConvertWildman: () => {},
+      },
+      1,
+    );
+    return true;
+  };
+
+  const parrySpellsNearPoint = (center: THREE.Vector3, radius: number): number => {
+    let count = 0;
+    for (const fb of activeFireballs) {
+      if (fb.owner !== 'enemy' || fb.parried) continue;
+      if (
+        Math.hypot(fb.currentPos.x - center.x, fb.currentPos.z - center.z) <= radius
+      ) {
+        if (reflectEnemyFireball(fb)) count++;
+      }
+    }
+    for (let i = activeLightningStrikes.length - 1; i >= 0; i--) {
+      const st = activeLightningStrikes[i];
+      if (st.owner !== 'enemy') continue;
+      if (
+        Math.hypot(st.targetPos.x - center.x, st.targetPos.z - center.z) <= radius
+      ) {
+        if (reflectEnemyLightningAtIndex(i)) count++;
+      }
+    }
+    return count;
+  };
+
+  const triggerSpellParry = (): {
+    triggered: boolean;
+    parriedCount: number;
+    onCooldown?: boolean;
+    notice?: string;
+  } => {
+    if (status !== 'alive' || gameOver) {
+      return { triggered: false, parriedCount: 0 };
+    }
+    if (parryCooldownTimer > 0) {
+      return {
+        triggered: false,
+        parriedCount: 0,
+        onCooldown: true,
+        notice: `Spell Parry recharging (${parryCooldownTimer.toFixed(1)}s)...`,
+      };
+    }
+    parryActiveTimer = PARRY_WINDOW_SECONDS;
+    parryCooldownTimer = PARRY_COOLDOWN_SECONDS;
+    parryDomeGroup.visible = true;
+    const immediate = parrySpellsNearPoint(generalRoot.position, PARRY_RADIUS);
+    if (immediate > 0) {
+      return {
+        triggered: true,
+        parriedCount: immediate,
+        notice: `PERFECT PARRY! Reflected ${immediate} incoming enemy spell${immediate > 1 ? 's' : ''} (+1 Blast charge)!`,
+      };
+    }
+    spawnIncantationLabel('PARRY WARD!', generalRoot.position, '#ffe57f', 2.8);
+    return {
+      triggered: true,
+      parriedCount: 0,
+      notice: 'Arcane Parry Ward raised (0.55s deflect window)!',
+    };
+  };
+
+  const applyCounterSculptImpact = (
+    castPos: THREE.Vector3,
+    radius: number,
+    kind: 'trench' | 'bridge',
+  ): { drowned: number; staggered: number } => {
+    const seaWord = terrain.getLevelMap().seaLevelWord;
+    const wY = terrain.getLevelMap().waterY;
+    let drowned = 0;
+    let staggered = 0;
+
+    for (const enemy of Array.from(enemies.values())) {
+      if (!enemy.alive || allyTeams[enemy.team]) continue;
+      const d = Math.hypot(
+        enemy.root.position.x - castPos.x,
+        enemy.root.position.z - castPos.z,
+      );
+      if (d > radius + 0.8) continue;
+
+      const s = terrain.sampleHeight(enemy.root.position.x, enemy.root.position.z);
+      const nowOverWater = !s || s.word <= seaWord + 8;
+      enemy.lastAttackerTeam = 1;
+
+      if (nowOverWater) {
+        drowned++;
+        spawnWaterSplash(enemy.root.position.x, wY, enemy.root.position.z);
+        if (!enemy.isGeneral) {
+          // Enemy raiders plunge straight into the drowning trench or collapsed bridge!
+          enemy.alive = false;
+          if (selectedEnemyId === enemy.id) selectedEnemyId = null;
+          if (hoveredEnemyId === enemy.id) hoveredEnemyId = null;
+          disposeEnemyEntity(enemy);
+          enemies.delete(enemy.id);
+        } else {
+          // Enemy Shaman / Elder Boss plunges into the sea!
+          launchAirborne(
+            enemy.airborne,
+            enemy.root.position.y + 0.35,
+            (enemy.root.position.x - castPos.x) * 0.25,
+            (enemy.root.position.z - castPos.z) * 0.25,
+            1.4,
+            3.2,
+            0,
+            true,
+          );
+        }
+      } else if (s) {
+        // Stagger raiders caught on the newly carved trench slope
+        staggered++;
+        enemy.root.position.y = s.y;
+        enemy.aiWaypoints = [];
+        launchAirborne(
+          enemy.airborne,
+          s.y,
+          castPos.x - enemy.root.position.x,
+          castPos.z - enemy.root.position.z,
+          4.2,
+          5.8,
+          0,
+          true,
+        );
+      }
+    }
+
+    if (drowned > 0 || staggered > 0) {
+      counterSculptCount += drowned + staggered;
+      spawnIncantationLabel(
+        kind === 'bridge' ? 'BRIDGE COLLAPSED!' : 'TRENCH DROP!',
+        castPos,
+        kind === 'bridge' ? '#ffd966' : '#7cb8ff',
+        2.9,
+      );
+      lastPlayCounterSculptCallback?.();
+    }
+    return { drowned, staggered };
+  };
+
   const executeSpellCast = (
     spellId: SpellId,
     targetPoint: THREE.Vector3,
@@ -5451,6 +6240,11 @@ export function createGeneralSystem(
         ? `"Tsunama!" Convert orb locked onto Wildman!`
         : `"Tsunama!" Convert orb launched!`;
     } else if (spellId === 'blast') {
+      // Active Spell Counter-Parry: casting Blast into incoming spells deflects them back!
+      const parriedNearSelf = parrySpellsNearPoint(generalRoot.position, 6.8);
+      const parriedNearTarget = parrySpellsNearPoint(castPos, 4.5);
+      const totalParried = parriedNearSelf + parriedNearTarget;
+
       const fireball = launchBlastFireball(
         'player',
         launchOrigin,
@@ -5463,10 +6257,18 @@ export function createGeneralSystem(
       if (homingTarget) {
         fireball.homingRange = getEffectiveSpellRange(spellId);
       }
-      notice = homingTarget
-        ? `"Ta-ka!" Homing Blast locked onto target!`
-        : `"Ta-ka!" Splash Blast launched!`;
+      notice =
+        totalParried > 0
+          ? `BLAST PARRY! Reflected ${totalParried} hostile spell${totalParried > 1 ? 's' : ''} back at the caster!`
+          : homingTarget
+            ? `"Ta-ka!" Homing Blast locked onto target!`
+            : `"Ta-ka!" Splash Blast launched!`;
     } else if (spellId === 'lightning') {
+      // Active Lightning Counter-Parry: intercept incoming enemy Lightning telegraphs or projectiles!
+      const parriedNearSelf = parrySpellsNearPoint(generalRoot.position, 7.2);
+      const parriedNearTarget = parrySpellsNearPoint(castPos, 6.2);
+      const totalParried = parriedNearSelf + parriedNearTarget;
+
       // Lightning uses the same crisp travel delay timing as Blast
       const castDist = Math.hypot(
         castPos.x - generalRoot.position.x,
@@ -5481,7 +6283,10 @@ export function createGeneralSystem(
         0,
         hooks,
       );
-      notice = `"Shoka!" Lightning called down (${strikeDelay.toFixed(2)}s strike delay)!`;
+      notice =
+        totalParried > 0
+          ? `LIGHTNING PARRY! Reflected ${totalParried} hostile spell${totalParried > 1 ? 's' : ''} and called down sky fire!`
+          : `"Shoka!" Lightning called down (${strikeDelay.toFixed(2)}s strike delay)!`;
     } else if (spellId === 'landbridge') {
       launchBlastFireball(
         'player',
@@ -5510,25 +6315,61 @@ export function createGeneralSystem(
       spawnSwarmCloud(castPos, def.effectRadius, 1, hooks);
       notice = `"Vunaga!" Swarm unleashed — flushing enemies out of Huts and scattering defenders!`;
     } else if (spellId === 'erode') {
-      const erodeRes = terrain.castErode(castPos.x, castPos.z, def.effectRadius);
+      // Check Earthquake + Erode combo: casting Erode onto recently fractured high ground compounds erosion!
+      let comboMult = 1.0;
+      for (const hz of activeEarthquakeHazards) {
+        if (
+          Math.hypot(castPos.x - hz.center.x, castPos.z - hz.center.z) <=
+          hz.lavaRadius + def.effectRadius * 0.75
+        ) {
+          comboMult = 1.48;
+          break;
+        }
+      }
+      if (comboMult === 1.0) {
+        for (const rz of recentEarthquakeZones) {
+          if (
+            matchElapsed <= rz.expiresAt &&
+            Math.hypot(castPos.x - rz.x, castPos.z - rz.z) <=
+              rz.radius + def.effectRadius * 0.75
+          ) {
+            comboMult = 1.45;
+            break;
+          }
+        }
+      }
+
+      spawnErodeHazard(castPos, def.effectRadius, 1, hooks, comboMult);
       spawnSpellVfx('water_splash', castPos);
-      syncGeneralSample();
-      hooks.onLandbridgeComplete?.();
-      notice = erodeRes.sunkToWater
-        ? `"Erode!" Land washed into the sea — sinking coastal foundations!`
-        : erodeRes.modified
-          ? `"Erode!" Earth collapsed downward toward sea level!`
-          : `"Erode!" Terrain is already below sea level.`;
+      if (comboMult > 1.05) {
+        spawnIncantationLabel(
+          'SEISMIC EROSION COMBO!',
+          castPos,
+          '#ffb86b',
+          3.1,
+        );
+      }
+      notice =
+        comboMult > 1.05
+          ? `"Kwa-sa!" Earthquake + Erode combo! Fractured ground is crumbling rapidly over 5s!`
+          : `"Kwa-sa!" Erode weathering the land unevenly over 5s — foundations cracking and sinking!`;
     } else if (spellId === 'flatten') {
       const flatRes = terrain.castFlatten(castPos.x, castPos.z, def.effectRadius);
-      spawnSpellVfx('landbridge', castPos);
+      spawnSpellVfx(flatRes.bridgeCollapsed ? 'water_splash' : 'landbridge', castPos);
       syncGeneralSample();
       hooks.onLandbridgeComplete?.();
-      notice = flatRes.raisedShore
-        ? `"Tusa!" Shoreline raised and flattened into buildable ground!`
-        : flatRes.modified
-          ? `"Tusa!" Terrain flattened into buildable ground!`
-          : `"Tusa!" Ground is already flat (or cast near a shoreline to raise land).`;
+      const sculptHit = flatRes.bridgeCollapsed
+        ? applyCounterSculptImpact(castPos, def.effectRadius, 'bridge')
+        : { drowned: 0, staggered: 0 };
+      notice = flatRes.bridgeCollapsed
+        ? sculptHit.drowned > 0
+          ? `BRIDGE COLLAPSED! Flattened causeway dropped ${sculptHit.drowned} foe${sculptHit.drowned > 1 ? 's' : ''} straight into the sea!`
+          : `"Flatten!" Narrow landbridge collapsed into the sea!`
+        : flatRes.raisedShore
+          ? `"Tusa!" Shoreline raised and flattened into buildable ground!`
+          : flatRes.modified
+            ? `"Tusa!" Terrain flattened into buildable ground!`
+            : `"Tusa!" Ground is already flat (or cast on a bridge/shoreline).`;
     } else if (spellId === 'firestorm') {
       spawnSpellVfx('blast', castPos);
       activeFirestormBarrages.push({
@@ -5540,10 +6381,30 @@ export function createGeneralSystem(
         casterTeam: 1,
         hooks,
       });
+      if (
+        armageddonConfig &&
+        !elderTempleDestroyed &&
+        Math.hypot(
+          castPos.x - elderTempleWorldPos.x,
+          castPos.z - elderTempleWorldPos.z,
+        ) <= def.effectRadius + 4.5
+      ) {
+        damageElderTemple(38);
+      }
       notice = `"Firo!" Blazing Firestorm meteor barrage raining from the sky!`;
     } else if (spellId === 'volcano') {
       spawnSpellVfx('earthquake', castPos);
       spawnVolcanoEruption(castPos, 1, hooks);
+      if (
+        armageddonConfig &&
+        !elderTempleDestroyed &&
+        Math.hypot(
+          castPos.x - elderTempleWorldPos.x,
+          castPos.z - elderTempleWorldPos.z,
+        ) <= def.effectRadius + 5.0
+      ) {
+        damageElderTemple(65);
+      }
       notice = `"Vol-ka!" Cataclysmic Volcano erupted!`;
     } else if (spellId === 'earthquake') {
       launchBlastFireball(
@@ -5736,7 +6597,11 @@ export function createGeneralSystem(
     enemy.combatHpTimer = 2.4;
     const pct = enemy.hp / enemy.maxHp;
     enemy.hpBarFill.scale.x = Math.max(0.001, pct);
-    const halfWidth = enemy.isGeneral ? 0.64 : 0.54;
+    const halfWidth = isElderShamanBoss(enemy)
+      ? 1.19
+      : enemy.isGeneral
+        ? 0.64
+        : 0.54;
     enemy.hpBarFill.position.x = -(1 - pct) * halfWidth;
 
     if (enemy.isGeneral && enemy.hp > 0 && amount > 0) {
@@ -6125,6 +6990,41 @@ export function createGeneralSystem(
     airborne.fromHostileBlast = fromHostileBlast;
   };
 
+  const launchEnemyAirborne = (
+    enemy: EnemyEntity,
+    dirX: number,
+    dirZ: number,
+    horizontalSpeed: number,
+    verticalSpeed: number,
+    fallDamage: number,
+    fromHostileBlast: boolean,
+  ) => {
+    const isElder = isElderShamanBoss(enemy);
+    const hSpeed = isElder
+      ? horizontalSpeed * ELDER_BOSS_KNOCKBACK_MULT
+      : horizontalSpeed;
+    const vSpeed = isElder
+      ? verticalSpeed * ELDER_BOSS_LAUNCH_VY_MULT
+      : verticalSpeed;
+    const fDmg = isElder
+      ? fallDamage * ELDER_BOSS_FALL_DAMAGE_MULT
+      : fallDamage;
+    launchAirborne(
+      enemy.airborne,
+      enemy.root.position.y,
+      dirX,
+      dirZ,
+      hSpeed,
+      vSpeed,
+      fDmg,
+      fromHostileBlast,
+    );
+    if (isElder && fromHostileBlast && elderHeavyLabelCooldown <= 0) {
+      elderHeavyLabelCooldown = 1.6;
+      spawnIncantationLabel('HEAVY GRAVITY!', enemy.root.position, '#fbbf24', 5.2);
+    }
+  };
+
   const handleGeneralKilled = (
     context: GeneralUpdateContext,
     cause?: string,
@@ -6180,6 +7080,9 @@ export function createGeneralSystem(
     lastPlayGeneralScreamCallback = context.onPlayGeneralScream ?? null;
     lastGainManaCallback = context.onGainMana ?? null;
     lastExitGuardTowerCallback = context.onGeneralExitGuardTower ?? null;
+    lastPlaySpellParryCallback = context.onPlaySpellParry ?? null;
+    lastPlayCounterSculptCallback = context.onPlayCounterSculpt ?? null;
+    lastPlayWaveHornCallback = context.onPlayWaveHorn ?? null;
     const dt = Math.min(delta, 0.08);
     generalScreamCooldown = Math.max(0, generalScreamCooldown - dt);
     generalCloseEncounterScreamCooldown = Math.max(
@@ -6187,6 +7090,249 @@ export function createGeneralSystem(
       generalCloseEncounterScreamCooldown - dt,
     );
     rivalGeneralScreamCooldown = Math.max(0, rivalGeneralScreamCooldown - dt);
+    elderHeavyLabelCooldown = Math.max(0, elderHeavyLabelCooldown - dt);
+
+    // Spell Parry Reflex Dome cooldown & active continuous deflection window
+    parryCooldownTimer = Math.max(0, parryCooldownTimer - dt);
+    if (parryActiveTimer > 0) {
+      parryActiveTimer = Math.max(0, parryActiveTimer - dt);
+      parryDomeGroup.visible = status === 'alive' && parryActiveTimer > 0;
+      const pulse = 0.92 + Math.sin(elapsed * 26) * 0.1;
+      parrySphereMesh.scale.setScalar(pulse);
+      parryRingMesh.rotation.z = elapsed * 5.2;
+      if (status === 'alive') {
+        const deflected = parrySpellsNearPoint(generalRoot.position, PARRY_RADIUS);
+        if (deflected > 0) {
+          context.onNotice(
+            `PARRY REFLECTED ${deflected} enemy spell${deflected > 1 ? 's' : ''} (+1 Blast charge)!`,
+          );
+        }
+      }
+    } else {
+      parryDomeGroup.visible = false;
+    }
+
+    // Armageddon Hut 6 Runtime: 10-minute timer, deterministic synchronized waves, and Elder Temple siege
+    if (armageddonConfig && !gameOver) {
+      armageddonElapsed += dt;
+      if (armageddonElapsed >= armageddonConfig.durationSeconds) {
+        endGameForTeam('team1', context.onNotice);
+        context.onNotice(
+          '10:00 Armageddon Timer expired! The Elder Shaman overwhelmed the island.',
+        );
+      }
+
+      // Animate & billboard Elder Shaman's Temple crystal + HP bar
+      if (!elderTempleDestroyed && elderTempleGroup.visible) {
+        if (elderTempleCrystal) {
+          elderTempleCrystal.rotation.y = elapsed * 1.45;
+          elderTempleCrystal.position.y = 7.8 + Math.sin(elapsed * 3.1) * 0.32;
+        }
+        if (elderTempleRing) {
+          const sPulse = 1 + Math.sin(elapsed * 3.8) * 0.06;
+          elderTempleRing.scale.setScalar(sPulse);
+        }
+        if (elderTempleHpBg) {
+          elderTempleHpBg.quaternion.copy(camera.quaternion);
+        }
+        // Allied outdoor Knights / Warriors / Firewarriors & allied AI units siege the Elder Temple when close!
+        elderTempleSiegeAccum += dt;
+        if (elderTempleSiegeAccum >= 0.65) {
+          elderTempleSiegeAccum = 0;
+          let siegeDmg = 0;
+          for (const k of context.outdoorKnights) {
+            if (
+              Math.hypot(
+                k.position.x - elderTempleWorldPos.x,
+                k.position.z - elderTempleWorldPos.z,
+              ) <= 6.2
+            ) {
+              siegeDmg += 3.2;
+            }
+          }
+          for (const ally of enemies.values()) {
+            if (!ally.alive || ally.team === 2 || !allyTeams[ally.team]) continue;
+            if (
+              Math.hypot(
+                ally.root.position.x - elderTempleWorldPos.x,
+                ally.root.position.z - elderTempleWorldPos.z,
+              ) <= 6.8
+            ) {
+              siegeDmg += ally.role === 'firewarrior' ? 3.5 : 2.2;
+            }
+          }
+          if (siegeDmg > 0) {
+            damageElderTemple(siegeDmg);
+          }
+        }
+      }
+
+      // Synchronized deterministic wave timer (identical for every challenger on the daily seed!)
+      if (!gameOver && armageddonElapsed >= armageddonNextWaveAt) {
+        armageddonWaveNumber++;
+        armageddonNextWaveAt += ARMAGEDDON_WAVE_INTERVAL_SECONDS;
+        const spec = getArmageddonWaveSpec(
+          armageddonWaveNumber,
+          armageddonConfig.squadSize,
+        );
+        const totalWaveUnits = spec.warriors + spec.firewarriors;
+        const spawnWaveUnit = (
+          role: 'warrior' | 'firewarrior',
+          idxOffset: number,
+        ) => {
+          // Spread wave spawns across the southern citadel front so units never stack on one tile
+          const spreadT =
+            totalWaveUnits <= 1 ? 0.5 : idxOffset / (totalWaveUnits - 1);
+          const arcAng = THREE.MathUtils.lerp(
+            Math.PI * 0.22,
+            Math.PI * 0.78,
+            spreadT,
+          );
+          const ringRad = 15.5 + (idxOffset % 3) * 2.4;
+          let sx = enemySpawnPoint.x + Math.cos(arcAng) * ringRad;
+          let sz = enemySpawnPoint.z + Math.sin(arcAng) * ringRad;
+          let s = terrain.sampleHeight(sx, sz);
+          if (!s || !s.walkable) {
+            const fallbackAng = (idxOffset * 2.39996) % (Math.PI * 2);
+            sx = enemySpawnPoint.x + Math.cos(fallbackAng) * 7.5;
+            sz = enemySpawnPoint.z + Math.sin(fallbackAng) * 7.5;
+            s = terrain.sampleHeight(sx, sz);
+          }
+          const prevSize = enemies.size;
+          spawnEnemy(sx, sz, false, false, 0, 2);
+          const created =
+            enemies.size > prevSize
+              ? Array.from(enemies.values())[enemies.size - 1]
+              : null;
+          if (created) {
+            promoteAiFollowerRole(created, role);
+            created.aiTask = 'attack_march';
+            created.waitTimer = 0;
+            // Spread rush targets slightly around the player/allied bases so Warriors & Firewarriors advance in a clean front
+            const jitterAng = idxOffset * 2.1;
+            const jitterR = 2.0 + (idxOffset % 3) * 1.4;
+            const baseTarget =
+              idxOffset % 4 === 2
+                ? team3SpawnPoint
+                : idxOffset % 4 === 3
+                  ? team4SpawnPoint
+                  : spawnPoint;
+            const rushGoal = new THREE.Vector3(
+              baseTarget.x + Math.cos(jitterAng) * jitterR,
+              baseTarget.y,
+              baseTarget.z + Math.sin(jitterAng) * jitterR,
+            );
+            created.patrolTarget.copy(rushGoal);
+            const rushPath = terrain.buildPath(created.root.position, rushGoal);
+            if (rushPath.length > 0) {
+              created.aiWaypoints = rushPath;
+            }
+          }
+        };
+        let unitIdx = 0;
+        for (let w = 0; w < spec.warriors; w++)
+          spawnWaveUnit('warrior', unitIdx++);
+        for (let fw = 0; fw < spec.firewarriors; fw++)
+          spawnWaveUnit('firewarrior', unitIdx++);
+
+        lastPlayWaveHornCallback?.();
+        spawnIncantationLabel(
+          `WAVE ${spec.waveNumber}: ${spec.title.toUpperCase()}!`,
+          elderTempleWorldPos,
+          '#ff6a33',
+          5.0,
+        );
+        context.onNotice(
+          `WAVE ${spec.waveNumber} (${spec.title}): ${spec.warriors} Warriors & ${spec.firewarriors} Firewarriors rushing from the Elder Citadel!`,
+        );
+      }
+    }
+
+    // Rival Firewarrior Guard Tower Perimeter Artillery:
+    // Any completed rival guard tower garrisoned with a Firewarrior rains elevated Blasts on approaching hostiles!
+    if (!gameOver && context.buildings && context.buildings.length > 0) {
+      const liveTowerIds = new Set<string>();
+      for (const b of context.buildings) {
+        if (
+          b.team < 2 ||
+          b.stage <= 0 ||
+          b.kind !== 'guard_tower' ||
+          b.garrisonRole !== 'firewarrior'
+        ) {
+          continue;
+        }
+        liveTowerIds.add(b.id);
+        const prevCd = enemyTowerFireCooldowns.get(b.id) ?? 0.6 + Math.random() * 1.0;
+        const nextCd = prevCd - dt;
+        if (nextCd > 0) {
+          enemyTowerFireCooldowns.set(b.id, nextCd);
+          continue;
+        }
+        const towerTop = new THREE.Vector3(
+          b.position.x,
+          b.position.y + 4.4,
+          b.position.z,
+        );
+        const hillBonus = THREE.MathUtils.clamp(
+          Math.max(0, towerTop.y - 2.2) * FIREWARRIOR_BLAST_HILL_BONUS_PER_Y,
+          0,
+          FIREWARRIOR_BLAST_MAX_HILL_BONUS + 4.5,
+        );
+        const towerRange = FIREWARRIOR_BLAST_BASE_RANGE + 8.5 + hillBonus;
+        let bestTarget: THREE.Vector3 | null = null;
+        let bestDist = towerRange;
+
+        const towerHostileToPlayer = !areTeamsAllied(b.team, 1);
+        if (
+          towerHostileToPlayer &&
+          status === 'alive' &&
+          garrisonedBuildingKind !== 'hut'
+        ) {
+          const dg = Math.hypot(
+            generalRoot.position.x - b.position.x,
+            generalRoot.position.z - b.position.z,
+          );
+          if (dg <= bestDist) {
+            bestDist = dg;
+            bestTarget = generalRoot.position;
+          }
+        }
+        if (towerHostileToPlayer) {
+          for (const k of context.outdoorKnights) {
+            const dk = Math.hypot(
+              k.position.x - b.position.x,
+              k.position.z - b.position.z,
+            );
+            if (dk < bestDist) {
+              bestDist = dk;
+              bestTarget = k.position;
+            }
+          }
+        }
+        for (const other of enemies.values()) {
+          if (!other.alive || areTeamsAllied(b.team, other.team)) continue;
+          const dr = Math.hypot(
+            other.root.position.x - b.position.x,
+            other.root.position.z - b.position.z,
+          );
+          if (dr < bestDist) {
+            bestDist = dr;
+            bestTarget = other.root.position;
+          }
+        }
+
+        if (bestTarget) {
+          enemyTowerFireCooldowns.set(b.id, 2.45 + Math.random() * 0.45);
+          context.onPlayEnemyBlast?.(towerTop);
+          launchFirewarriorBlast(b.team, towerTop, bestTarget);
+        } else {
+          enemyTowerFireCooldowns.set(b.id, 0.35);
+        }
+      }
+      for (const id of Array.from(enemyTowerFireCooldowns.keys())) {
+        if (!liveTowerIds.has(id)) enemyTowerFireCooldowns.delete(id);
+      }
+    }
     const prevPlayerGeneralHp = hp;
     const wasPlayerGeneralAirborne = generalAirborne.active;
     const emitSpatialPunch = (worldPos: THREE.Vector3) => {
@@ -7175,9 +8321,9 @@ export function createGeneralSystem(
       }
     }
 
-    // Team 2 Red Wizard Reincarnation & Elimination Check
+    // Team 2 Red Wizard / Elder Shaman Reincarnation & Elimination Check
     if (enemyGeneralReincarnating) {
-      if (countLiveTeam2Followers() <= 0) {
+      if (armageddonConfig ? elderTempleDestroyed : countLiveTeam2Followers() <= 0) {
         endGameForTeam('team2', context.onNotice);
       } else {
         enemyReincarnateTimer -= dt;
@@ -7187,9 +8333,15 @@ export function createGeneralSystem(
           enemyGeneralReincarnating = false;
           enemyReincarnateTimer = 0;
           enemyReincarnateBeamGroup.visible = false;
-          spawnEnemy(enemySpawnPoint.x, enemySpawnPoint.z + 0.25, true, true, 0, 2);
+          const spawnX = armageddonConfig ? elderTempleWorldPos.x : enemySpawnPoint.x;
+          const spawnZ = armageddonConfig
+            ? elderTempleWorldPos.z + 2.4
+            : enemySpawnPoint.z + 0.25;
+          spawnEnemy(spawnX, spawnZ, true, true, 0, 2);
           context.onNotice(
-            "Team 2's Red Wizard has reincarnated at her Spawn Point!",
+            armageddonConfig
+              ? 'ELDER SHAMAN has reincarnated at the Temple! Topple the Temple to end her reign!'
+              : "Team 2's Red Wizard has reincarnated at her Spawn Point!",
           );
         }
       }
@@ -7197,7 +8349,7 @@ export function createGeneralSystem(
       !gameOver &&
       team2HadUnits &&
       !hasLiveTeamGeneral(2) &&
-      countLiveTeam2Followers() <= 0
+      (armageddonConfig ? elderTempleDestroyed : countLiveTeam2Followers() <= 0)
     ) {
       endGameForTeam('team2', context.onNotice);
     }
@@ -7276,14 +8428,20 @@ export function createGeneralSystem(
       let completedWarriorHuts = 0;
       let firewarriorHutsTotal = 0;
       let completedFirewarriorHuts = 0;
+      let completedTowers = 0;
+      let garrisonedFirewarriorTowers = 0;
       const unfinished: AiBuildingInfo[] = [];
       const upgradeableHuts: AiBuildingInfo[] = [];
+      const completedHutList: AiBuildingInfo[] = [];
+      const completedTowerList: AiBuildingInfo[] = [];
+      const ungarrisonedTowers: AiBuildingInfo[] = [];
       for (const b of allBuildings) {
         if (b.team !== team) continue;
         if (b.kind === 'hut') {
           hutsTotal++;
           if (b.stage > 0) {
             completedHuts++;
+            completedHutList.push(b);
             hutStageSum += b.stage;
             housedOccupants += b.enemyOccupants ?? 1;
             if (
@@ -7298,7 +8456,17 @@ export function createGeneralSystem(
           }
         } else if (b.kind === 'guard_tower') {
           towersTotal++;
-          if (b.stage === 0) unfinished.push(b);
+          if (b.stage === 0) {
+            unfinished.push(b);
+          } else {
+            completedTowers++;
+            completedTowerList.push(b);
+            if (b.garrisonRole === 'firewarrior') {
+              garrisonedFirewarriorTowers++;
+            } else if (!b.garrisonRole) {
+              ungarrisonedTowers.push(b);
+            }
+          }
         } else if (b.kind === 'warrior_hut') {
           warriorHutsTotal++;
           if (b.stage > 0) completedWarriorHuts++;
@@ -7315,12 +8483,17 @@ export function createGeneralSystem(
         hutStageSum,
         housedOccupants,
         towersTotal,
+        completedTowers,
+        garrisonedFirewarriorTowers,
         warriorHutsTotal,
         completedWarriorHuts,
         firewarriorHutsTotal,
         completedFirewarriorHuts,
         unfinished,
         upgradeableHuts,
+        completedHutList,
+        completedTowerList,
+        ungarrisonedTowers,
       };
     };
 
@@ -7341,35 +8514,6 @@ export function createGeneralSystem(
       }
     }
 
-    const promoteAiFollowerRole = (
-      e: EnemyEntity,
-      role: 'warrior' | 'firewarrior',
-    ) => {
-      if (e.isGeneral || e.role === role) return;
-      const atlas = aiSpecialistAtlases[e.team][role];
-      const mat = aiSpecialistMats[e.team][role];
-      if (e.spriteGeo) e.spriteGeo.dispose();
-      const newGeo = atlas.createSpriteGeometry();
-      e.spriteGeo = newGeo;
-      e.sprite.geometry = newGeo;
-      e.sprite.material = mat;
-      e.sprite.center.set(0.5, atlas.spriteCenterY);
-      e.sprite.scale.set(atlas.spriteScale, atlas.spriteScale, 1);
-      e.specialistCache.lastSlot = -1;
-      e.specialistCache.lastFlip = false;
-      atlas.applyFrameToGeometry(e.spriteGeo, e.specialistCache, 'stand', 0, false);
-
-      e.role = role;
-      const teamPrefix = RIVAL_TEAM_NAMES[e.team].prefix;
-      e.label = `${teamPrefix} ${role === 'warrior' ? 'Warrior' : 'Firewarrior'}`;
-      e.maxHp = role === 'warrior' ? WARRIOR_MAX_HP : FIREWARRIOR_MAX_HP;
-      e.hp = e.maxHp;
-      e.aiTask = 'idle';
-      e.aiTargetBuildingId = null;
-      e.aiBuildTargetPos = null;
-      e.aiWaypoints = [];
-    };
-
     const hasBuildingNear = (x: number, z: number, minDist: number): boolean => {
       for (const b of allBuildings) {
         if (Math.hypot(b.position.x - x, b.position.z - z) < minDist) {
@@ -7379,69 +8523,135 @@ export function createGeneralSystem(
       return false;
     };
 
+    const getNearestHostileBase = (team: RivalTeamId): THREE.Vector3 => {
+      const home = getTribeSpawnPoint(team);
+      let bestTarget: THREE.Vector3 | null = null;
+      let bestDist = Infinity;
+
+      // Check Team 1 (player) base if hostile
+      if (!areTeamsAllied(team, 1)) {
+        const d = home.distanceTo(spawnPoint);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = spawnPoint;
+        }
+      }
+
+      // Check all active hostile rival bases
+      for (const otherTeam of ALL_RIVAL_TEAMS) {
+        if (otherTeam === team || areTeamsAllied(team, otherTeam)) continue;
+        if (
+          otherTeam >= 5 &&
+          !extraReincarnateBeams[otherTeam as ExtraRivalTeamId].active
+        ) {
+          continue;
+        }
+        const otherPos = getTribeSpawnPoint(otherTeam);
+        const d = home.distanceTo(otherPos);
+        if (d > 4 && d < bestDist) {
+          bestDist = d;
+          bestTarget = otherPos;
+        }
+      }
+
+      return (
+        bestTarget ?? new THREE.Vector3(LEVEL1_CENTER_X, home.y, LEVEL1_CENTER_Z)
+      );
+    };
+
     const pickHomeHutCandidate = (
       team: RivalTeamId,
       cursor: number,
     ): THREE.Vector3 | null => {
       const home = getTribeSpawnPoint(team);
-      // Dense multi-ring expansion grid across each tribe's enlarged plateau & shoulders (supports 40+ huts for 199 pop!)
-      const offsets: Array<[number, number]> = [];
-      const ringCoords = [
-        -48, -42, -36, -30, -24, -18, -12, -6, 0, 6, 12, 18, 24, 30, 36, 42, 48,
-      ];
-      for (const ox of ringCoords) {
-        for (const oz of ringCoords) {
+      const stats = getTeamBuildingCounts(team);
+
+      const isGoodHutPlot = (tx: number, tz: number): THREE.Vector3 | null => {
+        const s = terrain.sampleHeight(tx, tz);
+        if (!s || !s.walkable || s.normal.y < 0.88) return null;
+        if (Math.hypot(tx - home.x, tz - home.z) < 5.6) return null;
+        if (hasBuildingNear(tx, tz, 5.75)) return null;
+        const pos = new THREE.Vector3(tx, s.y, tz);
+        if (terrain.buildPath(home, pos).length === 0) return null;
+        return pos;
+      };
+
+      // Stage 1: Build the first 8-12 huts tightly around the tribe's Reincarnation Site!
+      const innerOffsets: Array<[number, number]> = [];
+      const innerCoords = [-24, -18, -12, -6, 0, 6, 12, 18, 24];
+      for (const ox of innerCoords) {
+        for (const oz of innerCoords) {
           const dist = Math.hypot(ox, oz);
-          if (dist < 6.4 || dist > 54) continue;
-          offsets.push([ox, oz]);
+          if (dist < 6.0 || dist > 25.5) continue;
+          innerOffsets.push([ox, oz]);
         }
       }
-      offsets.sort(
+      innerOffsets.sort(
         (a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]),
       );
 
-      for (let i = 0; i < offsets.length; i++) {
-        const [ox, oz] = offsets[(i + cursor) % offsets.length];
-        const tx = home.x + ox;
-        const tz = home.z + oz;
-        const s = terrain.sampleHeight(tx, tz);
-        if (!s || !s.walkable) continue;
-        if (hasBuildingNear(tx, tz, 5.9)) continue;
-        return new THREE.Vector3(tx, s.y, tz);
-      }
-
-      // If home plateau fills up late-game, keep expanding huts around built Guard Towers & forward huts!
-      const anchorBuildings = allBuildings.filter(
-        (b) =>
-          b.team === team &&
-          b.stage > 0 &&
-          (b.kind === 'guard_tower' || b.kind === 'hut'),
-      );
-      const localRing: Array<[number, number]> = [
-        [7, 0],
-        [-7, 0],
-        [0, 7],
-        [0, -7],
-        [7, 7],
-        [-7, 7],
-        [7, -7],
-        [-7, -7],
-        [13, 0],
-        [-13, 0],
-        [0, 13],
-        [0, -13],
-      ];
-      for (let a = 0; a < anchorBuildings.length; a++) {
-        const anchor = anchorBuildings[(a + cursor) % anchorBuildings.length];
-        for (const [ox, oz] of localRing) {
-          const tx = anchor.position.x + ox;
-          const tz = anchor.position.z + oz;
-          const s = terrain.sampleHeight(tx, tz);
-          if (!s || !s.walkable) continue;
-          if (hasBuildingNear(tx, tz, 5.9)) continue;
-          return new THREE.Vector3(tx, s.y, tz);
+      if (stats.completedHuts < 8) {
+        for (let i = 0; i < innerOffsets.length; i++) {
+          // Bias closest-first with light cursor rotation within each ring so builders don't collide on one tile
+          const ringOffset = cursor % 6;
+          const idx = (i + ringOffset) % innerOffsets.length;
+          const [ox, oz] = innerOffsets[idx];
+          const found = isGoodHutPlot(home.x + ox, home.z + oz);
+          if (found) return found;
         }
       }
+
+      // Stage 2: Once the initial ring of huts is completed, expand organically around those completed huts!
+      const anchorHuts = stats.completedHutList;
+      if (anchorHuts.length > 0) {
+        const localRing: Array<[number, number]> = [
+          [6.8, 0],
+          [-6.8, 0],
+          [0, 6.8],
+          [0, -6.8],
+          [6.4, 6.4],
+          [-6.4, 6.4],
+          [6.4, -6.4],
+          [-6.4, -6.4],
+          [12.5, 0],
+          [-12.5, 0],
+          [0, 12.5],
+          [0, -12.5],
+        ];
+        for (let a = 0; a < anchorHuts.length; a++) {
+          const anchor = anchorHuts[(a + cursor) % anchorHuts.length];
+          for (let j = 0; j < localRing.length; j++) {
+            const [ox, oz] = localRing[(j + cursor) % localRing.length];
+            const found = isGoodHutPlot(
+              anchor.position.x + ox,
+              anchor.position.z + oz,
+            );
+            if (found) return found;
+          }
+        }
+      }
+
+      // Stage 3: Broader multi-ring plateau expansion around the Reincarnation Site
+      const outerOffsets: Array<[number, number]> = [];
+      const outerCoords = [
+        -48, -42, -36, -30, -24, -18, -12, -6, 0, 6, 12, 18, 24, 30, 36, 42, 48,
+      ];
+      for (const ox of outerCoords) {
+        for (const oz of outerCoords) {
+          const dist = Math.hypot(ox, oz);
+          if (dist < 6.2 || dist > 54) continue;
+          outerOffsets.push([ox, oz]);
+        }
+      }
+      outerOffsets.sort(
+        (a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]),
+      );
+      for (let i = 0; i < outerOffsets.length; i++) {
+        const [ox, oz] = outerOffsets[(i + cursor) % outerOffsets.length];
+        const found = isGoodHutPlot(home.x + ox, home.z + oz);
+        if (found) return found;
+      }
+
       return null;
     };
 
@@ -7450,37 +8660,58 @@ export function createGeneralSystem(
       cursor: number,
     ): THREE.Vector3 | null => {
       const home = getTribeSpawnPoint(team);
-      const centerTarget = new THREE.Vector3(
-        LEVEL1_CENTER_X,
-        home.y,
-        LEVEL1_CENTER_Z,
-      );
+      const enemyBase = getNearestHostileBase(team);
+      const dxE = enemyBase.x - home.x;
+      const dzE = enemyBase.z - home.z;
+      const distE = Math.max(0.01, Math.hypot(dxE, dzE));
+      const baseAngle = Math.atan2(dzE, dxE);
+      const perpX = -dzE / distE;
+      const perpZ = dxE / distE;
 
-      // 1. Prioritize the MIDDLE LANE straight from our base toward map center first!
-      const dxMid = centerTarget.x - home.x;
-      const dzMid = centerTarget.z - home.z;
-      const midLen = Math.max(0.01, Math.hypot(dxMid, dzMid));
-      const perpX = -dzMid / midLen;
-      const perpZ = dxMid / midLen;
+      // 1. Defensive perimeter arc directly facing the enemy base (shields huts & Reincarnation Site!)
+      const arcCandidates: Array<{ x: number; z: number }> = [];
+      const arcRadii = [14.5, 19.5, 25.0];
+      const arcAngles = [0, 0.36, -0.36, 0.72, -0.72, 1.05, -1.05];
+      for (const rad of arcRadii) {
+        for (const aOff of arcAngles) {
+          const ang = baseAngle + aOff;
+          arcCandidates.push({
+            x: home.x + Math.cos(ang) * rad,
+            z: home.z + Math.sin(ang) * rad,
+          });
+        }
+      }
 
-      const midCandidates: Array<{ x: number; z: number }> = [];
-      const midFracs = [0.16, 0.27, 0.38, 0.49, 0.60, 0.72, 0.84, 0.94];
-      const lateralOffsets = [0, 3.6, -3.6, 6.4, -6.4];
-      for (const frac of midFracs) {
-        const bx = THREE.MathUtils.lerp(home.x, centerTarget.x, frac);
-        const bz = THREE.MathUtils.lerp(home.z, centerTarget.z, frac);
+      for (let i = 0; i < arcCandidates.length; i++) {
+        const c = arcCandidates[(i + (cursor % 3)) % arcCandidates.length];
+        const s = terrain.sampleHeight(c.x, c.z);
+        if (!s || !s.walkable || s.normal.y < 0.84) continue;
+        if (hasBuildingNear(c.x, c.z, 6.5)) continue;
+        const testPos = new THREE.Vector3(c.x, s.y, c.z);
+        if (terrain.buildPath(home, testPos).length > 0) {
+          return testPos;
+        }
+      }
+
+      // 2. Advance guard towers pushing down the approach corridor toward the enemy base
+      const laneCandidates: Array<{ x: number; z: number }> = [];
+      const laneFracs = [0.24, 0.35, 0.46, 0.58, 0.70];
+      const lateralOffsets = [0, 4.2, -4.2, 7.6, -7.6];
+      for (const frac of laneFracs) {
+        const bx = THREE.MathUtils.lerp(home.x, enemyBase.x, frac);
+        const bz = THREE.MathUtils.lerp(home.z, enemyBase.z, frac);
         for (const lat of lateralOffsets) {
-          midCandidates.push({
+          laneCandidates.push({
             x: bx + perpX * lat,
             z: bz + perpZ * lat,
           });
         }
       }
 
-      for (const c of midCandidates) {
+      for (const c of laneCandidates) {
         const s = terrain.sampleHeight(c.x, c.z);
-        if (!s || !s.walkable) continue;
-        if (Math.hypot(c.x - home.x, c.z - home.z) < 9.5) continue;
+        if (!s || !s.walkable || s.normal.y < 0.82) continue;
+        if (Math.hypot(c.x - home.x, c.z - home.z) < 10.5) continue;
         if (hasBuildingNear(c.x, c.z, 6.8)) continue;
         const testPos = new THREE.Vector3(c.x, s.y, c.z);
         if (terrain.buildPath(home, testPos).length > 0) {
@@ -7488,39 +8719,6 @@ export function createGeneralSystem(
         }
       }
 
-      // 2. Fallback to the two closest side bridge lanes only after middle-lane spots are filled
-      const sideTargets: THREE.Vector3[] = [];
-      for (const t of [1, 2, 3, 4] as const) {
-        if (t !== team) sideTargets.push(getTribeSpawnPoint(t));
-      }
-      sideTargets.sort(
-        (a, b) => a.distanceTo(home) - b.distanceTo(home),
-      );
-
-      const sideCandidates: Array<{ x: number; z: number }> = [];
-      const sideFracs = [0.22, 0.36, 0.50, 0.66, 0.80];
-      for (const frac of sideFracs) {
-        for (const tgt of sideTargets.slice(0, 2)) {
-          const lx = THREE.MathUtils.lerp(home.x, tgt.x, frac);
-          const lz = THREE.MathUtils.lerp(home.z, tgt.z, frac);
-          sideCandidates.push({ x: lx, z: lz });
-          sideCandidates.push({ x: lx + 4.0, z: lz });
-          sideCandidates.push({ x: lx - 4.0, z: lz });
-          sideCandidates.push({ x: lx, z: lz + 4.0 });
-          sideCandidates.push({ x: lx, z: lz - 4.0 });
-        }
-      }
-
-      const startIdx =
-        cursor > 0 ? cursor % Math.max(1, sideCandidates.length) : 0;
-      for (let i = 0; i < sideCandidates.length; i++) {
-        const c = sideCandidates[(startIdx + i) % sideCandidates.length];
-        const s = terrain.sampleHeight(c.x, c.z);
-        if (!s || !s.walkable) continue;
-        if (Math.hypot(c.x - home.x, c.z - home.z) < 11) continue;
-        if (hasBuildingNear(c.x, c.z, 7.0)) continue;
-        return new THREE.Vector3(c.x, s.y, c.z);
-      }
       return null;
     };
 
@@ -7703,8 +8901,35 @@ export function createGeneralSystem(
         return e.aiWaypoints.length > 0;
       }
       const step = Math.min(dist, speed * dt);
-      const nx = e.root.position.x + (dx / dist) * step;
-      const nz = e.root.position.z + (dz / dist) * step;
+      let nx = e.root.position.x + (dx / dist) * step;
+      let nz = e.root.position.z + (dz / dist) * step;
+
+      // Gentle ground separation so rushing Warriors & Firewarriors spread into a clean formation instead of stacking
+      let sepX = 0;
+      let sepZ = 0;
+      for (const peer of enemies.values()) {
+        if (peer === e || !peer.alive || peer.airborne.active || peer.team !== e.team) {
+          continue;
+        }
+        const pdx = nx - peer.root.position.x;
+        const pdz = nz - peer.root.position.z;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd > 0.001 && pd < 1.15) {
+          const push = ((1.15 - pd) / 1.15) * 1.8 * dt;
+          sepX += (pdx / pd) * push;
+          sepZ += (pdz / pd) * push;
+        }
+      }
+      if (sepX !== 0 || sepZ !== 0) {
+        const candX = nx + sepX;
+        const candZ = nz + sepZ;
+        const sepSample = terrain.sampleHeight(candX, candZ);
+        if (sepSample && sepSample.walkable && !context.isBlockedByWall(candX, candZ)) {
+          nx = candX;
+          nz = candZ;
+        }
+      }
+
       const s = terrain.sampleHeight(nx, nz);
       if (s && s.walkable && !context.isBlockedByWall(nx, nz)) {
         e.root.position.set(nx, s.y, nz);
@@ -7719,11 +8944,13 @@ export function createGeneralSystem(
     // Team 2 (Red Wizard & Red Knights) + Team 3 (Sunlight Wizard) + Team 4 (Green Wizard) AI + Blast Airborne/Drowning/Fall Damage
     for (const e of Array.from(enemies.values())) {
       if (!e.alive) continue;
-      e.attackCooldown = Math.max(0, e.attackCooldown - dt);
-      e.blastCooldown = Math.max(0, e.blastCooldown - dt);
-      e.convertCooldown = Math.max(0, e.convertCooldown - dt);
-      e.lightningCooldown = Math.max(0, e.lightningCooldown - dt);
-      e.earthquakeCooldown = Math.max(0, e.earthquakeCooldown - dt);
+      const isElderBoss = Boolean(armageddonConfig && e.isGeneral && e.team === 2);
+      const bossCdDt = isElderBoss ? dt * 1.82 : dt;
+      e.attackCooldown = Math.max(0, e.attackCooldown - bossCdDt);
+      e.blastCooldown = Math.max(0, e.blastCooldown - bossCdDt);
+      e.convertCooldown = Math.max(0, e.convertCooldown - bossCdDt);
+      e.lightningCooldown = Math.max(0, e.lightningCooldown - bossCdDt);
+      e.earthquakeCooldown = Math.max(0, e.earthquakeCooldown - bossCdDt);
       e.aiThinkTimer = Math.max(0, e.aiThinkTimer - dt);
       e.magicalShieldTimer = 0;
       e.castAnimTimer = Math.max(0, e.castAnimTimer - dt);
@@ -7731,7 +8958,7 @@ export function createGeneralSystem(
       e.workAnimTimer = Math.max(0, e.workAnimTimer - dt);
       e.combatHpTimer = Math.max(0, e.combatHpTimer - dt);
       e.reincarnateAnimTimer = Math.max(0, e.reincarnateAnimTimer - dt);
-      e.hpBg.visible = e.combatHpTimer > 0 || e.attackAnimTimer > 0;
+      e.hpBg.visible = isElderBoss || e.combatHpTimer > 0 || e.attackAnimTimer > 0;
       if (e.hpBg.visible) {
         e.hpBg.quaternion.copy(camera.quaternion);
       }
@@ -7817,14 +9044,16 @@ export function createGeneralSystem(
         const countedIdle = Math.min(remainingPopSlots, idleKnights);
 
         // Exact Populous rates: 66.6/min General + 34.6/min working Knight + 11.3/min Warrior/FW + 9.1/min idle
+        // Armageddon Elder Shaman boss receives 3.4x boosted mana regeneration!
         const manaGenRate =
-          GENERAL_MANA_PER_SECOND +
-          activeKnights * KNIGHT_ACTIVE_MANA_RATE +
-          countedSpecialists * WARRIOR_ACTIVE_MANA_RATE +
-          countedIdle * FOLLOWER_IDLE_MANA_RATE;
+          (GENERAL_MANA_PER_SECOND +
+            activeKnights * KNIGHT_ACTIVE_MANA_RATE +
+            countedSpecialists * WARRIOR_ACTIVE_MANA_RATE +
+            countedIdle * FOLLOWER_IDLE_MANA_RATE) *
+          (isElderBoss ? 3.4 : 1);
         const reserveFlow = Math.min(
           e.aiManaPool,
-          INITIAL_MANA_DISCHARGE_PER_SECOND * dt,
+          INITIAL_MANA_DISCHARGE_PER_SECOND * (isElderBoss ? 2.4 : 1) * dt,
         );
         e.aiManaPool -= reserveFlow;
         const chargeBudget = manaGenRate * dt + reserveFlow;
@@ -7968,14 +9197,17 @@ export function createGeneralSystem(
           WORLD_MIN_Z + 1.2,
           WORLD_MAX_Z - 1.2,
         );
-        e.airborne.vy -= BLAST_GRAVITY * dt;
+        const enemyGravity = isElderBoss
+          ? BLAST_GRAVITY * ELDER_BOSS_GRAVITY_MULT
+          : BLAST_GRAVITY;
+        e.airborne.vy -= enemyGravity * dt;
         e.airborne.worldY += e.airborne.vy * dt;
 
         const sample = terrain.sampleHeight(nx, nz);
         const overWater = !sample || sample.word <= seaLevelWord + 8;
-        const baseShadow = e.isGeneral ? 1.0 : 0.88;
-        const baseHitY = e.isGeneral ? 1.3 : 1.15;
-        const baseHpY = e.isGeneral ? 2.95 : 2.65;
+        const baseShadow = isElderBoss ? 2.15 : e.isGeneral ? 1.0 : 0.88;
+        const baseHitY = isElderBoss ? 2.6 : e.isGeneral ? 1.3 : 1.15;
+        const baseHpY = isElderBoss ? 5.65 : e.isGeneral ? 2.95 : 2.65;
         const baseSpriteY = e.isGeneral ? 0.03 : 0.02;
 
         if (overWater) {
@@ -8733,13 +9965,133 @@ export function createGeneralSystem(
             }
           }
         } else if (e.role !== 'knight') {
-          // AI Warriors & Firewarriors cannot build — they defend base during truce & march on enemies after 3 minutes!
+          // AI Warriors & Firewarriors cannot build:
+          // - Armageddon wave raiders rush immediately; citadel guards hold outer posts
+          // - Firewarriors automatically march into & garrison ungarrisoned Guard Towers to rain blasts!
+          // - Warriors hold defensive posts in front of Guard Towers & enemy-facing perimeter, while surplus Warriors raid!
+          const isArmageddonRushWave = Boolean(
+            armageddonConfig && e.team === 2 && e.aiTask === 'attack_march',
+          );
+          const isArmageddonCitadelGuard = Boolean(
+            armageddonConfig && e.team === 2 && e.aiTask === 'defend_base',
+          );
+
+          // AI Firewarriors actively garrison open Guard Towers facing the enemy!
+          if (
+            e.role === 'firewarrior' &&
+            !isArmageddonRushWave &&
+            !isArmageddonCitadelGuard &&
+            context.garrisonTeamGuardTower
+          ) {
+            const teamStats = getTeamBuildingCounts(e.team);
+            let targetTower = e.aiTargetBuildingId
+              ? teamStats.ungarrisonedTowers.find(
+                  (t) => t.id === e.aiTargetBuildingId,
+                ) ?? null
+              : null;
+            if (!targetTower && teamStats.ungarrisonedTowers.length > 0) {
+              // Claim nearest ungarrisoned Guard Tower not already claimed by another Firewarrior
+              let bestDist = Infinity;
+              for (const tw of teamStats.ungarrisonedTowers) {
+                let claimed = false;
+                for (const mate of enemies.values()) {
+                  if (
+                    mate.alive &&
+                    mate.id !== e.id &&
+                    mate.team === e.team &&
+                    mate.role === 'firewarrior' &&
+                    mate.aiTargetBuildingId === tw.id
+                  ) {
+                    claimed = true;
+                    break;
+                  }
+                }
+                if (claimed) continue;
+                const d = Math.hypot(
+                  tw.position.x - e.root.position.x,
+                  tw.position.z - e.root.position.z,
+                );
+                if (d < bestDist) {
+                  bestDist = d;
+                  targetTower = tw;
+                }
+              }
+              if (targetTower) {
+                e.aiTargetBuildingId = targetTower.id;
+                e.aiWaypoints = terrain.buildPath(
+                  e.root.position,
+                  targetTower.doorPosition ?? targetTower.position,
+                );
+              }
+            }
+
+            if (targetTower) {
+              const entryPos = targetTower.doorPosition ?? targetTower.position;
+              const dTower = Math.hypot(
+                entryPos.x - e.root.position.x,
+                entryPos.z - e.root.position.z,
+              );
+              if (dTower <= 3.1) {
+                if (context.garrisonTeamGuardTower(targetTower.id, 'firewarrior')) {
+                  e.alive = false;
+                  if (selectedEnemyId === e.id) selectedEnemyId = null;
+                  if (hoveredEnemyId === e.id) hoveredEnemyId = null;
+                  disposeEnemyEntity(e);
+                  enemies.delete(e.id);
+                  continue;
+                }
+                e.aiTargetBuildingId = null;
+              } else {
+                if (e.aiWaypoints.length === 0) {
+                  const p = terrain.buildPath(e.root.position, entryPos);
+                  e.aiWaypoints = p.length > 0 ? p : [entryPos.clone()];
+                }
+                isWalking = advanceAlongWaypoints(e, unitMoveSpeed);
+                e.aiThinkTimer = 0.6;
+              }
+            } else {
+              e.aiTargetBuildingId = null;
+            }
+          }
+
           if (e.aiWaypoints.length > 0) {
             isWalking = advanceAlongWaypoints(e, unitMoveSpeed);
           } else if (e.aiThinkTimer <= 0) {
-            e.aiThinkTimer = 2.2 + Math.random() * 1.8;
+            e.aiThinkTimer = isArmageddonRushWave
+              ? 1.1 + Math.random() * 0.9
+              : 1.9 + Math.random() * 1.4;
             const home = getTribeSpawnPoint(e.team);
-            if (matchElapsed >= AI_PEACE_DURATION_SECONDS) {
+            const enemyBase = getNearestHostileBase(e.team);
+            const teamStats = getTeamBuildingCounts(e.team);
+
+            // Count how many Warriors of this team are already defending vs raiding
+            let warriorOrdinal = 0;
+            if (e.role === 'warrior') {
+              for (const mate of enemies.values()) {
+                if (!mate.alive || mate.isGeneral || mate.team !== e.team) continue;
+                if (mate.role !== 'warrior') continue;
+                if (mate.id === e.id) break;
+                warriorOrdinal++;
+              }
+            }
+            const defenseWarriorQuota = Math.min(
+              4,
+              Math.max(2, teamStats.completedTowers),
+            );
+            const isTowerDefender =
+              !isArmageddonRushWave &&
+              !isArmageddonCitadelGuard &&
+              (e.role === 'warrior'
+                ? warriorOrdinal < defenseWarriorQuota ||
+                  matchElapsed < AI_PEACE_DURATION_SECONDS
+                : matchElapsed < AI_PEACE_DURATION_SECONDS);
+
+            if (
+              isArmageddonRushWave ||
+              (!isArmageddonCitadelGuard &&
+                !isTowerDefender &&
+                matchElapsed >= AI_PEACE_DURATION_SECONDS)
+            ) {
               const hostileBldgs = allBuildings.filter(
                 (b) => !areTeamsAllied(e.team, b.team) && b.stage > 0,
               );
@@ -8748,18 +10100,56 @@ export function createGeneralSystem(
                   ? hostileBldgs[Math.floor(Math.random() * hostileBldgs.length)].position
                   : hostileToPlayer && status === 'alive'
                     ? generalRoot.position
-                    : home;
+                    : enemyBase;
               const path = terrain.buildPath(e.root.position, pickTarget);
               if (path.length > 0) e.aiWaypoints = path;
-            } else {
-              // Guard hill perimeter / village outskirts during the 3-minute truce
+            } else if (isArmageddonCitadelGuard) {
+              // Patrol tightly around assigned outer bridge / perimeter post
               const ang = Math.random() * Math.PI * 2;
-              const rad = 8 + Math.random() * 12;
-              const tx = home.x + Math.cos(ang) * rad;
-              const tz = home.z + Math.sin(ang) * rad;
+              const rad = 1.8 + Math.random() * 3.8;
+              const tx = e.home.x + Math.cos(ang) * rad;
+              const tz = e.home.z + Math.sin(ang) * rad;
               const s = terrain.sampleHeight(tx, tz);
               if (s && s.walkable) {
                 e.aiWaypoints = [new THREE.Vector3(tx, s.y, tz)];
+              }
+            } else {
+              // Defend right in front of enemy-facing Guard Towers (Warriors) or behind towers (Firewarriors)!
+              const dxE = enemyBase.x - home.x;
+              const dzE = enemyBase.z - home.z;
+              const dLen = Math.max(0.01, Math.hypot(dxE, dzE));
+              const dirX = dxE / dLen;
+              const dirZ = dzE / dLen;
+
+              let anchorPos = new THREE.Vector3(
+                home.x + dirX * 14.0,
+                home.y,
+                home.z + dirZ * 14.0,
+              );
+              if (teamStats.completedTowerList.length > 0) {
+                const assignedTower =
+                  teamStats.completedTowerList[
+                    warriorOrdinal % teamStats.completedTowerList.length
+                  ];
+                // Warriors screen slightly in front of the tower; un-garrisoned Firewarriors hold beside it
+                const screenOffset = e.role === 'warrior' ? 3.8 : -2.4;
+                anchorPos = new THREE.Vector3(
+                  assignedTower.position.x + dirX * screenOffset,
+                  assignedTower.position.y,
+                  assignedTower.position.z + dirZ * screenOffset,
+                );
+              }
+              const jitterAng = Math.random() * Math.PI * 2;
+              const jitterR = 1.6 + Math.random() * 3.4;
+              const tx = anchorPos.x + Math.cos(jitterAng) * jitterR;
+              const tz = anchorPos.z + Math.sin(jitterAng) * jitterR;
+              const s = terrain.sampleHeight(tx, tz);
+              if (s && s.walkable) {
+                const p = terrain.buildPath(
+                  e.root.position,
+                  new THREE.Vector3(tx, s.y, tz),
+                );
+                if (p.length > 0) e.aiWaypoints = p;
               }
             }
           }
@@ -8913,12 +10303,16 @@ export function createGeneralSystem(
                       })()
                     : undefined;
                 if (workRes?.completedNow) {
+                  const postBuildStats = getTeamBuildingCounts(e.team);
                   aiTeamNextBuildAt[e.team] =
-                    matchElapsed + AI_BUILD_PLAN_COOLDOWN_SECONDS;
+                    matchElapsed +
+                    (postBuildStats.hutsTotal < 12
+                      ? 0.9
+                      : AI_BUILD_PLAN_COOLDOWN_SECONDS);
                   e.aiTargetBuildingId = null;
                   e.aiBuildTargetPos = null;
                   e.aiTask = 'idle';
-                  e.aiThinkTimer = 0.6 + Math.random() * 0.5;
+                  e.aiThinkTimer = 0.45 + Math.random() * 0.35;
                 }
               } else {
                 if (e.aiWaypoints.length === 0) {
@@ -9035,12 +10429,24 @@ export function createGeneralSystem(
                 else teamKnights++;
               }
 
-              // Periodically train an AI Knight into a Warrior or Firewarrior once Training Huts exist!
-              if (matchElapsed >= aiTeamNextTrainAt[e.team] && teamKnights >= 4) {
-                const aiPref = aiScriptProfiles[e.team];
+              // Periodically train an AI Knight into a Firewarrior (for Towers & defense) or Warrior (base defense & raids) once Training Huts exist!
+              const totalFirewarriorsActive =
+                teamFirewarriors + stats.garrisonedFirewarriorTowers;
+              const desiredFirewarriors = Math.min(
+                10,
+                Math.max(4, stats.completedTowers + 2),
+              );
+              const desiredWarriors = Math.min(
+                8,
+                Math.max(4, stats.completedTowers + 2),
+              );
+              if (matchElapsed >= aiTeamNextTrainAt[e.team] && teamKnights >= 3) {
+                const needsTowerGunners =
+                  stats.completedFirewarriorHuts > 0 &&
+                  stats.ungarrisonedTowers.length > 0 &&
+                  teamFirewarriors < stats.ungarrisonedTowers.length;
                 const promoteOrder: ('firewarrior' | 'warrior')[] =
-                  (aiPref?.firewarriorTrains ?? 0) >=
-                  (aiPref?.warriorTrains ?? 0)
+                  needsTowerGunners || totalFirewarriorsActive <= teamWarriors
                     ? ['firewarrior', 'warrior']
                     : ['warrior', 'firewarrior'];
                 let promotedRole = false;
@@ -9048,18 +10454,24 @@ export function createGeneralSystem(
                   const roleReady =
                     role === 'firewarrior'
                       ? stats.completedFirewarriorHuts > 0 &&
-                        teamFirewarriors < 4 &&
-                        teamFirewarriors <= teamWarriors
-                      : stats.completedWarriorHuts > 0 && teamWarriors < 4;
+                        totalFirewarriorsActive < desiredFirewarriors
+                      : stats.completedWarriorHuts > 0 &&
+                        teamWarriors < desiredWarriors;
                   if (roleReady) {
                     aiTeamNextTrainAt[e.team] =
-                      matchElapsed + (role === 'firewarrior' ? 26.0 : 24.0);
+                      matchElapsed +
+                      (needsTowerGunners
+                        ? 13.0
+                        : role === 'firewarrior'
+                          ? 20.0
+                          : 21.0);
                     promoteAiFollowerRole(e, role);
                     promotedRole = true;
                     break;
                   }
                 }
                 if (promotedRole) continue;
+              }
 
               // 1. Help finish an existing stage-0 plan (up to 2 Knights per plan so hauling & hammering stay brisk)
               let planToHelp: AiBuildingInfo | null = null;
@@ -9118,33 +10530,46 @@ export function createGeneralSystem(
                   }
                 }
 
-                const maxConcurrentPlans =
-                  teamKnights >= 4 ? aiMaxConcurrentPlans(e.team) : 1;
+                // Rapid early village expansion around the Reincarnation Site (build 8-12 huts from the start!)
+                const earlyExpansionMode = stats.hutsTotal < 12;
+                const maxConcurrentPlans = earlyExpansionMode
+                  ? Math.max(2, Math.min(4, Math.max(2, teamKnights - 1)))
+                  : teamKnights >= 3
+                    ? aiMaxConcurrentPlans(e.team)
+                    : 1;
                 const canStartNewPlan =
                   stats.unfinished.length + otherPlanners < maxConcurrentPlans &&
-                  matchElapsed >= aiTeamNextBuildAt[e.team];
+                  (earlyExpansionMode ||
+                    matchElapsed >= aiTeamNextBuildAt[e.team]);
 
-                // Economy & Lane Strategy:
-                // - Build Guard Towers down the middle lane right from early game
-                // - Build Huts & upgrade them to Level 2 & Level 3 until reaching 199 population!
+                // Authentic AI Tribe Build Order:
+                // 1) Build 8-12 huts around the Reincarnation Site from the start, then expand around completed huts
+                // 2) ALWAYS build Firewarrior Hut FIRST (after initial 2 huts or 18s)
+                // 3) Build Warrior Hut AFTER 1-2 minutes (~70-110s)
+                // 4) Build Guard Towers facing the enemy base (manned by Firewarriors, screened by Warriors)
                 const TARGET_AI_HUTS = aiHutTargetFor(e.team);
                 const TARGET_AI_TOWERS = 10;
                 const needsMorePop = teamTotalPop < MAX_TRIBE_POPULATION;
                 const desiredTowersForHuts =
-                  stats.hutsTotal >= 1
+                  stats.hutsTotal >= 3 && stats.firewarriorHutsTotal > 0
                     ? Math.min(
                         TARGET_AI_TOWERS,
-                        stats.hutsTotal <= 2
-                          ? stats.hutsTotal
-                          : 2 + Math.floor((stats.hutsTotal - 2) / 2),
+                        1 + Math.floor((stats.hutsTotal - 2) / 2),
                       )
                     : 0;
-                const shouldBuildWarriorHut =
-                  stats.completedHuts >= 5 && stats.warriorHutsTotal === 0;
                 const shouldBuildFirewarriorHut =
-                  stats.completedHuts >= 7 && stats.firewarriorHutsTotal === 0;
+                  stats.firewarriorHutsTotal === 0 &&
+                  (stats.completedHuts >= 2 ||
+                    stats.hutsTotal >= 3 ||
+                    matchElapsed >= 18);
+                const warriorHutUnlockAt = 70 + (e.team % 3) * 20; // 70s..110s (~1-2 mins)
+                const shouldBuildWarriorHut =
+                  stats.warriorHutsTotal === 0 &&
+                  stats.firewarriorHutsTotal > 0 &&
+                  matchElapsed >= warriorHutUnlockAt;
                 const shouldBuildTower =
-                  stats.hutsTotal >= 1 &&
+                  stats.hutsTotal >= 3 &&
+                  stats.firewarriorHutsTotal > 0 &&
                   stats.towersTotal < TARGET_AI_TOWERS &&
                   (!needsMorePop ||
                     stats.hutsTotal >= TARGET_AI_HUTS ||
@@ -9152,12 +10577,12 @@ export function createGeneralSystem(
 
                 let assignedNewPlan = false;
 
-                // Prioritize upgrading existing Level 1/2 Huts when we already have a few huts built (doubles pop per hut!)
+                // Start upgrading existing Huts once core 8-hut village is established (or while other plans are already active)
                 const upgradeTarget =
                   needsMorePop &&
-                  stats.completedHuts >= 2 &&
+                  stats.completedHuts >= 6 &&
                   stats.upgradeableHuts.length > 0 &&
-                  otherUpgraders < Math.max(1, Math.floor(teamKnights / 2))
+                  otherUpgraders < Math.max(1, Math.floor(teamKnights / 3))
                     ? stats.upgradeableHuts.find((uh) => {
                         let assignedUpg = 0;
                         for (const mate of enemies.values()) {
@@ -9176,7 +10601,8 @@ export function createGeneralSystem(
                       }) ?? null
                     : null;
 
-                if (canStartNewPlan && stats.hutsTotal === 0 && needsMorePop) {
+                if (canStartNewPlan && stats.hutsTotal < 2 && needsMorePop) {
+                  // Immediately lay down the first huts right around the Reincarnation Site!
                   const hutSpot = pickHomeHutCandidate(
                     e.team,
                     e.aiBuildAttemptCursor++,
@@ -9187,26 +10613,8 @@ export function createGeneralSystem(
                     e.aiWaypoints = terrain.buildPath(e.root.position, hutSpot);
                     assignedNewPlan = true;
                   }
-                } else if (canStartNewPlan && shouldBuildTower) {
-                  const towerSpot = pickLaneGuardTowerCandidate(e.team, 0);
-                  if (towerSpot) {
-                    e.aiTask = 'build_tower';
-                    e.aiBuildTargetPos = towerSpot;
-                    e.aiWaypoints = terrain.buildPath(e.root.position, towerSpot);
-                    assignedNewPlan = true;
-                  }
-                } else if (canStartNewPlan && shouldBuildWarriorHut) {
-                  const spot = pickHomeHutCandidate(
-                    e.team,
-                    e.aiBuildAttemptCursor++,
-                  );
-                  if (spot) {
-                    e.aiTask = 'build_warrior_hut';
-                    e.aiBuildTargetPos = spot;
-                    e.aiWaypoints = terrain.buildPath(e.root.position, spot);
-                    assignedNewPlan = true;
-                  }
                 } else if (canStartNewPlan && shouldBuildFirewarriorHut) {
+                  // ALWAYS build the Firewarrior Hut first!
                   const spot = pickHomeHutCandidate(
                     e.team,
                     e.aiBuildAttemptCursor++,
@@ -9217,9 +10625,38 @@ export function createGeneralSystem(
                     e.aiWaypoints = terrain.buildPath(e.root.position, spot);
                     assignedNewPlan = true;
                   }
+                } else if (canStartNewPlan && shouldBuildWarriorHut) {
+                  // Build Warrior Hut 1-2 minutes into the match!
+                  const spot = pickHomeHutCandidate(
+                    e.team,
+                    e.aiBuildAttemptCursor++,
+                  );
+                  if (spot) {
+                    e.aiTask = 'build_warrior_hut';
+                    e.aiBuildTargetPos = spot;
+                    e.aiWaypoints = terrain.buildPath(e.root.position, spot);
+                    assignedNewPlan = true;
+                  }
+                } else if (
+                  canStartNewPlan &&
+                  shouldBuildTower &&
+                  (stats.hutsTotal >= 5 || stats.towersTotal === 0)
+                ) {
+                  // Build defensive Guard Towers facing toward the enemy base!
+                  const towerSpot = pickLaneGuardTowerCandidate(
+                    e.team,
+                    e.aiBuildAttemptCursor++,
+                  );
+                  if (towerSpot) {
+                    e.aiTask = 'build_tower';
+                    e.aiBuildTargetPos = towerSpot;
+                    e.aiWaypoints = terrain.buildPath(e.root.position, towerSpot);
+                    assignedNewPlan = true;
+                  }
                 } else if (
                   upgradeTarget &&
-                  (stats.unfinished.length > 0 || Math.random() < 0.48)
+                  stats.hutsTotal >= 10 &&
+                  (stats.unfinished.length > 0 || Math.random() < 0.42)
                 ) {
                   e.aiTask = 'upgrade_hut';
                   e.aiTargetBuildingId = upgradeTarget.id;
@@ -9227,7 +10664,7 @@ export function createGeneralSystem(
                   assignedNewPlan = true;
                 }
 
-                // Keep building Huts steadily until reaching 199 population!
+                // Build out the 8-12 hut core around Reincarnation Site & continue expanding around completed huts!
                 if (
                   !assignedNewPlan &&
                   canStartNewPlan &&
@@ -9246,7 +10683,20 @@ export function createGeneralSystem(
                   }
                 }
 
-                // If no new plan was started, haul wood to upgrade an existing Hut!
+                // Fallback: build additional enemy-facing Guard Towers or upgrade Huts
+                if (!assignedNewPlan && canStartNewPlan && shouldBuildTower) {
+                  const towerSpot = pickLaneGuardTowerCandidate(
+                    e.team,
+                    e.aiBuildAttemptCursor++,
+                  );
+                  if (towerSpot) {
+                    e.aiTask = 'build_tower';
+                    e.aiBuildTargetPos = towerSpot;
+                    e.aiWaypoints = terrain.buildPath(e.root.position, towerSpot);
+                    assignedNewPlan = true;
+                  }
+                }
+
                 if (!assignedNewPlan && upgradeTarget) {
                   e.aiTask = 'upgrade_hut';
                   e.aiTargetBuildingId = upgradeTarget.id;
@@ -9266,7 +10716,6 @@ export function createGeneralSystem(
                     e.aiWaypoints = [new THREE.Vector3(tx, s.y, tz)];
                   }
                 }
-              }
               }
             }
           }
@@ -9539,7 +10988,27 @@ export function createGeneralSystem(
       const toY = aimY - fb.currentPos.y;
       const toZ = fb.targetPos.z - fb.currentPos.z;
       const distRemaining = Math.hypot(toX, toY, toZ);
-      const step = BLAST_FIREBALL_SPEED * dt;
+      const step = BLAST_FIREBALL_SPEED * (fb.parried ? 1.45 : 1) * dt;
+
+      // Mid-air Spell Parry Clash: a player Blast intercepting an enemy Blast/Earthquake/FW bolt reflects it!
+      if (fb.owner === 'player' && fb.spellKind === 'blast') {
+        for (const other of activeFireballs) {
+          if (other === fb || other.owner !== 'enemy' || other.parried) continue;
+          if (
+            other.spellKind !== 'blast' &&
+            other.spellKind !== 'firewarrior_blast' &&
+            other.spellKind !== 'earthquake'
+          ) {
+            continue;
+          }
+          if (other.currentPos.distanceTo(fb.currentPos) <= 2.8) {
+            reflectEnemyFireball(other);
+            lastPlaySpellParryCallback?.();
+            context.onNotice('Mid-air Blast Clash! Enemy spell parried back at the caster!');
+            break;
+          }
+        }
+      }
 
       if (distRemaining <= Math.max(0.55, step) || fb.age >= fb.maxLifetime) {
         const impactPos = fb.targetPos.clone();
@@ -9670,6 +11139,18 @@ export function createGeneralSystem(
             );
           }
 
+          if (
+            armageddonConfig &&
+            !elderTempleDestroyed &&
+            Math.hypot(
+              elderTempleWorldPos.x - impactPos.x,
+              elderTempleWorldPos.z - impactPos.z,
+            ) <=
+              EARTHQUAKE_RADIUS + 4.2
+          ) {
+            damageElderTemple(36);
+          }
+
           for (const enemy of Array.from(enemies.values())) {
             if (!enemy.alive || allyTeams[enemy.team]) continue;
             if (
@@ -9694,17 +11175,15 @@ export function createGeneralSystem(
               Math.min(1, dist / (EARTHQUAKE_LINE_HALF_LENGTH + 1.0)),
             );
             enemy.lastAttackerTeam = 1;
-            const died = damageEnemy(
-              enemy.id,
-              EARTHQUAKE_UNIT_DAMAGE * falloff,
-              1,
-            );
+            const eqDmg = isElderShamanBoss(enemy)
+              ? EARTHQUAKE_UNIT_DAMAGE * falloff * 0.55
+              : EARTHQUAKE_UNIT_DAMAGE * falloff;
+            const died = damageEnemy(enemy.id, eqDmg, 1);
             if (!died) {
               const dirX = dist > 0.1 ? edx : Math.random() - 0.5;
               const dirZ = dist > 0.1 ? edz : Math.random() - 0.5;
-              launchAirborne(
-                enemy.airborne,
-                enemy.root.position.y,
+              launchEnemyAirborne(
+                enemy,
                 dirX,
                 dirZ,
                 EARTHQUAKE_KNOCKBACK_SPEED * falloff,
@@ -9811,6 +11290,18 @@ export function createGeneralSystem(
             true,
             casterTeam,
           );
+          if (
+            armageddonConfig &&
+            !elderTempleDestroyed &&
+            (casterTeam === 1 || allyTeams[casterTeam as RivalTeamId]) &&
+            Math.hypot(
+              elderTempleWorldPos.x - impactPos.x,
+              elderTempleWorldPos.z - impactPos.z,
+            ) <=
+              aoeRadius + 3.6
+          ) {
+            damageElderTemple(10);
+          }
 
           const computeFirewarriorKnockDir = (
             targetX: number,
@@ -9847,15 +11338,13 @@ export function createGeneralSystem(
               d,
             );
             enemy.lastAttackerTeam = casterTeam;
-            const diedDirect = damageEnemy(
-              enemy.id,
-              FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff,
-              casterTeam,
-            );
+            const fwDmg = isElderShamanBoss(enemy)
+              ? FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff * 0.6
+              : FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff;
+            const diedDirect = damageEnemy(enemy.id, fwDmg, casterTeam);
             if (!diedDirect) {
-              launchAirborne(
-                enemy.airborne,
-                enemy.root.position.y,
+              launchEnemyAirborne(
+                enemy,
                 dirX,
                 dirZ,
                 FIREWARRIOR_BLAST_KNOCKBACK_SPEED * launchPower,
@@ -9978,6 +11467,17 @@ export function createGeneralSystem(
         if (fb.owner === 'player') {
           let foesHit = 0;
           let alliesBoosted = 0;
+          if (
+            armageddonConfig &&
+            !elderTempleDestroyed &&
+            Math.hypot(
+              elderTempleWorldPos.x - impactPos.x,
+              elderTempleWorldPos.z - impactPos.z,
+            ) <=
+              fb.effectRadius + 3.8
+          ) {
+            damageElderTemple(fb.parried ? 26 : 18);
+          }
 
           // 1. Enemies (Homed enemy knocked FORWARD away from caster; Splash enemies knocked AWAY from ground impact)
           for (const enemy of Array.from(enemies.values())) {
@@ -10020,11 +11520,13 @@ export function createGeneralSystem(
             }
 
             enemy.lastAttackerTeam = 1;
-            const diedDirect = damageEnemy(enemy.id, BLAST_DIRECT_DAMAGE, 1);
+            const blastDmg = isElderShamanBoss(enemy)
+              ? BLAST_DIRECT_DAMAGE * 0.5
+              : BLAST_DIRECT_DAMAGE;
+            const diedDirect = damageEnemy(enemy.id, blastDmg, 1);
             if (!diedDirect) {
-              launchAirborne(
-                enemy.airborne,
-                enemy.root.position.y,
+              launchEnemyAirborne(
+                enemy,
                 dirX,
                 dirZ,
                 hSpeed,
@@ -10563,6 +12065,17 @@ export function createGeneralSystem(
       const struckUnitIds = new Set<string>();
 
       if (strike.owner === 'player') {
+        if (
+          armageddonConfig &&
+          !elderTempleDestroyed &&
+          Math.hypot(
+            elderTempleWorldPos.x - impactPos.x,
+            elderTempleWorldPos.z - impactPos.z,
+          ) <=
+            LIGHTNING_SPLASH_RADIUS + 4.0
+        ) {
+          damageElderTemple(28);
+        }
         // Caster General is completely immune! Surrounding followers & enemies take the strike.
 
         // 1. Opposing Enemies (skip allied tribes) — direct hit if within kill radius OR inside the struck grid tile!
@@ -10583,10 +12096,27 @@ export function createGeneralSystem(
             const wasGen = enemy.isGeneral;
             const genLabel = enemy.label;
             const posCopy = enemy.root.position.clone();
-            if (damageEnemy(enemy.id, LIGHTNING_STRIKE_DAMAGE, 1)) {
+            const isElder = isElderShamanBoss(enemy);
+            const strikeDmg = isElder
+              ? ELDER_BOSS_LIGHTNING_DIRECT_DAMAGE
+              : LIGHTNING_STRIKE_DAMAGE;
+            if (damageEnemy(enemy.id, strikeDmg, 1)) {
               killedCount++;
               if (wasGen) killedGeneralLabel = genLabel;
               spawnIncantationLabel('ZAPPED!', posCopy, '#b8f2ff', 2.9);
+            } else if (isElder) {
+              const dirX = Math.hypot(dx, dz) > 0.08 ? dx : impactPos.x - strike.originPos.x;
+              const dirZ = Math.hypot(dx, dz) > 0.08 ? dz : impactPos.z - strike.originPos.z;
+              launchEnemyAirborne(
+                enemy,
+                dirX,
+                dirZ,
+                LIGHTNING_SPLASH_KNOCKBACK_SPEED * 0.65,
+                LIGHTNING_SPLASH_LAUNCH_VY * 0.65,
+                0,
+                true,
+              );
+              spawnIncantationLabel('GROUNDED!', posCopy, '#93c5fd', 5.4);
             }
           } else {
             // Blast-like splash deflection strictly AWAY from the bolt's fire (can push into water or shoot a walking Enemy General forward!)
@@ -10602,18 +12132,16 @@ export function createGeneralSystem(
 
             splashedFoes++;
             enemy.lastAttackerTeam = 1;
-            const diedDirect = damageEnemy(
-              enemy.id,
-              LIGHTNING_SPLASH_IMPACT_DAMAGE * falloff,
-              1,
-            );
+            const splashDmg = isElderShamanBoss(enemy)
+              ? LIGHTNING_SPLASH_IMPACT_DAMAGE * falloff * 0.45
+              : LIGHTNING_SPLASH_IMPACT_DAMAGE * falloff;
+            const diedDirect = damageEnemy(enemy.id, splashDmg, 1);
             if (diedDirect) {
               killedCount++;
               if (enemy.isGeneral) killedGeneralLabel = enemy.label;
             } else {
-              launchAirborne(
-                enemy.airborne,
-                enemy.root.position.y,
+              launchEnemyAirborne(
+                enemy,
                 dirX,
                 dirZ,
                 LIGHTNING_SPLASH_KNOCKBACK_SPEED * launchPower,
@@ -10828,22 +12356,41 @@ export function createGeneralSystem(
           if (!direct && d > LIGHTNING_SPLASH_RADIUS) continue;
           struckUnitIds.add(rival.id);
           if (direct) {
-            damageEnemy(rival.id, LIGHTNING_STRIKE_DAMAGE, strike.casterTeam);
+            const isElder = isElderShamanBoss(rival);
+            const strikeDmg = isElder
+              ? ELDER_BOSS_LIGHTNING_DIRECT_DAMAGE
+              : LIGHTNING_STRIKE_DAMAGE;
+            const died = damageEnemy(rival.id, strikeDmg, strike.casterTeam);
+            if (!died && isElder) {
+              const dirX = Math.hypot(dx, dz) > 0.08 ? dx : impactPos.x - strike.originPos.x;
+              const dirZ = Math.hypot(dx, dz) > 0.08 ? dz : impactPos.z - strike.originPos.z;
+              launchEnemyAirborne(
+                rival,
+                dirX,
+                dirZ,
+                LIGHTNING_SPLASH_KNOCKBACK_SPEED * 0.65,
+                LIGHTNING_SPLASH_LAUNCH_VY * 0.65,
+                0,
+                true,
+              );
+            }
           } else {
             const dirX = Math.hypot(dx, dz) > 0.08 ? dx : impactPos.x - strike.originPos.x;
             const dirZ = Math.hypot(dx, dz) > 0.08 ? dz : impactPos.z - strike.originPos.z;
             if (strike.casterTeam) {
               rival.lastAttackerTeam = strike.casterTeam;
             }
+            const splashDmg = isElderShamanBoss(rival)
+              ? LIGHTNING_SPLASH_IMPACT_DAMAGE * 0.45
+              : LIGHTNING_SPLASH_IMPACT_DAMAGE;
             const died = damageEnemy(
               rival.id,
-              LIGHTNING_SPLASH_IMPACT_DAMAGE,
+              splashDmg,
               strike.casterTeam,
             );
             if (!died) {
-              launchAirborne(
-                rival.airborne,
-                rival.root.position.y,
+              launchEnemyAirborne(
+                rival,
                 dirX,
                 dirZ,
                 LIGHTNING_SPLASH_KNOCKBACK_SPEED * 0.75,
@@ -10924,7 +12471,10 @@ export function createGeneralSystem(
           if (cell.tx === arc.tx && cell.tz === arc.tz) {
             arc.hitUnitIds.add(enemy.id);
             const posCopy = enemy.root.position.clone();
-            if (damageEnemy(enemy.id, LIGHTNING_STRIKE_DAMAGE, 1)) {
+            const arcDmg = isElderShamanBoss(enemy)
+              ? ELDER_BOSS_LIGHTNING_ARC_DAMAGE
+              : LIGHTNING_STRIKE_DAMAGE;
+            if (damageEnemy(enemy.id, arcDmg, 1)) {
               spawnIncantationLabel('ZAPPED!', posCopy, '#b8f2ff', 2.9);
             }
           }
@@ -10991,7 +12541,10 @@ export function createGeneralSystem(
           );
           if (cell.tx === arc.tx && cell.tz === arc.tz) {
             arc.hitUnitIds.add(rival.id);
-            damageEnemy(rival.id, LIGHTNING_STRIKE_DAMAGE, arc.casterTeam);
+            const arcDmg = isElderShamanBoss(rival)
+              ? ELDER_BOSS_LIGHTNING_ARC_DAMAGE
+              : LIGHTNING_STRIKE_DAMAGE;
+            damageEnemy(rival.id, arcDmg, arc.casterTeam);
           }
         }
       }
@@ -11620,9 +13173,8 @@ export function createGeneralSystem(
           const d = Math.hypot(dx, dz);
           if (d <= 5.2) {
             const flingAngle = Math.atan2(dz, dx) + 0.9;
-            launchAirborne(
-              e.airborne,
-              e.root.position.y,
+            launchEnemyAirborne(
+              e,
               Math.cos(flingAngle),
               Math.sin(flingAngle),
               10.5,
@@ -11741,6 +13293,185 @@ export function createGeneralSystem(
       }
       if (bar.age >= bar.duration) {
         activeFirestormBarrages.splice(i, 1);
+      }
+    }
+
+    // Update active Erode weathering zones (5.0s gradual uneven land sinking, building splitting, and coastal drowning)
+    for (let i = activeErodeHazards.length - 1; i >= 0; i--) {
+      const er = activeErodeHazards[i];
+      er.age += dt;
+      const t = Math.min(1, er.age / er.duration);
+      const fade = t > 0.8 ? Math.max(0, (1 - t) / 0.2) : 1;
+
+      const liveCenterSample = terrain.sampleHeight(er.center.x, er.center.z);
+      const centerGroundY = liveCenterSample
+        ? Math.max(terrain.getLevelMap().waterY, liveCenterSample.y)
+        : er.center.y;
+      er.group.position.y = centerGroundY;
+      er.outerRing.rotation.z += dt * 0.75;
+      er.innerRing.rotation.z -= dt * 1.15;
+      const ringPulse = 0.94 + Math.sin(elapsed * 6.5 + i) * 0.06;
+      er.outerRing.scale.setScalar(ringPulse);
+      er.innerRing.scale.setScalar(0.92 + Math.cos(elapsed * 7.8 + i) * 0.08);
+      (er.outerRing.material as THREE.MeshBasicMaterial).opacity = 0.42 * fade;
+      (er.innerRing.material as THREE.MeshBasicMaterial).opacity = 0.36 * fade;
+
+      for (const clod of er.clods) {
+        const ang = clod.angle + er.age * clod.speed;
+        const rDist = er.radius * clod.radiusFrac * (0.85 + 0.15 * Math.sin(er.age * 2.4 + clod.phase));
+        const cx = Math.cos(ang) * rDist;
+        const cz = Math.sin(ang) * rDist;
+        const sLocal = terrain.sampleHeight(er.center.x + cx, er.center.z + cz);
+        const localBaseY =
+          (sLocal ? Math.max(terrain.getLevelMap().waterY, sLocal.y) : centerGroundY) -
+          centerGroundY;
+        const cycle = (er.age * 1.45 + clod.phase * 0.31) % 1.0;
+        const arcY = Math.sin(cycle * Math.PI) * clod.maxRise;
+        clod.mesh.position.set(cx, localBaseY + 0.15 + arcY, cz);
+        clod.mesh.rotation.x += dt * 4.5;
+        clod.mesh.rotation.y += dt * 3.8;
+        clod.mesh.scale.setScalar(Math.max(0.08, Math.sin(cycle * Math.PI) * 1.1 * fade));
+        (clod.mesh.material as THREE.MeshBasicMaterial).opacity = 0.82 * fade;
+      }
+
+      if (er.pulseIndex < er.totalPulses && er.age >= er.nextPulseAt) {
+        const stepIdx = er.pulseIndex;
+        er.pulseIndex++;
+        er.nextPulseAt = er.pulseIndex * (er.duration / er.totalPulses);
+
+        const erodeRes = terrain.castErode(er.center.x, er.center.z, er.radius, {
+          stepStrength: 0.115,
+          pulseIndex: stepIdx,
+          seed: er.seed,
+          comboMult: er.comboMult,
+        });
+
+        if (erodeRes.modified) {
+          syncGeneralSample();
+          const seaWord = terrain.getLevelMap().seaLevelWord;
+          const wY = terrain.getLevelMap().waterY;
+
+          if (erodeRes.sunkToWater) {
+            er.submergedAny = true;
+            for (const sp of erodeRes.submergedPoints.slice(0, 3)) {
+              spawnWaterSplash(sp.x, wY, sp.z);
+            }
+          }
+
+          // Progressively tilt, pop buildings in half, and collapse unstable or submerged structures!
+          const bRes = er.hooks.onErodePulse?.(
+            er.center.x,
+            er.center.z,
+            er.radius,
+            stepIdx,
+          );
+          if (!bRes) {
+            er.hooks.onLandbridgeComplete?.();
+          } else if (bRes.poppedPositions.length > 0) {
+            for (const pPos of bRes.poppedPositions.slice(0, 3)) {
+              spawnSpellVfx('landbridge', pPos);
+            }
+          }
+
+          // Gradually seat units onto the sinking ground & drown any caught as land drops underwater!
+          for (const enemy of Array.from(enemies.values())) {
+            if (!enemy.alive) continue;
+            const d = Math.hypot(
+              enemy.root.position.x - er.center.x,
+              enemy.root.position.z - er.center.z,
+            );
+            if (d > er.radius + 1.0) continue;
+            const s = terrain.sampleHeight(
+              enemy.root.position.x,
+              enemy.root.position.z,
+            );
+            if (!s || s.word <= seaWord + 8) {
+              spawnWaterSplash(enemy.root.position.x, wY, enemy.root.position.z);
+              enemy.lastAttackerTeam = er.casterTeam;
+              if (!enemy.isGeneral) {
+                er.drownedTotal++;
+                enemy.alive = false;
+                if (selectedEnemyId === enemy.id) selectedEnemyId = null;
+                if (hoveredEnemyId === enemy.id) hoveredEnemyId = null;
+                disposeEnemyEntity(enemy);
+                enemies.delete(enemy.id);
+              } else if (!enemy.airborne.active) {
+                launchEnemyAirborne(
+                  enemy,
+                  (enemy.root.position.x - er.center.x) * 0.2,
+                  (enemy.root.position.z - er.center.z) * 0.2,
+                  1.2,
+                  2.6,
+                  0,
+                  true,
+                );
+              }
+            } else if (!enemy.airborne.active) {
+              enemy.root.position.y = s.y;
+            }
+          }
+
+          // Drown player Knights if low land beneath them submerges underwater
+          for (const k of context.outdoorKnights) {
+            const d = Math.hypot(
+              k.position.x - er.center.x,
+              k.position.z - er.center.z,
+            );
+            if (d > er.radius + 0.8) continue;
+            const s = terrain.sampleHeight(k.position.x, k.position.z);
+            if (!s || s.word <= seaWord + 8) {
+              spawnWaterSplash(k.position.x, wY, k.position.z);
+              context.onDamageKnight(k.id, 999);
+            }
+          }
+
+          // Drown Wildmen if their ground sinks below sea level
+          for (const w of Array.from(wildmen.values())) {
+            if (w.hp <= 0) continue;
+            const d = Math.hypot(
+              w.root.position.x - er.center.x,
+              w.root.position.z - er.center.z,
+            );
+            if (d > er.radius + 0.8) continue;
+            const s = terrain.sampleHeight(w.root.position.x, w.root.position.z);
+            if (!s || s.word <= seaWord + 8) {
+              spawnWaterSplash(w.root.position.x, wY, w.root.position.z);
+              damageWildman(w.id, 999);
+            } else if (!w.airborne.active) {
+              w.root.position.y = s.y;
+            }
+          }
+
+          // Gradual structural erosion on the Armageddon Elder Temple over 5 seconds
+          if (
+            armageddonConfig &&
+            !elderTempleDestroyed &&
+            Math.hypot(
+              er.center.x - elderTempleWorldPos.x,
+              er.center.z - elderTempleWorldPos.z,
+            ) <= er.radius + 3.5
+          ) {
+            damageElderTemple(er.comboMult > 1.05 ? 3.5 : 2.4);
+          }
+        }
+      }
+
+      if (er.age >= er.duration) {
+        if (er.drownedTotal > 0) {
+          counterSculptCount += er.drownedTotal;
+          context.onNotice(
+            `ERODE SUBMERGED! Sinking terrain drowned ${er.drownedTotal} hostile unit${er.drownedTotal > 1 ? 's' : ''}!`,
+          );
+        }
+        disposeSimpleHazardGroup(er.group);
+        activeErodeHazards.splice(i, 1);
+      }
+    }
+
+    // Prune expired recent Earthquake zones used for Earthquake + Erode combo detection
+    for (let i = recentEarthquakeZones.length - 1; i >= 0; i--) {
+      if (matchElapsed > recentEarthquakeZones[i].expiresAt) {
+        recentEarthquakeZones.splice(i, 1);
       }
     }
 
@@ -11964,9 +13695,8 @@ export function createGeneralSystem(
             if (!e.isGeneral) {
               damageEnemy(e.id, 999, m.casterTeam);
             } else {
-              launchAirborne(
-                e.airborne,
-                e.root.position.y,
+              launchEnemyAirborne(
+                e,
                 dx || 1,
                 dz || 0,
                 10.5,
@@ -12360,6 +14090,57 @@ export function createGeneralSystem(
       ),
       activeExtraTeams,
       allyTeams: { ...allyTeams },
+      parryActive: parryActiveTimer > 0,
+      parryCooldown: Math.max(0, parryCooldownTimer),
+      parryCooldownDuration: PARRY_COOLDOWN_SECONDS,
+      parriesCount,
+      counterSculptCount,
+      armageddon: armageddonConfig
+        ? (() => {
+            let elderShamanHp = 0;
+            let elderShamanMaxHp = Math.round(
+              ARMAGEDDON_ELDER_SHAMAN_BASE_HP +
+                Math.max(0, armageddonConfig.squadSize - 1) * 28,
+            );
+            let elderShamanAlive = false;
+            for (const e of enemies.values()) {
+              if (e.alive && e.isGeneral && e.team === 2) {
+                elderShamanHp = Math.ceil(e.hp);
+                elderShamanMaxHp = Math.ceil(e.maxHp);
+                elderShamanAlive = true;
+                break;
+              }
+            }
+            return {
+              active: true,
+              dateKey: armageddonConfig.dateKey,
+              seedCode: armageddonConfig.seedCode,
+              elapsedSeconds: armageddonElapsed,
+              remainingSeconds: Math.max(
+                0,
+                armageddonConfig.durationSeconds - armageddonElapsed,
+              ),
+              durationSeconds: armageddonConfig.durationSeconds,
+              waveNumber: armageddonWaveNumber,
+              nextWaveInSeconds: Math.max(
+                0,
+                armageddonNextWaveAt - armageddonElapsed,
+              ),
+              elderShamanHp,
+              elderShamanMaxHp,
+              elderShamanAlive,
+              templeHp: Math.max(0, Math.ceil(elderTempleHp)),
+              templeMaxHp: elderTempleMaxHp,
+              templeDestroyed: elderTempleDestroyed,
+              templePos: {
+                x: elderTempleWorldPos.x,
+                z: elderTempleWorldPos.z,
+              },
+              squadSize: armageddonConfig.squadSize,
+              clearTimeMs: armageddonClearTimeMs,
+            };
+          })()
+        : null,
       gameOver,
       gameOutcome,
       eliminatedTeam,
@@ -12477,6 +14258,20 @@ export function createGeneralSystem(
     }
     eqFissureCrustTex.dispose();
     eqFissureLavaTex.dispose();
+    parrySphereMesh.geometry.dispose();
+    parrySphereMat.dispose();
+    parryRingMesh.geometry.dispose();
+    parryRingMat.dispose();
+    elderTempleGroup.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.geometry.dispose();
+        if (Array.isArray(node.material)) {
+          node.material.forEach((m) => m.dispose());
+        } else {
+          (node.material as THREE.Material).dispose();
+        }
+      }
+    });
     scene.remove(worldGroup);
   };
 
@@ -12627,6 +14422,12 @@ export function createGeneralSystem(
     getTeamFocusPosition,
     update,
     resetForMap,
+    triggerSpellParry,
+    damageElderTemple: (amount: number) => damageElderTemple(amount),
+    getElderTemplePosition: () =>
+      armageddonConfig && !elderTempleDestroyed
+        ? elderTempleWorldPos.clone()
+        : null,
     getSnapshot,
     dispose,
   };

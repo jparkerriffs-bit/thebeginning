@@ -31,8 +31,8 @@ export const GENERAL_ROSTER: readonly GeneralRosterEntry[] = [
     variant: 'black_wizard',
     name: 'Black Wizard',
     title: 'Shadow Arcanist',
-    accentHex: '#9d7bff',
-    portraitUrl: '/assets/aistudio/black_wizard_portrait.png?v=4',
+    accentHex: '#3b82f6',
+    portraitUrl: '/assets/aistudio/blue_shaman_team1_portrait.png',
   },
   {
     variant: 'red',
@@ -612,8 +612,8 @@ interface GeneralFrameRectSet {
   reincarnate: readonly SpriteRect[];
 }
 
-const BLACK_WIZARD_SHEET_URL = '/assets/aistudio/Black_Wizard_Sheet_9050a591.png?v=4';
-const BLACK_WIZARD_PORTRAIT_URL = '/assets/aistudio/black_wizard_portrait.png?v=4';
+const BLACK_WIZARD_SHEET_URL = '/assets/aistudio/blue_shaman_team1_hd2x_spritesheet_d416ce3b.png';
+const BLACK_WIZARD_PORTRAIT_URL = '/assets/aistudio/blue_shaman_team1_portrait.png';
 const SOLAR_WARLORD_SHEET_URL = '/assets/aistudio/Solar_Warlord_Sheet.png?v=2';
 const SOLAR_WARLORD_PORTRAIT_URL = '/assets/aistudio/solar_warlord_portrait.png?v=2';
 const JADE_ORACLE_SHEET_URL = '/assets/aistudio/jaded_oracle_spritesheet_71b23f9f.png';
@@ -672,6 +672,38 @@ const BLACK_WIZARD_RECTS: GeneralFrameRectSet = {
     [35, 48, 31, 33],
   ],
 };
+
+function scaleGeneralRects(
+  rects: GeneralFrameRectSet,
+  scale: number,
+  pad: number,
+  sheetW: number,
+  sheetH: number,
+): GeneralFrameRectSet {
+  const scaleRect = ([sx, sy, sw, sh]: SpriteRect): SpriteRect => {
+    const nx = Math.max(0, sx * scale - pad);
+    const ny = Math.max(0, sy * scale - pad);
+    const nw = Math.min(sheetW - nx, sw * scale + pad * 2);
+    const nh = Math.min(sheetH - ny, sh * scale + pad * 2);
+    return [nx, ny, nw, nh];
+  };
+  return {
+    idle: rects.idle.map((d) => d.map(scaleRect)),
+    walk: rects.walk.map((d) => d.map(scaleRect)),
+    cast: rects.cast.map((d) => d.map(scaleRect)),
+    attack: rects.attack.map((d) => d.map(scaleRect)),
+    airborne: rects.airborne.map((d) => d.map(scaleRect)),
+    reincarnate: rects.reincarnate.map(scaleRect),
+  };
+}
+
+const AZURE_GENERAL_HD2X_RECTS: GeneralFrameRectSet = scaleGeneralRects(
+  BLACK_WIZARD_RECTS,
+  2,
+  0,
+  950,
+  1012,
+);
 
 const SUNLIGHT_WIZARD_SHEET_URL =
   '/assets/aistudio/Yellow_Wizard_Sheet_e848aa5e.png';
@@ -1147,9 +1179,13 @@ export function createGeneralSpriteAtlas(
   variant: GeneralSpriteVariant = 'blue',
   uvMode: 'texture' | 'geometry' = 'texture',
 ): GeneralSpriteAtlas {
+  const isHd2x = variant === 'black_wizard';
+  const cellSize = isHd2x ? 128 : CELL_SIZE;
+  const bottomPad = isHd2x ? 4 : BOTTOM_PAD;
+
   const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_COLS * CELL_SIZE;
-  canvas.height = ATLAS_ROWS * CELL_SIZE;
+  canvas.width = ATLAS_COLS * cellSize;
+  canvas.height = ATLAS_ROWS * cellSize;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.imageSmoothingEnabled = false;
@@ -1199,7 +1235,9 @@ export function createGeneralSpriteAtlas(
         ? GREEN_WIZARD_RECTS
         : variant === 'sunlight_wizard'
           ? SUNLIGHT_WIZARD_RECTS
-          : BLACK_WIZARD_RECTS;
+          : variant === 'black_wizard'
+            ? AZURE_GENERAL_HD2X_RECTS
+            : BLACK_WIZARD_RECTS;
     const sheetUrl =
       variant === 'green_wizard'
         ? GREEN_WIZARD_SHEET_URL
@@ -1253,13 +1291,13 @@ export function createGeneralSpriteAtlas(
         const [sx, sy, sw, sh] = rect;
         const col = slot % ATLAS_COLS;
         const row = Math.floor(slot / ATLAS_COLS);
-        const cellX = col * CELL_SIZE;
-        const cellY = row * CELL_SIZE;
-        ctx.clearRect(cellX, cellY, CELL_SIZE, CELL_SIZE);
-        const drawW = Math.min(CELL_SIZE, sw);
-        const drawH = Math.min(CELL_SIZE - BOTTOM_PAD, sh);
-        const dx = cellX + Math.floor((CELL_SIZE - drawW) / 2);
-        const dy = cellY + CELL_SIZE - BOTTOM_PAD - drawH;
+        const cellX = col * cellSize;
+        const cellY = row * cellSize;
+        ctx.clearRect(cellX, cellY, cellSize, cellSize);
+        const drawW = Math.min(cellSize, sw);
+        const drawH = Math.min(cellSize - bottomPad, sh);
+        const dx = cellX + Math.floor((cellSize - drawW) / 2);
+        const dy = cellY + cellSize - bottomPad - drawH;
         ctx.drawImage(sheetImg, sx, sy, sw, sh, dx, dy, drawW, drawH);
       }
       scheduleTextureUpdate();
@@ -1481,9 +1519,9 @@ export function createGeneralSpriteAtlas(
   return {
     texture,
     portraitUrl,
-    // A ~31px-tall standing shaman occupies half of the 64px cell, so 4.8 scale = ~2.4 world units tall
+    // A ~31px-tall standing shaman occupies half of the 64px cell (~62px in 128px HD cell), so 4.8 scale = ~2.4 world units tall
     spriteScale: 4.8,
-    spriteCenterY: BOTTOM_PAD / CELL_SIZE,
+    spriteCenterY: bottomPad / cellSize,
     applyFrame,
     createSpriteGeometry,
     applyFrameToGeometry,

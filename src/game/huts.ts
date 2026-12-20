@@ -440,6 +440,28 @@ export interface HutSystem {
     ejectedIds: string[];
     doorPos: THREE.Vector3;
   }>;
+  erodeBuildingsInRadius: (
+    x: number,
+    z: number,
+    radius: number,
+    pulseIndex: number,
+  ) => {
+    poppedCount: number;
+    poppedPositions: THREE.Vector3[];
+    destroyed: Array<{
+      id: string;
+      kind: BuildingKind;
+      team: BuildingTeam;
+      ejectedIds: string[];
+      doorPos: THREE.Vector3;
+    }>;
+    ejected: Array<{ ejectedIds: string[]; doorPos: THREE.Vector3 }>;
+    evictedEnemies: Array<{
+      team: BuildingTeam;
+      doorPos: THREE.Vector3;
+      count: number;
+    }>;
+  };
   damageBuildingById: (
     hutId: string,
     woodDamage: number,
@@ -6110,6 +6132,9 @@ export function createHutSystem(
     const b = huts.get(hutId);
     if (!b || (b.kind !== 'guard_tower' && b.kind !== 'hut')) return;
     b.garrisonRole = role;
+    if (b.team !== 1 && b.kind === 'guard_tower') {
+      b.enemyOccupants = role ? Math.max(1, b.enemyOccupants) : 0;
+    }
     if (b.generalBeaconMesh) {
       b.generalBeaconMesh.visible = role === 'general';
     }
@@ -6251,6 +6276,227 @@ export function createHutSystem(
     }
 
     return destroyed;
+  };
+
+  /**
+   * Gradual Erode weathering under buildings:
+   * As terrain sinks unevenly over 5 seconds, huts & towers first tilt and pop in half
+   * (degrading stage or splitting into half-built timber scaffolding & scattering logs)
+   * before collapsing completely once the foundation gives way or drops underwater.
+   */
+  const erodeBuildingsInRadius = (
+    x: number,
+    z: number,
+    radius: number,
+    pulseIndex: number,
+  ) => {
+    const seaLevelWord = activeTerrain.getLevelMap().seaLevelWord;
+    let poppedCount = 0;
+    const poppedPositions: THREE.Vector3[] = [];
+    const destroyed: Array<{
+      id: string;
+      kind: BuildingKind;
+      team: BuildingTeam;
+      ejectedIds: string[];
+      doorPos: THREE.Vector3;
+    }> = [];
+    const ejected: Array<{ ejectedIds: string[]; doorPos: THREE.Vector3 }> = [];
+    const evictedEnemies: Array<{
+      team: BuildingTeam;
+      doorPos: THREE.Vector3;
+      count: number;
+    }> = [];
+
+    const scatterErodedLogs = (b: HutEntity, pieces: number) => {
+      for (let i = 0; i < pieces; i++) {
+        const ang = (i / Math.max(1, pieces)) * Math.PI * 2 + Math.random() * 0.75;
+        const dist = 1.4 + Math.random() * 2.1;
+        const lx = b.position.x + Math.cos(ang) * dist;
+        const lz = b.position.z + Math.sin(ang) * dist;
+        const s = activeTerrain.sampleHeight(lx, lz);
+        if (s && s.walkable) {
+          woodSystem.spawnWoodPile(lx, lz, 1);
+        }
+      }
+    };
+
+    const evictBuildingOccupants = (b: HutEntity) => {
+      const doorPos = b.doorPosition.clone();
+      if (b.occupantIds.length > 0) {
+        const ids = [...b.occupantIds];
+        b.occupantIds.length = 0;
+        if (b.garrisonRole) {
+          setGuardTowerGarrisonRole(b.id, null);
+        }
+        ejected.push({ ejectedIds: ids, doorPos });
+      } else if (b.garrisonRole) {
+        setGuardTowerGarrisonRole(b.id, null);
+      }
+      if (b.team !== 1 && b.enemyOccupants > 0) {
+        const cnt = b.enemyOccupants;
+        b.enemyOccupants = 0;
+        evictedEnemies.push({ team: b.team, doorPos, count: cnt });
+      }
+    };
+
+    const removeCollapsedBuilding = (b: HutEntity, scatterLogs: boolean) => {
+      const ejectedIds = [...b.occupantIds];
+      const doorPos = b.doorPosition.clone();
+      if (b.team !== 1 && b.enemyOccupants > 0) {
+        evictedEnemies.push({
+          team: b.team,
+          doorPos: doorPos.clone(),
+          count: b.enemyOccupants,
+        });
+        b.enemyOccupants = 0;
+      }
+      if (scatterLogs) {
+        scatterErodedLogs(b, Math.max(1, Math.min(3, Math.round(b.woodRequired * 0.45))));
+      }
+      if (selectedHutId === b.id) {
+        selectedHutId = null;
+        hutSelectRing.visible = false;
+      }
+      disposeGeometriesOnly(b.visualContainer);
+      disposeGeometriesOnly(b.frontWoodGroup);
+      disposeGeometriesOnly(b.fireGroup);
+      b.hitMesh.geometry.dispose();
+      (b.hitMesh.material as THREE.Material).dispose();
+      group.remove(b.group);
+      huts.delete(b.id);
+      destroyed.push({
+        id: b.id,
+        kind: b.kind,
+        team: b.team,
+        ejectedIds,
+        doorPos,
+      });
+    };
+
+    for (const b of Array.from(huts.values())) {
+      const sample = activeTerrain.sampleHeight(b.position.x, b.position.z);
+      if (!sample) continue;
+
+      const distToCast = Math.hypot(b.position.x - x, b.position.z - z);
+      const inErodeZone = distToCast <= radius + 4.4;
+
+      const r =
+        b.kind === 'firewarrior_hut'
+          ? 3.4
+          : b.kind === 'guard_tower'
+            ? 1.5
+            : 2.5;
+      const corners: ReadonlyArray<readonly [number, number]> = [
+        [-r, -r],
+        [r, -r],
+        [-r, r],
+        [r, r],
+      ];
+
+      let submerged = sample.word <= seaLevelWord + 8;
+      let maxCornerDelta = 0;
+      for (const [ox, oz] of corners) {
+        const cs = activeTerrain.sampleHeight(b.position.x + ox, b.position.z + oz);
+        if (!cs || cs.word <= seaLevelWord + 6) {
+          submerged = true;
+          break;
+        }
+        const delta = Math.abs(cs.y - sample.y);
+        if (delta > maxCornerDelta) maxCornerDelta = delta;
+      }
+
+      // 1. Ground dropped below sea level -> immediate water submergence collapse
+      if (submerged) {
+        removeCollapsedBuilding(b, false);
+        continue;
+      }
+
+      const severeNormY = b.kind === 'guard_tower' ? 0.66 : 0.74;
+      const severeDelta = b.kind === 'guard_tower' ? 1.28 : 0.98;
+      const crackNormY = b.kind === 'guard_tower' ? 0.84 : 0.90;
+      const crackDelta = b.kind === 'guard_tower' ? 0.44 : 0.34;
+
+      const isSeverelyUnstable =
+        sample.normal.y < severeNormY || maxCornerDelta > severeDelta;
+      const isUnevenlyCracking =
+        inErodeZone &&
+        (sample.normal.y < crackNormY || maxCornerDelta >= crackDelta);
+
+      // Keep building height synced to sinking ground
+      b.position.y = sample.y;
+      b.doorPosition.y = sample.y;
+      b.group.position.y = sample.y;
+      if (selectedHutId === b.id) {
+        hutSelectRing.position.y = sample.y + 0.08;
+        hutSelectOverlayGroup.position.y = sample.y;
+      }
+
+      if (isSeverelyUnstable || isUnevenlyCracking) {
+        // Visually tilt the building into the eroding slope as its foundation shifts
+        b.group.rotation.z = THREE.MathUtils.clamp(-sample.normal.x * 0.48, -0.26, 0.26);
+        b.group.rotation.x = THREE.MathUtils.clamp(sample.normal.z * 0.48, -0.26, 0.26);
+
+        if (b.stage > 0) {
+          // Gradually pop standing buildings in half before total collapse:
+          // Large -> Medium -> Small -> Half-built timber scaffolding!
+          const shouldSplitThisTick =
+            isSeverelyUnstable ||
+            maxCornerDelta >= crackDelta + 0.14 ||
+            sample.normal.y < crackNormY - 0.04 ||
+            (pulseIndex >= 2 && pulseIndex % 2 === 0);
+
+          if (shouldSplitThisTick) {
+            evictBuildingOccupants(b);
+            if (b.kind === 'hut' && b.stage > 1) {
+              b.stage = (b.stage - 1) as 1 | 2;
+              b.maxWoodHp = computeMaxWoodHp(b.kind, b.stage, b.woodRequired);
+              b.woodHp = Math.min(b.woodHp, Math.max(1, b.maxWoodHp * 0.65));
+              b.upgradeProgress = 0;
+              b.visualContainer.scale.set(1, 0.88, 1);
+              rebuildBuildingVisual(b);
+              scatterErodedLogs(b, 1);
+            } else {
+              const kd = knockDownToBuildingStage(b, 2);
+              if (kd.ejectedIds.length > 0) {
+                ejected.push(kd);
+              }
+              b.visualContainer.scale.set(1, 0.84, 1);
+              scatterErodedLogs(b, 1);
+            }
+            poppedCount++;
+            poppedPositions.push(b.position.clone());
+          }
+        } else {
+          // Already popped down to scaffolding (Stage 0) — further uneven erosion collapses it completely!
+          const shouldCollapseScaffold =
+            isSeverelyUnstable ||
+            maxCornerDelta >= crackDelta + 0.24 ||
+            sample.normal.y < crackNormY - 0.07 ||
+            (pulseIndex >= 5 && maxCornerDelta >= crackDelta);
+          if (shouldCollapseScaffold) {
+            removeCollapsedBuilding(b, true);
+          } else if (b.woodDelivered > 1) {
+            b.woodDelivered = Math.max(1, b.woodDelivered - 1);
+            b.woodHp = Math.max(1, b.woodDelivered);
+            rebuildBuildingVisual(b);
+            poppedCount++;
+            poppedPositions.push(b.position.clone());
+          }
+        }
+      } else if (maxCornerDelta < 0.24 && sample.normal.y >= 0.94) {
+        // Right the building if land is restored flat (e.g. via Landbridge or Flatten)
+        b.group.rotation.x = 0;
+        b.group.rotation.z = 0;
+      }
+    }
+
+    return {
+      poppedCount,
+      poppedPositions,
+      destroyed,
+      ejected,
+      evictedEnemies,
+    };
   };
 
   const setSelectedHutId = (hutId: string | null) => {
@@ -7143,6 +7389,7 @@ export function createHutSystem(
     damageBuildingsInLine,
     damageBuildingById,
     destroySubmergedBuildings,
+    erodeBuildingsInRadius,
     setGuardTowerGarrisonRole,
     setGuardTowerAlarm,
     getAlarmingGuardTowers,
