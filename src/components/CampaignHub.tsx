@@ -30,6 +30,11 @@ import {
   generateKataraWorldHeightmap,
   getKataraWorldDisplayName,
 } from '../game/kataraCampaign';
+import {
+  POTG_WORLDS,
+  generatePotgWorldHeightmap,
+  getPotgWorldDisplayName,
+} from '../game/potgCampaign';
 import { CampaignWorldDef } from '../game/campaignRuntime';
 import {
   CampaignProgressRecord,
@@ -74,6 +79,15 @@ const CAMPAIGNS: readonly CampaignConfig[] = [
     generate: generateKataraWorldHeightmap,
     getName: getKataraWorldDisplayName,
     progressOffset: 100,
+  },
+  {
+    id: 'potg',
+    title: 'Path of the God Chosen',
+    subtitle: '25-world scenario campaign from the custom level pack',
+    worlds: POTG_WORLDS,
+    generate: generatePotgWorldHeightmap,
+    getName: getPotgWorldDisplayName,
+    progressOffset: 200,
   },
 ];
 

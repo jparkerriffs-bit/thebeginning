@@ -1051,8 +1051,10 @@ export function createGeneralSystem(
     const p = aiScriptProfiles[team];
     if (!p) return true;
     if ((p.attackPercentage ?? 100) <= 0) return false;
+    // max_attacks in the original data counts simultaneous attack waves,
+    // not lifetime raids — values of 0/1 mean "no cap" for our purposes.
     const maxAtk = p.maxAttacks ?? 0;
-    return maxAtk <= 0 || aiTeamRaidCounts[team] < maxAtk;
+    return maxAtk <= 1 || aiTeamRaidCounts[team] < maxAtk;
   };
   const playerGeneralMeta = getGeneralMeta(playerGeneralVariant);
   const generalAtlas = createGeneralSpriteAtlas(playerGeneralVariant, 'texture');

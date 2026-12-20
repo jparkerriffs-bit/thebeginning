@@ -226,13 +226,17 @@ for (let i = 0; i < COUNT; i++) {
   });
 }
 
-const ts = `// AUTO-GENERATED from Katara's Voyage .hdr + cpatr*.dat AI files.
+const SCRIPTS_EXPORT = process.env.SCRIPTS_EXPORT || 'KATARA_LEVEL_SCRIPTS';
+const SCRIPTS_TYPE = process.env.SCRIPTS_TYPE || 'KataraLevelScriptData';
+const SCRIPTS_TITLE = process.env.SCRIPTS_TITLE || "Katara's Voyage";
+
+const ts = `// AUTO-GENERATED from ${SCRIPTS_TITLE} .hdr + cpatr*.dat AI files.
 // Per-level computer-player script indices, alliance groups, markers, and
 // cpatr attribute profiles that tune each AI tribe's build/train/raid
 // behavior in the engine.
 import type { AiScriptProfile } from './levelData';
 
-export interface KataraLevelScriptData {
+export interface ${SCRIPTS_TYPE} {
   numPlayers: number;
   /** AI tribes keyed by engine team id (2=Red, 3=Yellow, 4=Green). */
   teams: Partial<
@@ -254,7 +258,7 @@ export interface KataraLevelScriptData {
   levelFlags: number;
 }
 
-export const KATARA_LEVEL_SCRIPTS: readonly (KataraLevelScriptData | null)[] = [
+export const ${SCRIPTS_EXPORT}: readonly (${SCRIPTS_TYPE} | null)[] = [
 ${levels.map((l) => (l ? JSON.stringify(l) : 'null')).join(',\n')}
 ];
 `;
