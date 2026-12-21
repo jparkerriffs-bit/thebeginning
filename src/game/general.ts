@@ -296,7 +296,7 @@ export interface SpellCastHooks {
     ignite?: boolean,
     excludeTeam?: AllTeamId,
     scatterWood?: boolean,
-  ) => { hitCount: number; destroyedCount: number };
+  ) => { hitCount: number; destroyedCount: number; playerTeamHit?: boolean };
   onSwarmEvictBuildings?: (
     x: number,
     z: number,
@@ -313,7 +313,7 @@ export interface SpellCastHooks {
     ignite?: boolean,
     excludeTeam?: AllTeamId,
     maxDestroyCount?: number,
-  ) => { hitCount: number; destroyedCount: number };
+  ) => { hitCount: number; destroyedCount: number; playerTeamHit?: boolean };
   onEarthquakeImpact?: (
     x: number,
     z: number,
@@ -413,7 +413,7 @@ export interface GeneralUpdateContext {
   ) => boolean;
   onLoseQuarterMana: () => number;
   onGainMana?: (amount: number) => void;
-  onNotice: (message: string) => void;
+  onNotice: (message: string, opts?: { involvesPlayer?: boolean }) => void;
   onPlayGeneralScream?: (pos?: { x: number; z: number }) => void;
   onPlayGhostDeath?: (pos?: { x: number; z: number }) => void;
   onPlayWildmanEat?: (volume?: number, pos?: { x: number; z: number }) => void;
@@ -470,7 +470,7 @@ export interface GeneralUpdateContext {
     ignite: boolean,
     excludeTeam?: AllTeamId,
     scatterWood?: boolean,
-  ) => { hitCount: number; destroyedCount: number };
+  ) => { hitCount: number; destroyedCount: number; playerTeamHit?: boolean };
   onDamageBuildingsInLine?: (
     x: number,
     z: number,
@@ -481,7 +481,7 @@ export interface GeneralUpdateContext {
     ignite: boolean,
     excludeTeam?: AllTeamId,
     maxDestroyCount?: number,
-  ) => { hitCount: number; destroyedCount: number };
+  ) => { hitCount: number; destroyedCount: number; playerTeamHit?: boolean };
   onEarthquakeImpact?: (
     x: number,
     z: number,
@@ -8042,7 +8042,9 @@ export function createGeneralSystem(
           if (w.airborne.worldY <= waterY && w.airborne.vy <= 0) {
             spawnWaterSplash(nx, waterY, nz);
             context.onPlayWaterSplash?.({ x: nx, z: nz });
-            context.onNotice('Wildman was launched into the water and drowned!');
+            context.onNotice('Wildman was launched into the water and drowned!', {
+              involvesPlayer: false,
+            });
             disposeWildmanEntity(w);
             wildmen.delete(w.id);
             continue;
@@ -8077,6 +8079,7 @@ export function createGeneralSystem(
               if (died) {
                 context.onNotice(
                   `Wildman killed on impact (${BLAST_FALL_DAMAGE_DISPLAY} fall damage)!`,
+                  { involvesPlayer: false },
                 );
                 continue;
               }
@@ -8210,6 +8213,7 @@ export function createGeneralSystem(
                 if (killed && targetEnemy.isGeneral) {
                   context.onNotice(
                     `${WILDMAN_TEAM_NAME} Wildmen slew the ${getTeamLabel(targetEnemy.team)}!`,
+                    { involvesPlayer: false },
                   );
                 }
               }
@@ -8342,6 +8346,7 @@ export function createGeneralSystem(
             armageddonConfig
               ? 'ELDER SHAMAN has reincarnated at the Temple! Topple the Temple to end her reign!'
               : "Team 2's Red Wizard has reincarnated at her Spawn Point!",
+            armageddonConfig ? undefined : { involvesPlayer: false },
           );
         }
       }
@@ -8366,6 +8371,7 @@ export function createGeneralSystem(
         spawnEnemy(team3SpawnPoint.x, team3SpawnPoint.z + 0.25, true, true, 0, 3);
         context.onNotice(
           "Team 3's Sunlight Wizard has reincarnated at their Spawn Area!",
+          { involvesPlayer: false },
         );
       }
     }
@@ -8382,6 +8388,7 @@ export function createGeneralSystem(
         spawnEnemy(team4SpawnPoint.x, team4SpawnPoint.z + 0.25, true, true, 0, 4);
         context.onNotice(
           "Team 4's Green Wizard has reincarnated at their Spawn Area!",
+          { involvesPlayer: false },
         );
       }
     }
@@ -8400,6 +8407,7 @@ export function createGeneralSystem(
         spawnEnemy(slot.spawnPoint.x, slot.spawnPoint.z + 0.25, true, true, 0, tid);
         context.onNotice(
           `Team ${tid}'s ${RIVAL_TEAM_NAMES[tid].genLabel} has reincarnated at their Spawn Area!`,
+          { involvesPlayer: false },
         );
       }
     }
@@ -8883,7 +8891,9 @@ export function createGeneralSystem(
             : bldgRes.hitCount > 0
               ? ` shaking ${bldgRes.hitCount} structure${bldgRes.hitCount > 1 ? 's' : ''}!`
               : '!';
-        context.onNotice(`${casterLabel} unleashed an Earthquake${suffix}`);
+        context.onNotice(`${casterLabel} unleashed an Earthquake${suffix}`, {
+          involvesPlayer: playerAffected || bldgRes.playerTeamHit === true,
+        });
       }
     };
 
@@ -9233,6 +9243,7 @@ export function createGeneralSystem(
                 e.isGeneral
                   ? `${getTeamLabel(e.team)} was launched into the sea and drowned!`
                   : `${e.label} was launched into the sea and drowned!`,
+                { involvesPlayer: killerTeam === 1 },
               );
             }
             e.alive = false;
@@ -9279,6 +9290,7 @@ export function createGeneralSystem(
                 if (!e.isGeneral) {
                   context.onNotice(
                     `${e.label} defeated by ${BLAST_FALL_DAMAGE_DISPLAY} fall damage!`,
+                    { involvesPlayer: e.lastAttackerTeam === 1 },
                   );
                 }
                 continue;
@@ -11046,6 +11058,7 @@ export function createGeneralSystem(
             } else {
               context.onNotice(
                 `Red Wizard converted ${converted} Wildman${converted > 1 ? 'en' : ''} into ${converted > 1 ? 'Red Knights' : 'a Red Knight'}!`,
+                { involvesPlayer: false },
               );
             }
           }
@@ -11071,6 +11084,7 @@ export function createGeneralSystem(
             result.modified
               ? `"Tuscatsi!" Earth surged upward to forge a walkable Landbridge!`
               : `"Tuscatsi!" Landbridge fortified the high ground!`,
+            { involvesPlayer: fb.owner === 'player' },
           );
           disposeFireball(fb);
           activeFireballs.splice(i, 1);
@@ -12036,6 +12050,7 @@ export function createGeneralSystem(
           );
           context.onNotice(
             'Magical Shield deflected Lightning in a random direction!',
+            { involvesPlayer: strike.owner === 'player' },
           );
         }
         continue;
@@ -13340,7 +13355,7 @@ export function createGeneralSystem(
         er.nextPulseAt = er.pulseIndex * (er.duration / er.totalPulses);
 
         const erodeRes = terrain.castErode(er.center.x, er.center.z, er.radius, {
-          stepStrength: 0.115,
+          stepStrength: 0.138,
           pulseIndex: stepIdx,
           seed: er.seed,
           comboMult: er.comboMult,

@@ -9,9 +9,11 @@ import {
   getLevelBuildingModelOption,
   LevelBuildingModelId,
 } from './levelBuildingModels';
+import {
+  applyUntexturedModelFinish,
+  isSharedModelTexture,
+} from '../sphere/game/modelAssets';
 
-const WHITE_TEXTURE =
-  'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
 const modelCache = new Map<string, Promise<THREE.Group>>();
 let originalBuildingFactory: LobbyHutVisualFactory | null = null;
 
@@ -70,9 +72,14 @@ function loadSourceModel(fileName: string): Promise<THREE.Group> {
   if (cached) return cached;
 
   const manager = new THREE.LoadingManager();
-  manager.setURLModifier((url) =>
-    url.toLowerCase().endsWith('.bmp') ? WHITE_TEXTURE : url,
-  );
+  manager.setURLModifier((url) => {
+    const lower = url.toLowerCase();
+    if (lower.endsWith('.bmp')) {
+      const base = url.slice(url.lastIndexOf('/') + 1);
+      return `/assets/models/3ds/tex/${base.slice(0, -4)}.png`;
+    }
+    return url;
+  });
   const loader = new TDSLoader(manager);
   const promise = loader.loadAsync(`/assets/models/3ds/${fileName}`).catch(
     (error: unknown) => {
@@ -147,6 +154,7 @@ export async function loadLevelBuildingModel(
   const source = await loadSourceModel(option.fileName);
   const model = cloneModel(source);
   normalizeModel(model, option.targetHeight);
+  applyUntexturedModelFinish(model, parseTeamFromModelId(id));
   model.name = `LevelBuildingModel:${id}`;
   return model;
 }
@@ -160,10 +168,12 @@ export function disposeLevelBuildingModel(model: THREE.Object3D): void {
       ? child.material
       : [child.material];
     for (const material of materials) {
-      if (material instanceof THREE.MeshStandardMaterial && material.map) {
-        material.map.dispose();
-      }
-      if (material instanceof THREE.MeshPhongMaterial && material.map) {
+      if (
+        (material instanceof THREE.MeshStandardMaterial ||
+          material instanceof THREE.MeshPhongMaterial) &&
+        material.map &&
+        !isSharedModelTexture(material.map)
+      ) {
         material.map.dispose();
       }
       material.dispose();

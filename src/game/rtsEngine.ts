@@ -154,7 +154,7 @@ export interface RtsEngineCallbacks {
   onSelectedHutChange: (hut: SelectedHutSnapshot | null) => void;
   onPlacementChange: (placement: PlacementSnapshot) => void;
   onSelectionBoxChange: (box: SelectionBoxState | null) => void;
-  onNotice: (message: string) => void;
+  onNotice: (message: string, opts?: { involvesPlayer?: boolean }) => void;
   onLevelMetaChange: (meta: LevelMeta) => void;
   onEdgeScrollChange: (state: EdgeScrollState) => void;
   onContextLostChange: (lost: boolean) => void;
@@ -3474,6 +3474,7 @@ export function createRtsEngine(
             return {
               hitCount: resB.hitCount,
               destroyedCount: resB.destroyed.length,
+              playerTeamHit: resB.hitTeams.includes(1),
             };
           },
           onEarthquakeImpact: (
@@ -4124,7 +4125,10 @@ export function createRtsEngine(
       onLoseQuarterMana: () =>
         knightManager.loseManaFraction(GENERAL_DEATH_MANA_LOSS_RATIO),
       onGainMana: (amount) => knightManager.addMana(amount),
-      onNotice: callbacks.onNotice,
+      onNotice: (message, opts) => {
+        if (opts?.involvesPlayer === false) return;
+        callbacks.onNotice(message);
+      },
       onPlayGeneralScream: (pos) =>
         sfx.at(pos ?? generalSystem.getPosition(), () => sfx.playGeneralScream()),
       onPlayGhostDeath: (pos) =>
@@ -4252,6 +4256,7 @@ export function createRtsEngine(
         return {
           hitCount: res.hitCount,
           destroyedCount: res.destroyed.length,
+          playerTeamHit: res.hitTeams.includes(1),
         };
       },
       onDamageBuildingsInLine: (
@@ -4290,6 +4295,7 @@ export function createRtsEngine(
         return {
           hitCount: res.hitCount,
           destroyedCount: res.destroyed.length,
+          playerTeamHit: res.hitTeams.includes(1),
         };
       },
       onEarthquakeImpact: (

@@ -389,10 +389,15 @@ export class RoundWorldEngine {
   private chunks: TerrainChunk[] = [];
   private faceDirs: Float32Array[] = [];
   private faceHeights: Float32Array[] = [];
+  private faceRenderHeights: Float32Array[] = [];
   private facePaths: Float32Array[] = [];
   private faceNormals: Float32Array[] = [];
   private faceConcavity: Float32Array[] = [];
   private edgeGroups: EdgeVertRef[][] = [];
+  // Spell-driven deforms (Erode pulses, Landbridge, Earthquake, etc.) write
+  // faceHeights instantly, but the rendered mesh eases toward them over
+  // ~0.5s so land appears to slump/surge gooily instead of snapping.
+  private terrainSettleUntil = -1;
 
   // Instanced props & landmarks
   private pineMesh: THREE.InstancedMesh;
@@ -831,6 +836,7 @@ export class RoundWorldEngine {
       const dirs = new Float32Array(vertsPerFace * 3);
       this.faceDirs.push(dirs);
       this.faceHeights.push(new Float32Array(vertsPerFace));
+      this.faceRenderHeights.push(new Float32Array(vertsPerFace));
       this.facePaths.push(new Float32Array(vertsPerFace));
       this.faceNormals.push(new Float32Array(vertsPerFace * 3));
       this.faceConcavity.push(new Float32Array(vertsPerFace));
@@ -1016,9 +1022,16 @@ export class RoundWorldEngine {
     }
   }
 
-  private syncPlanetChunks(dirtySet?: Set<number>): void {
+  private syncPlanetChunks(dirtySet?: Set<number>, skipNormals = false): void {
     this.syncEdgeHeightsAndPaths();
-    this.recomputeNormalsAndConcavity();
+    if (!skipNormals) this.recomputeNormalsAndConcavity();
+    if (!dirtySet) {
+      // Full rebuilds (level load, smoothing passes) snap render heights
+      // straight to target — only spell deforms ease gradually.
+      for (let f = 0; f < 6; f++) {
+        this.faceRenderHeights[f]?.set(this.faceHeights[f]);
+      }
+    }
 
     const R = this.currentRadius;
     const hs = this.currentHeightScale;
@@ -1030,6 +1043,7 @@ export class RoundWorldEngine {
 
       const dirs = this.faceDirs[chunk.face];
       const hArr = this.faceHeights[chunk.face];
+      const rArr = this.faceRenderHeights[chunk.face] ?? hArr;
       const pArr = this.facePaths[chunk.face];
       const nArr = this.faceNormals[chunk.face];
       const cArr = this.faceConcavity[chunk.face];
@@ -1053,7 +1067,7 @@ export class RoundWorldEngine {
         for (let lx = 0; lx < CHUNK_N; lx++) {
           const gx = startX + lx;
           const gIdx = gy * FACE_N + gx;
-          const r = R + hArr[gIdx] * hs;
+          const r = R + rArr[gIdx] * hs;
 
           posArr[v * 3] = dirs[gIdx * 3] * r;
           posArr[v * 3 + 1] = dirs[gIdx * 3 + 1] * r;
@@ -1081,10 +1095,10 @@ export class RoundWorldEngine {
           const row1 = (gy + 1) * FACE_N;
           for (let lx = 0; lx < CHUNK_N - 1; lx++) {
             const gx = startX + lx;
-            const hA = hArr[row0 + gx];
-            const hB = hArr[row0 + gx + 1];
-            const hC = hArr[row1 + gx];
-            const hD = hArr[row1 + gx + 1];
+            const hA = rArr[row0 + gx];
+            const hB = rArr[row0 + gx + 1];
+            const hC = rArr[row1 + gx];
+            const hD = rArr[row1 + gx + 1];
             const diffBC = Math.abs(hB - hC);
             const diffAD = Math.abs(hA - hD);
 
@@ -1112,6 +1126,70 @@ export class RoundWorldEngine {
       pathAttr.needsUpdate = true;
       concAttr.needsUpdate = true;
       chunk.geometry.computeBoundingSphere();
+    }
+  }
+
+  /**
+   * Spell terrain deforms (Erode pulses, Landbridge, Earthquake, etc.) write
+   * target heights instantly; this eases the rendered mesh toward them so the
+   * land visibly slumps/surges instead of snapping. Window refreshes on every
+   * deform pulse, so multi-pulse spells stay gooey for their whole duration.
+   */
+  private updateTerrainSettle(dt: number): void {
+    if (this.elapsed >= this.terrainSettleUntil) {
+      if (this.terrainSettleUntil > 0) {
+        // Window just closed — snap any residual tail and rebuild once.
+        this.terrainSettleUntil = -1;
+        for (let f = 0; f < 6; f++) {
+          this.faceRenderHeights[f]?.set(this.faceHeights[f]);
+        }
+        this.syncPlanetChunks();
+        this.updateOctahedralDepthTexture();
+      }
+      return;
+    }
+
+    const k = 1 - Math.exp(-dt * 4.5);
+    const stride = CHUNK_N - 1;
+    const dirty = new Set<number>();
+
+    for (let f = 0; f < 6; f++) {
+      const tgt = this.faceHeights[f];
+      const ren = this.faceRenderHeights[f];
+      if (!ren) continue;
+      const faceBase = f * CHUNKS_PER_AXIS * CHUNKS_PER_AXIS;
+      for (let iy = 0; iy < FACE_N; iy++) {
+        const row = iy * FACE_N;
+        const cy = iy < stride ? 0 : iy === stride ? -1 : 1;
+        for (let ix = 0; ix < FACE_N; ix++) {
+          const i = row + ix;
+          const d = tgt[i] - ren[i];
+          if (d > 0.004 || d < -0.004) {
+            ren[i] += d * k;
+            const cx = ix < stride ? 0 : ix === stride ? -1 : 1;
+            if (cx >= 0 && cy >= 0) {
+              dirty.add(faceBase + cy * CHUNKS_PER_AXIS + cx);
+            } else {
+              // Border vertex shared by two chunks — mark the row/column pair.
+              const cx0 = ix <= stride ? 0 : 1;
+              const cy0 = iy <= stride ? 0 : 1;
+              dirty.add(faceBase + cy0 * CHUNKS_PER_AXIS + cx0);
+              if (ix === stride) dirty.add(faceBase + cy0 * CHUNKS_PER_AXIS + (1 - cx0));
+              if (iy === stride) dirty.add(faceBase + (1 - cy0) * CHUNKS_PER_AXIS + cx0);
+              if (ix === stride && iy === stride) {
+                dirty.add(faceBase + (1 - cy0) * CHUNKS_PER_AXIS + (1 - cx0));
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (dirty.size > 0) {
+      // Normals stay keyed to the final (target) heights during the gooey
+      // settle — recomputing them per-frame would cost a full-planet pass.
+      this.syncPlanetChunks(dirty, true);
+      this.updateOctahedralDepthTexture();
     }
   }
 
@@ -3413,6 +3491,7 @@ export class RoundWorldEngine {
     }
 
     if (dirtyChunks.size > 0) {
+      this.terrainSettleUntil = this.elapsed + 1.6;
       this.syncPlanetChunks(dirtyChunks);
       this.updateOctahedralDepthTexture();
       return true;
@@ -4000,6 +4079,7 @@ export class RoundWorldEngine {
     }
 
     if (dirtyChunks.size > 0) {
+      this.terrainSettleUntil = this.elapsed + 1.6;
       this.syncPlanetChunks(dirtyChunks);
       this.updateOctahedralDepthTexture();
     }
@@ -5133,6 +5213,7 @@ export class RoundWorldEngine {
 
     // Update time-of-day lighting, outer atmosphere, ocean wave chop, and weather (rain/snow/thunder)
     this.updateAtmosphereAndWeather(dt);
+    this.updateTerrainSettle(dt);
 
     // Animate ocean, grass & pine wind, clouds, tribal banners, and glowing rune crystals
     this.oceanUniforms.uTime.value = this.elapsed;

@@ -59,6 +59,13 @@ import {
   VillagePropMaterials,
 } from '../game/villageProps';
 import { updateVillageAnimations } from '../game/animateVillageProps';
+import pressuredPointRaw from '../game/levels/pressuredPoint.json?raw';
+import {
+  parseLevelPackageString,
+  sampleHeightmapAt,
+  type LevelHeightmap,
+} from '../game/levelData';
+import { attachBuildingModel } from '../sphere/game/modelAssets';
 import {
   DEFAULT_SLOT_COLORS,
   getHutSlots,
@@ -143,10 +150,143 @@ const DEFAULT_HUT_STYLES: ReadonlyArray<{ stage: 1 | 2 | 3; team: BuildingTeam }
   { stage: 2, team: 4 }, // Hut 3: Green Stage 2
   { stage: 1, team: 3 }, // Hut 4: Yellow Stage 1
   { stage: 3, team: 2 }, // Hut 5: Red Stage 3
-  { stage: 3, team: 2 }, // Hut 6 (Armageddon Test Hut): Crimson Elder Stage 3
+  { stage: 1, team: 2 }, // Hut 6 (Armageddon Test Hut): Red Stage 1
   { stage: 3, team: 3 }, // Hut 7 (Singleplayer): Yellow/Gold Stage 3
   { stage: 2, team: 1 }, // Hut 8: Blue Stage 2
 ];
+
+// --- High-poly village terrain -------------------------------------------------
+// The lobby island is displaced with the live Pressured Point (Middle Ground)
+// heightmap so the MatchMaker village sits on the same land the match uses.
+const TERRAIN_PAD_HEIGHT = 0.02;
+const TERRAIN_RX = 40;
+const TERRAIN_RZ = 27;
+const TERRAIN_WORLD_SCALE = 1.12;
+const TERRAIN_WORLD_CZ = -38;
+
+const TERRAIN_FLAT_SPOTS: ReadonlyArray<{ x: number; z: number; r: number }> = [
+  { x: GENERAL_SPAWN_X, z: GENERAL_SPAWN_Z, r: 7.5 },
+  ...HUT_PLOTS.map((p) => ({ x: p.x, z: p.z, r: 5.0 })),
+  // Guard Towers
+  { x: -28.5, z: -7.8, r: 3.6 },
+  { x: 28.5, z: -7.8, r: 3.6 },
+  { x: -25.2, z: 11.6, r: 3.6 },
+  { x: 25.2, z: 11.6, r: 3.6 },
+  { x: -12.6, z: -18.2, r: 3.6 },
+  { x: 12.6, z: -18.2, r: 3.6 },
+  // Training Huts
+  { x: -23.2, z: -13.6, r: 3.4 },
+  { x: 23.2, z: -13.6, r: 3.4 },
+  { x: -8.2, z: 16.0, r: 3.4 },
+  { x: 8.2, z: 16.0, r: 3.4 },
+  // Totems & torch braziers
+  { x: -6.2, z: 4.4, r: 1.7 },
+  { x: 6.2, z: 4.4, r: 1.7 },
+  { x: -11.8, z: -5.2, r: 1.7 },
+  { x: 11.8, z: -5.2, r: 1.7 },
+  { x: -18.8, z: 6.4, r: 1.7 },
+  { x: 18.8, z: 6.4, r: 1.7 },
+  { x: -4.8, z: 5.6, r: 1.5 },
+  { x: 4.8, z: 5.6, r: 1.5 },
+  { x: -4.8, z: 10.9, r: 1.5 },
+  { x: 4.8, z: 10.9, r: 1.5 },
+  { x: -10.8, z: -9.4, r: 1.5 },
+  { x: 10.8, z: -9.4, r: 1.5 },
+];
+
+const terrainSmoothstep = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+let villageTerrainMap: LevelHeightmap | null | undefined;
+const villageTerrainNormal = new THREE.Vector3();
+let villageTerrainCalib: { mid: number; gain: number } | null = null;
+
+function getVillageTerrainMap(): LevelHeightmap | null {
+  if (villageTerrainMap === undefined) {
+    try {
+      villageTerrainMap = parseLevelPackageString(
+        pressuredPointRaw,
+        'pressuredPoint.json',
+      );
+    } catch {
+      villageTerrainMap = null;
+    }
+  }
+  return villageTerrainMap;
+}
+
+function villageTerrainHeight(x: number, z: number): number {
+  const map = getVillageTerrainMap();
+  if (!map) return TERRAIN_PAD_HEIGHT;
+  if (!villageTerrainCalib) {
+    let mn = Infinity;
+    let mx = -Infinity;
+    for (let i = 0; i <= 8; i++) {
+      for (let j = 0; j <= 6; j++) {
+        const sx = -TERRAIN_RX + (i / 8) * TERRAIN_RX * 2;
+        const sz = -TERRAIN_RZ + (j / 6) * TERRAIN_RZ * 2;
+        const s = sampleHeightmapAt(
+          map,
+          sx * TERRAIN_WORLD_SCALE,
+          TERRAIN_WORLD_CZ + sz * TERRAIN_WORLD_SCALE,
+          villageTerrainNormal,
+        );
+        if (s) {
+          if (s.y < mn) mn = s.y;
+          if (s.y > mx) mx = s.y;
+        }
+      }
+    }
+    if (!Number.isFinite(mn) || !Number.isFinite(mx)) {
+      mn = 1.2;
+      mx = 3.4;
+    }
+    villageTerrainCalib = {
+      mid: (mn + mx) / 2,
+      gain: 1.3 / Math.max(0.5, mx - mn),
+    };
+  }
+  const { mid, gain } = villageTerrainCalib;
+  const s = sampleHeightmapAt(
+    map,
+    x * TERRAIN_WORLD_SCALE,
+    TERRAIN_WORLD_CZ + z * TERRAIN_WORLD_SCALE,
+    villageTerrainNormal,
+  );
+  let h = s ? 0.02 + (s.y - mid) * gain : TERRAIN_PAD_HEIGHT;
+  h = Math.max(0.015, Math.min(0.85, h));
+
+  // Flatten building pads, plaza and walking paths
+  let flat = 0;
+  for (const f of TERRAIN_FLAT_SPOTS) {
+    const d = Math.hypot(x - f.x, z - f.z);
+    const m = 1 - terrainSmoothstep(f.r * 0.55, f.r, d);
+    if (m > flat) flat = m;
+  }
+  for (const p of HUT_PLOTS) {
+    const ex = p.doorX - GENERAL_SPAWN_X;
+    const ez = p.doorZ - GENERAL_SPAWN_Z;
+    const len2 = ex * ex + ez * ez || 1;
+    let t = ((x - GENERAL_SPAWN_X) * ex + (z - GENERAL_SPAWN_Z) * ez) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const px = GENERAL_SPAWN_X + ex * t;
+    const pz = GENERAL_SPAWN_Z + ez * t;
+    const d = Math.hypot(x - px, z - pz);
+    const m = 1 - terrainSmoothstep(1.5, 2.7, d);
+    if (m > flat) flat = m;
+  }
+  if (flat > 0) h = h * (1 - flat) + TERRAIN_PAD_HEIGHT * flat;
+
+  // Coastal cliff falloff beyond the village rim (sinks below the ocean plane)
+  const e = Math.sqrt((x / TERRAIN_RX) ** 2 + (z / TERRAIN_RZ) ** 2);
+  if (e > 0.93) {
+    const t = terrainSmoothstep(0.93, 1.16, e);
+    h = h * (1 - t) - 2.4 * t;
+  }
+  return h;
+}
 
 type SpriteKind =
   | 'wildman'
@@ -1135,6 +1275,31 @@ export function MatchMakerVillageCanvas({
     waterMesh.position.y = -2.05;
     scene.add(waterMesh);
 
+    // High-poly land: dense grid displaced by the real Middle Ground heightmap,
+    // with flattened pads under every building/path and a coastal cliff falloff.
+    let terrainMesh: THREE.Mesh | null = null;
+    if (getVillageTerrainMap()) {
+      const terrainGrassTex = createGrassTexture('meadow', maxAniso);
+      terrainGrassTex.repeat.set(20, 14);
+      const terrainGeo = new THREE.PlaneGeometry(80, 54, 160, 108);
+      terrainGeo.rotateX(-Math.PI / 2);
+      const tPos = terrainGeo.attributes.position;
+      for (let i = 0; i < tPos.count; i++) {
+        tPos.setY(i, villageTerrainHeight(tPos.getX(i), tPos.getZ(i)));
+      }
+      terrainGeo.computeVertexNormals();
+      terrainMesh = new THREE.Mesh(
+        terrainGeo,
+        new THREE.MeshStandardMaterial({
+          map: terrainGrassTex,
+          roughness: 0.92,
+          metalness: 0.02,
+        }),
+      );
+      terrainMesh.receiveShadow = true;
+      scene.add(terrainMesh);
+    }
+
     // Packed-earth central plaza apron + dirt footpaths leading from all 8 Huts to the Reincarnation Stone circle
     const pathMat = new THREE.MeshStandardMaterial({
       color: 0x7a6240,
@@ -1151,7 +1316,7 @@ export function MatchMakerVillageCanvas({
     plazaGeo.rotateX(-Math.PI / 2);
     pathGeos.push(plazaGeo);
     const plazaMesh = new THREE.Mesh(plazaGeo, pathMat);
-    plazaMesh.position.set(GENERAL_SPAWN_X, 0.02, GENERAL_SPAWN_Z);
+    plazaMesh.position.set(GENERAL_SPAWN_X, 0.045, GENERAL_SPAWN_Z);
     plazaMesh.receiveShadow = true;
     scene.add(plazaMesh);
 
@@ -1165,7 +1330,7 @@ export function MatchMakerVillageCanvas({
       const strip = new THREE.Mesh(stripGeo, pathMat);
       strip.position.set(
         (GENERAL_SPAWN_X + plot.doorX) * 0.5,
-        0.024,
+        0.042,
         (GENERAL_SPAWN_Z + plot.doorZ) * 0.5,
       );
       strip.rotation.y = Math.atan2(dx, dz);
@@ -1223,9 +1388,17 @@ export function MatchMakerVillageCanvas({
     ];
     for (let i = 0; i < guardTowerSpecs.length; i++) {
       const [gx, gz, team] = guardTowerSpecs[i];
-      const { group: tower } = hutFactory.createGuardTowerVisual(team);
-      tower.position.set(gx, 0, gz);
+      const { group: tower, animParts: towerAnim } =
+        hutFactory.createGuardTowerVisual(team);
+      tower.position.set(gx, villageTerrainHeight(gx, gz), gz);
       tower.lookAt(GENERAL_SPAWN_X, 0, GENERAL_SPAWN_Z);
+      attachBuildingModel(
+        tower,
+        'guard_tower',
+        1,
+        team,
+        towerAnim.smokePuffs,
+      );
       scene.add(tower);
       proceduralPropGroups.push(tower);
     }
@@ -1248,9 +1421,20 @@ export function MatchMakerVillageCanvas({
       const spec = trainingHutSpecs[i];
       if (spec.kind === 'firewarrior') {
         const built = hutFactory.createFirewarriorHutVisual(spec.team);
-        built.group.position.set(spec.x, 0, spec.z);
+        built.group.position.set(
+          spec.x,
+          villageTerrainHeight(spec.x, spec.z),
+          spec.z,
+        );
         built.group.scale.multiplyScalar(spec.scale);
         built.group.lookAt(GENERAL_SPAWN_X, 0, GENERAL_SPAWN_Z);
+        attachBuildingModel(
+          built.group,
+          'firewarrior_hut',
+          1,
+          spec.team,
+          built.brazierFlames,
+        );
         scene.add(built.group);
         proceduralPropGroups.push(built.group);
         for (const f of built.brazierFlames) {
@@ -1259,9 +1443,14 @@ export function MatchMakerVillageCanvas({
         }
       } else {
         const built = hutFactory.createWarriorHutVisual(spec.team);
-        built.group.position.set(spec.x, 0, spec.z);
+        built.group.position.set(
+          spec.x,
+          villageTerrainHeight(spec.x, spec.z),
+          spec.z,
+        );
         built.group.scale.setScalar(spec.scale);
         built.group.lookAt(GENERAL_SPAWN_X, 0, GENERAL_SPAWN_Z);
+        attachBuildingModel(built.group, 'warrior_hut', 1, spec.team);
         scene.add(built.group);
         proceduralPropGroups.push(built.group);
       }
@@ -1439,7 +1628,7 @@ export function MatchMakerVillageCanvas({
     for (let i = 0; i < totemCoords.length; i++) {
       const [tx, tz] = totemCoords[i];
       const totem = buildCarvedWoodenTotem(accentAssets);
-      totem.position.set(tx, 0, tz);
+      totem.position.set(tx, villageTerrainHeight(tx, tz), tz);
       totem.rotation.y = Math.atan2(GENERAL_SPAWN_X - tx, GENERAL_SPAWN_Z - tz);
       scene.add(totem);
     }
@@ -1456,7 +1645,7 @@ export function MatchMakerVillageCanvas({
     for (let i = 0; i < torchCoords.length; i++) {
       const [bx, bz] = torchCoords[i];
       const { group, flame } = buildTorchBrazier(accentAssets);
-      group.position.set(bx, 0, bz);
+      group.position.set(bx, villageTerrainHeight(bx, bz), bz);
       scene.add(group);
       torchFlames.push(flame);
     }
@@ -1535,7 +1724,7 @@ export function MatchMakerVillageCanvas({
         pineMats[i % pineMats.length],
         sc,
       );
-      tree.position.set(tx, 0, tz);
+      tree.position.set(tx, villageTerrainHeight(tx, tz), tz);
       tree.rotation.y = i * 1.13;
       scene.add(tree);
     }
@@ -1561,7 +1750,7 @@ export function MatchMakerVillageCanvas({
     for (let i = 0; i < boulderCoords.length; i++) {
       const [bx, bz, bs] = boulderCoords[i];
       const rock = new THREE.Mesh(boulderGeo, boulderMat);
-      rock.position.set(bx, 0.3 * bs, bz);
+      rock.position.set(bx, villageTerrainHeight(bx, bz) + 0.3 * bs, bz);
       rock.scale.set(bs * 1.2, bs * 0.72, bs);
       rock.rotation.set(0.2 * i, i * 0.8, 0.1 * i);
       rock.castShadow = true;
@@ -1600,6 +1789,13 @@ export function MatchMakerVillageCanvas({
         puff.visible = false;
       }
       visualHolder.add(initialVisual.group);
+      attachBuildingModel(
+        initialVisual.group,
+        'hut',
+        defaultStyle.stage,
+        defaultStyle.team,
+        initialVisual.animParts.smokePuffs,
+      );
 
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0xf6c959,
@@ -1659,6 +1855,13 @@ export function MatchMakerVillageCanvas({
         }
         const nextVisual = hutFactory.createHutVisual(nextStage, nextTeam);
         runtime.visualHolder.add(nextVisual.group);
+        attachBuildingModel(
+          nextVisual.group,
+          'hut',
+          nextStage,
+          nextTeam,
+          nextVisual.animParts.smokePuffs,
+        );
         runtime.animParts = nextVisual.animParts;
         runtime.currentStage = nextStage;
         runtime.currentTeam = nextTeam;
@@ -1692,7 +1895,7 @@ export function MatchMakerVillageCanvas({
           continue;
         }
         if (i === ARMAGEDDON_HUT_SLOT) {
-          rebuildHutVisualIfNeeded(rt, 3, 2, true);
+          rebuildHutVisualIfNeeded(rt, 1, 2, true);
           const isInsideArm = Boolean(hut && hut.id === currentActiveHutId);
           const isHovered = hoveredIdx === i;
           rt.ringMat.color.setHex(isInsideArm ? 0x6ce8a0 : 0xff4b2b);
@@ -1808,7 +2011,11 @@ export function MatchMakerVillageCanvas({
           sprite.renderOrder = 6;
           group.add(sprite);
 
-          group.position.set(spawnPos.x, 0, spawnPos.z);
+          group.position.set(
+            spawnPos.x,
+            villageTerrainHeight(spawnPos.x, spawnPos.z),
+            spawnPos.z,
+          );
           scene.add(group);
 
           actor = {
@@ -2144,7 +2351,11 @@ export function MatchMakerVillageCanvas({
         }
 
         const walkBob = walking ? Math.abs(Math.sin(actor.animTime * 0.9)) * 0.14 : 0;
-        actor.group.position.set(actor.x, 0, actor.z);
+        actor.group.position.set(
+          actor.x,
+          villageTerrainHeight(actor.x, actor.z),
+          actor.z,
+        );
         actor.sprite.position.y = 0.04 + walkBob;
 
         const rightDot = actor.facingX * _camRight.x + actor.facingZ * _camRight.z;
@@ -2229,6 +2440,10 @@ export function MatchMakerVillageCanvas({
       for (const t of extraTextures) t.dispose();
       islandGeo.dispose();
       waterGeo.dispose();
+      if (terrainMesh) {
+        terrainMesh.geometry.dispose();
+        (terrainMesh.material as THREE.Material).dispose();
+      }
       spawnRuneGeo.dispose();
       pineTrunkGeo.dispose();
       pineConeGeo.dispose();
