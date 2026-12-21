@@ -2384,7 +2384,7 @@ export function MultiplayerLobby({
                     <RankIcon
                       iconId={displayIconId}
                       rankLabel={displayRankLabel}
-                      size={40}
+                      size={32}
                     />
                   )}
                   <div className="min-w-0 flex-1 leading-tight">
@@ -2420,11 +2420,6 @@ export function MultiplayerLobby({
                     ) : (
                       <>
                         <div className="flex items-center gap-1.5 min-w-0">
-                          {isDevPlayer && (
-                            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/30 bg-amber-500/20 px-1.5 py-[1px] font-display text-[9.5px] font-extrabold tracking-wider text-amber-300 shadow-[inset_0_1px_0_rgba(255,244,200,0.22)]">
-                              DEV
-                            </span>
-                          )}
                           {showSeparateClanTag ? (
                             <span className="font-mono text-[10.5px] font-bold text-amber-300 shrink-0">
                               [{player.clanTag}]
@@ -2439,6 +2434,11 @@ export function MultiplayerLobby({
                           >
                             {player.displayName}
                           </span>
+                          {isDevPlayer && (
+                            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/30 bg-amber-500/20 px-1.5 py-[1px] font-display text-[9.5px] font-extrabold tracking-wider text-amber-300 shadow-[inset_0_1px_0_rgba(255,244,200,0.22)]">
+                              DEV
+                            </span>
+                          )}
                           {isMe && (
                             <span className="text-[11px] font-medium text-slate-400 shrink-0">
                               (You)
@@ -2621,7 +2621,7 @@ export function MultiplayerLobby({
                       <RankIcon
                         iconId={displayIconId}
                         rankLabel={displayRankLabel}
-                        size={40}
+                        size={32}
                       />
                       <div className="min-w-0 flex-1 leading-tight">
                         <div className="flex items-center gap-1 min-w-0">
@@ -2754,7 +2754,7 @@ export function MultiplayerLobby({
                   <RankIcon
                     iconId={msgIconId}
                     rankLabel={msgRankLabel}
-                    size={40}
+                    size={16}
                     className="mt-0.5"
                   />
                   <div className="min-w-0 flex-1 break-words">
