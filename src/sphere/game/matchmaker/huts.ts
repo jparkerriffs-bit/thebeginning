@@ -63,6 +63,7 @@ import {
   createSpawnPillarStoneTexture,
 } from './textures';
 import { WoodResourceSystem } from './trees';
+import { attachBuildingModel } from '../modelAssets';
 
 export type BuildingKind =
   | 'hut'
@@ -3162,6 +3163,17 @@ export function createHutSystem(
     }
     building.visualContainer.add(built.group);
     building.animParts = built.animParts;
+    // Swap the procedural meshes for the supplied team-colored 3DS model
+    // once the building is complete (stage > 0). Stage-0 blueprints,
+    // fences, gates, and teams 5-8 keep the procedural visuals.
+    if (building.stage > 0) {
+      attachBuildingModel(
+        built.group,
+        building.kind,
+        building.stage,
+        visualTeam,
+      );
+    }
   };
 
   /**

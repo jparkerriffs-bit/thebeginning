@@ -35,7 +35,7 @@ function loadModel(fileName: string): Promise<THREE.Group> {
     url.toLowerCase().endsWith('.bmp') ? WHITE_TEXTURE : url
   );
   const loader = new TDSLoader(manager);
-  const promise = loader.loadAsync(`/assets/models/${fileName}`);
+  const promise = loader.loadAsync(`/assets/models/3ds/${fileName}`);
   modelCache.set(fileName, promise);
   return promise;
 }
@@ -76,6 +76,14 @@ export function attachBuildingModel(
     .then((source) => {
       if (!target.parent) return;
       const model = source.clone(true);
+      // clone(true) shares geometry with the cached source; the building
+      // visual rebuild path disposes descendant geometries, so give each
+      // instance its own geometry buffers.
+      model.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.geometry = child.geometry.clone();
+        }
+      });
       normalizeModel(model, kind === 'guard_tower' ? 5.2 : kind === 'hut' ? 3 + stage * 0.65 : 4.8);
       model.name = 'Legacy3dsBuildingModel';
       const preservedMeshes = new Set<THREE.Object3D>();
