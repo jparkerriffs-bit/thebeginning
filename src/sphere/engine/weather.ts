@@ -400,8 +400,12 @@ export class SphericalWeatherSystem {
         void main() {
           // Fresnel rim: strongest looking across the horizon, faint overhead
           float fres = pow(1.0 - abs(dot(normalize(vViewW), normalize(vNormalW))), 1.7);
-          float n = vnoise(vDir * 5.0 + vec3(0.0, uTime * 0.015, 0.0));
-          float a = uOpacity * (0.10 + fres * 0.55) * (0.72 + n * 0.55);
+          // Two noise octaves -> large drifting billows with torn edges so the
+          // haze reads as scattered mist, not a solid ring around the planet
+          float n1 = vnoise(vDir * 2.6 + vec3(0.0, uTime * 0.02, 0.0));
+          float n2 = vnoise(vDir * 6.5 + vec3(uTime * 0.012, 0.0, 0.0));
+          float patch = smoothstep(0.30, 0.78, n1 * 0.72 + n2 * 0.28);
+          float a = uOpacity * (0.05 + fres * 0.42) * patch;
           if (a < 0.004) discard;
           gl_FragColor = vec4(uColor, a);
         }
@@ -884,7 +888,7 @@ export class SphericalWeatherSystem {
 
       this.hazeMesh.visible = true;
       this.hazeMesh.scale.setScalar(hazeAlt);
-      this.hazeMat.uniforms.uOpacity.value = stormAmount * 0.55;
+      this.hazeMat.uniforms.uOpacity.value = stormAmount * 0.45;
       this.hazeMat.uniforms.uTime.value = elapsed;
 
       const cloudUp = this._v3.copy(focusDir);
