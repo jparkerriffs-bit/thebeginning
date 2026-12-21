@@ -4,6 +4,10 @@ import {
   RivalKnightTeamId,
   TEAM2_KNIGHT_SHEET_URL,
 } from './enemyKnightSprites';
+import {
+  buildKnightSheetRects,
+  extractKnightSheetRows,
+} from '../../../game/knightSheetSlicer';
 
 /**
  * Authentic 5-direction (mirrored to 8 directions) Team 1 Black-Tribe Knight
@@ -34,109 +38,15 @@ const ATLAS_ROWS = 16;
 const BOTTOM_PAD = 2;
 
 const TEAM1_KNIGHT_SHEET_URL =
-  '/assets/aistudio/classic_knight_hd2x_spritesheet_376ece3b.png';
-const TEAM1_KNIGHT_PORTRAIT_URL = '/assets/aistudio/classic_knight_portrait.png';
+  '/assets/aistudio/blue_shaman_knights_hd2x_spritesheet.png';
+const TEAM1_KNIGHT_PORTRAIT_URL = '/assets/aistudio/blue_shaman_team1_portrait.png';
 
-const TEAM1_SHEET_ROW_BANDS: readonly (readonly [number, number])[] = [
-  [4, 31],
-  [38, 64],
-  [69, 96],
-  [102, 127],
-  [134, 166],
-  [171, 198],
-  [203, 230],
-  [236, 263],
-  [268, 293],
-  [298, 321],
-  [326, 352],
-  [359, 379],
-  [385, 413],
-  [418, 441],
-  [446, 473],
-  [480, 525],
-  [532, 562],
-  [567, 591],
-  [596, 617],
-  [624, 652],
-  [657, 685],
-  [690, 718],
-  [725, 755],
-];
-
-function extractTeam1SheetRows(image: HTMLImageElement): SpriteRect[][] {
-  const scanCanvas = document.createElement('canvas');
-  scanCanvas.width = image.naturalWidth;
-  scanCanvas.height = image.naturalHeight;
-  const scanContext = scanCanvas.getContext('2d', {
-    willReadFrequently: true,
-  });
-  if (!scanContext) {
-    throw new Error('Unable to inspect the Team 1 Brave sprite sheet.');
-  }
-
-  scanContext.drawImage(image, 0, 0);
-  const pixels = scanContext.getImageData(
-    0,
-    0,
-    image.naturalWidth,
-    image.naturalHeight,
-  ).data;
-
-  const scaleX = image.naturalWidth / 693;
-  const scaleY = image.naturalHeight / 762;
-  const minFrameWidth = Math.max(4, Math.round(4 * scaleX));
-
-  return TEAM1_SHEET_ROW_BANDS.map(([baseRowTop, baseRowBottom]) => {
-    const rowTop = Math.max(0, Math.floor(baseRowTop * scaleY));
-    const rowBottom = Math.min(
-      image.naturalHeight - 1,
-      Math.ceil((baseRowBottom + 1) * scaleY) - 1,
-    );
-    const frames: SpriteRect[] = [];
-    let frameLeft = -1;
-    let frameTop = rowBottom + 1;
-    let frameBottom = rowTop - 1;
-
-    const finishFrame = (right: number) => {
-      if (
-        frameLeft >= 0 &&
-        right - frameLeft >= minFrameWidth &&
-        frameBottom >= frameTop
-      ) {
-        frames.push([
-          frameLeft,
-          frameTop,
-          right - frameLeft,
-          frameBottom - frameTop + 1,
-        ]);
-      }
-      frameLeft = -1;
-      frameTop = rowBottom + 1;
-      frameBottom = rowTop - 1;
-    };
-
-    for (let x = 0; x < image.naturalWidth; x++) {
-      let columnTop = rowBottom + 1;
-      let columnBottom = rowTop - 1;
-      for (let y = rowTop; y <= rowBottom; y++) {
-        if (pixels[(y * image.naturalWidth + x) * 4 + 3] <= 16) continue;
-        columnTop = Math.min(columnTop, y);
-        columnBottom = Math.max(columnBottom, y);
-      }
-
-      if (columnBottom >= columnTop) {
-        if (frameLeft < 0) frameLeft = x;
-        frameTop = Math.min(frameTop, columnTop);
-        frameBottom = Math.max(frameBottom, columnBottom);
-      } else if (frameLeft >= 0) {
-        finishFrame(x);
-      }
-    }
-
-    if (frameLeft >= 0) finishFrame(image.naturalWidth);
-    return frames;
-  });
-}
+/** Teams with their own dedicated HD tribe sheet (auto-sliced, no palette remap). */
+const DEDICATED_SHEET_BY_TEAM: Partial<Record<KnightVisualTeamId, string>> = {
+  1: TEAM1_KNIGHT_SHEET_URL,
+  3: '/assets/aistudio/yellow_shaman_knights_hd2x_spritesheet.png',
+  4: '/assets/aistudio/loki_knights_hd2x_spritesheet.png',
+};
 
 // Legacy rival-sheet bounds. Source sprites for directions 1..3 naturally face
 // RIGHT (SE, E, NE).
@@ -455,11 +365,12 @@ export type KnightVisualTeamId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export function createKnightSpriteAtlas(
   team: KnightVisualTeamId = 1,
 ): KnightSpriteAtlas {
-  const isTeam1Hd = team === 1;
-  const cellSize = isTeam1Hd ? 128 : CELL_SIZE;
+  const dedicatedSheetUrl = DEDICATED_SHEET_BY_TEAM[team];
+  const isHdSheet = dedicatedSheetUrl !== undefined;
+  const cellSize = isHdSheet ? 128 : CELL_SIZE;
   const atlasCols = ATLAS_COLS;
   const atlasRows = ATLAS_ROWS;
-  const bottomPad = isTeam1Hd ? 4 : BOTTOM_PAD;
+  const bottomPad = isHdSheet ? 4 : BOTTOM_PAD;
 
   const canvas = document.createElement('canvas');
   canvas.width = atlasCols * cellSize;
@@ -509,64 +420,10 @@ export function createKnightSpriteAtlas(
   let stateSlots = buildStateSlots(KNIGHT_RECTS);
   let atlasVersion = 0;
 
-  const buildTeam1SheetRects = (
-    rows: readonly SpriteRect[][],
-  ): Record<KnightAnimState, readonly (readonly SpriteRect[])[]> => {
-    const splitContiguous5 = (
-      frames: readonly SpriteRect[],
-      perDirCount: number,
-    ): SpriteRect[][] => {
-      const perDir: SpriteRect[][] = [];
-      for (let d = 0; d < 5; d++) {
-        const slice = frames.slice(d * perDirCount, (d + 1) * perDirCount);
-        perDir.push(slice.length > 0 ? slice : frames.slice(0, 1));
-      }
-      return perDir;
-    };
-
-    const row0 = rows[0] ?? [];
-    const row2 = rows[2] ?? [];
-    const row3 = rows[3] ?? [];
-    const row5 = rows[5] ?? [];
-    const row12 = rows[12] ?? [];
-    const row13 = rows[13] ?? [];
-    const idleAll = [...(rows[20] ?? []), ...(rows[21] ?? [])];
-
-    const walk = splitContiguous5(row0.slice(0, 20), 4);
-    const stand =
-      row0.length >= 25
-        ? splitContiguous5(row0.slice(20, 25), 1)
-        : walk.map((dirFrames) => [dirFrames[0]]);
-    const carryWalk = splitContiguous5(row2.slice(0, 20), 4);
-    const carryIdle =
-      row2.length >= 25
-        ? splitContiguous5(row2.slice(20, 25), 1)
-        : carryWalk.map((dirFrames) => [dirFrames[0]]);
-    const idlePerDir = Math.max(1, Math.floor(idleAll.length / 5));
-    const idle = splitContiguous5(idleAll, idlePerDir);
-    const work = splitContiguous5(row3, Math.max(1, Math.floor(row3.length / 5)));
-    const punch = splitContiguous5(row5, Math.max(1, Math.floor(row5.length / 5)));
-    const kick = splitContiguous5(row12, Math.max(1, Math.floor(row12.length / 5)));
-    const attack = Array.from({ length: 5 }, (_, d) => [...punch[d], ...kick[d]]);
-    const airborne = splitContiguous5(
-      row13,
-      Math.max(1, Math.floor(row13.length / 5)),
-    );
-
-    return {
-      stand,
-      idle,
-      walk,
-      carry_idle: carryIdle,
-      carry_walk: carryWalk,
-      work,
-      attack,
-      airborne,
-    };
-  };
-
   const paletteMap =
-    team >= 2 ? getKnightPaletteForTeam(team as RivalKnightTeamId) : null;
+    team >= 2 && !isHdSheet
+      ? getKnightPaletteForTeam(team as RivalKnightTeamId)
+      : null;
 
   let disposed = false;
 
@@ -642,11 +499,11 @@ export function createKnightSpriteAtlas(
   sheetImg.decoding = 'async';
   sheetImg.onload = () => {
     if (disposed || !ctx) return;
-    if (team === 1) {
+    if (isHdSheet) {
       rectToSlot.clear();
       uniqueRects.length = 0;
       stateSlots = buildStateSlots(
-        buildTeam1SheetRects(extractTeam1SheetRows(sheetImg)),
+        buildKnightSheetRects(extractKnightSheetRows(sheetImg)),
       );
       atlasVersion++;
     }
@@ -704,7 +561,7 @@ export function createKnightSpriteAtlas(
           }
         }
       }
-      const pSize = isTeam1Hd ? 64 : 48;
+      const pSize = isHdSheet ? 64 : 48;
       const pCanvas = document.createElement('canvas');
       pCanvas.width = pSize;
       pCanvas.height = pSize;
@@ -714,7 +571,7 @@ export function createKnightSpriteAtlas(
         if (maxX >= minX && maxY >= minY) {
           const cropW = maxX - minX + 1;
           const cropH = maxY - minY + 1;
-          const pad = isTeam1Hd ? 4 : 3;
+          const pad = isHdSheet ? 4 : 3;
           const avail = pSize - pad * 2;
           const scale = Math.min(avail / cropW, avail / cropH);
           const dstW = Math.max(1, Math.round(cropW * scale));
@@ -751,7 +608,7 @@ export function createKnightSpriteAtlas(
 
     texture.needsUpdate = true;
   };
-  sheetImg.src = team === 1 ? TEAM1_KNIGHT_SHEET_URL : TEAM2_KNIGHT_SHEET_URL;
+  sheetImg.src = dedicatedSheetUrl ?? TEAM2_KNIGHT_SHEET_URL;
 
   return atlasHandle;
 }

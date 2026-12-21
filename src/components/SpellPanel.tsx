@@ -879,7 +879,7 @@ export function SpellPanel({
               className="mt-1.5 border-t border-white/10 pt-1.5 text-[10px]"
               style={{ color: '#9eb1c2' }}
             >
-              Not yet learned by the Black Wizard
+              Not yet learned by the Water Shaman
             </div>
           )}
         </div>

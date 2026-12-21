@@ -1929,7 +1929,7 @@ export function createGeneralSystem(
   team3BeamCore.position.y = 7;
   team3ReincarnateBeamGroup.add(team3BeamCore);
 
-  // Team 4 (Green Wizard) emerald reincarnation beam at Team 4's Spawn Point
+  // Team 4 (Loki) emerald reincarnation beam at Team 4's Spawn Point
   const team4ReincarnateBeamGroup = new THREE.Group();
   team4ReincarnateBeamGroup.visible = false;
   worldGroup.add(team4ReincarnateBeamGroup);
@@ -3840,7 +3840,7 @@ export function createGeneralSystem(
   > = {
     2: { idGen: 'team2_red_wizard', idKnight: 'red_knight', genLabel: 'Red Wizard', knightLabel: 'Red Knight', prefix: 'Red', hpColor: 0xff4d7a, accent: '#ff6b8b' },
     3: { idGen: 'team3_sunlight_wizard', idKnight: 'sunlight_knight', genLabel: 'Sunlight Wizard', knightLabel: 'Sunlight Knight', prefix: 'Sunlight', hpColor: 0xffc83d, accent: '#ffd23f' },
-    4: { idGen: 'team4_green_wizard', idKnight: 'green_knight', genLabel: 'Green Wizard', knightLabel: 'Green Knight', prefix: 'Green', hpColor: 0x2ecc71, accent: '#4ef289' },
+    4: { idGen: 'team4_green_wizard', idKnight: 'green_knight', genLabel: 'Loki', knightLabel: 'Loki Knight', prefix: 'Loki', hpColor: 0x2ecc71, accent: '#4ef289' },
     5: { idGen: 'team5_solar_warlord', idKnight: 'solar_knight', genLabel: 'Solar Warlord', knightLabel: 'Solar Knight', prefix: 'Solar', hpColor: 0xff9d2e, accent: '#ffb347' },
     6: { idGen: 'team6_jade_oracle', idKnight: 'jade_knight', genLabel: 'Jade Oracle', knightLabel: 'Jade Knight', prefix: 'Jade', hpColor: 0x22e0b4, accent: '#45f2c8' },
     7: { idGen: 'team7_iron_dreadlord', idKnight: 'dread_knight', genLabel: 'Iron Dreadlord', knightLabel: 'Dread Knight', prefix: 'Dread', hpColor: 0xe84a90, accent: '#ff7eb6' },
@@ -4352,7 +4352,7 @@ export function createGeneralSystem(
       reincarnateTimer = 0;
       reincarnateBeamGroup.visible = false;
       onNotice?.(
-        'Team 1 eliminated! All Team 1 Knights and the Black Wizard are gone.',
+        'Team 1 eliminated! All Team 1 Knights and the Water Shaman are gone.',
       );
     } else {
       enemyGeneralReincarnating = false;
@@ -4635,7 +4635,7 @@ export function createGeneralSystem(
     spawnEnemy(team3GenX, team3GenZ, true, false, 0, 3);
     spawnRivalKnightsNearSpawn(3, team3SpawnPoint, RIVAL_STARTING_KNIGHTS);
 
-    // Team 4 General (Green Wizard) & starting Green Knights
+    // Team 4 General (Loki) & starting Loki Knights
     const team4GenX = customTeam4GeneralPos
       ? customTeam4GeneralPos.x
       : team4SpawnPoint.x;
@@ -5809,8 +5809,8 @@ export function createGeneralSystem(
     if (!silent) {
       lastNoticeCallback?.(
         prevKind === 'hut'
-          ? 'Black Wizard exited the Hut.'
-          : 'Black Wizard exited the Guard Tower.',
+          ? 'Water Shaman exited the Hut.'
+          : 'Water Shaman exited the Guard Tower.',
       );
     }
     return true;
@@ -6393,7 +6393,7 @@ export function createGeneralSystem(
       generalCombatHpTimer = 2.4;
     }
 
-    let notice = `Black Wizard chanted "${def.incantation}!"`;
+    let notice = `Water Shaman chanted "${def.incantation}!"`;
 
     const launchOrigin = new THREE.Vector3(
       generalRoot.position.x,
@@ -6706,7 +6706,7 @@ export function createGeneralSystem(
       return {
         casted: false,
         outOfRange: true,
-        notice: `Target outside ${def.name} Range ${def.rangeDisplay} — Black Wizard moving into range to cast.`,
+        notice: `Target outside ${def.name} Range ${def.rangeDisplay} — Water Shaman moving into range to cast.`,
       };
     }
 
@@ -6903,7 +6903,7 @@ export function createGeneralSystem(
   ): boolean => {
     let playerGeneralFled = false;
 
-    // 1. Player Black Wizard instinctively runs away from incoming Firestorm fireball
+    // 1. Player Water Shaman instinctively runs away from incoming Firestorm fireball
     if (status === 'alive' && !gameOver) {
       const dist = Math.hypot(
         generalRoot.position.x - worldX,
@@ -7041,7 +7041,7 @@ export function createGeneralSystem(
           reincarnateBeamGroup.visible = true;
           lastPlayDeathCallback?.();
           lastNoticeCallback?.(
-            'Jörmungandr’s sky fire incinerated your Black Wizard!',
+            'Jörmungandr’s sky fire incinerated your Water Shaman!',
           );
         } else {
           triggerGeneralScream(true);
@@ -7264,7 +7264,7 @@ export function createGeneralSystem(
     const takenMana = Math.max(takenSpellMana, takenTribeMana);
     rivalTribeStolenMana += takenMana;
 
-    const fallPrefix = cause ?? 'The Black Wizard fell!';
+    const fallPrefix = cause ?? 'The Water Shaman fell!';
     if (context.followerCount > 0) {
       status = 'reincarnating';
       reincarnateTimer = GENERAL_REINCARNATION_SECONDS;
@@ -7275,7 +7275,7 @@ export function createGeneralSystem(
     } else {
       endGameForTeam('team1');
       context.onNotice(
-        `${fallPrefix} All Team 1 Knights and the Black Wizard are gone — Game Over.`,
+        `${fallPrefix} All Team 1 Knights and the Water Shaman are gone — Game Over.`,
       );
     }
   };
@@ -7678,7 +7678,7 @@ export function createGeneralSystem(
           placeGeneralAtSpawn(spawnPoint.x, spawnPoint.z, true);
           context.onPlayReincarnate();
           context.onNotice(
-            'The Black Wizard has reincarnated at the Reincarnation Site!',
+            'The Water Shaman has reincarnated at the Reincarnation Site!',
           );
           convertWildmenInSpawnArea(
             1,
@@ -7731,7 +7731,7 @@ export function createGeneralSystem(
             context.onPlayWaterSplash?.({ x: nx, z: nz });
             handleGeneralKilled(
               context,
-              'The Black Wizard was blasted into the water and drowned!',
+              'The Water Shaman was blasted into the water and drowned!',
             );
           }
         } else {
@@ -7757,11 +7757,11 @@ export function createGeneralSystem(
               if (hp <= 0) {
                 handleGeneralKilled(
                   context,
-                  `The Black Wizard took ${BLAST_FALL_DAMAGE_DISPLAY} fall damage and fell!`,
+                  `The Water Shaman took ${BLAST_FALL_DAMAGE_DISPLAY} fall damage and fell!`,
                 );
               } else {
                 context.onNotice(
-                  `Black Wizard took ${BLAST_FALL_DAMAGE_DISPLAY} fall damage on impact! (Cast any spell mid-air to cancel)`,
+                  `Water Shaman took ${BLAST_FALL_DAMAGE_DISPLAY} fall damage on impact! (Cast any spell mid-air to cancel)`,
                 );
               }
             } else if (wasCancelled) {
@@ -7828,7 +7828,7 @@ export function createGeneralSystem(
           syncGeneralSample();
         }
 
-        // Complete pending Guard Tower or Hut garrison entry when Black Wizard arrives at door
+        // Complete pending Guard Tower or Hut garrison entry when Water Shaman arrives at door
         if (pendingEnterTower && !garrisonedTowerId) {
           const matchedBuilding = context.buildings?.find(
             (b) =>
@@ -7871,8 +7871,8 @@ export function createGeneralSystem(
                 syncGeneralSample();
                 context.onNotice(
                   enteredKind === 'hut'
-                    ? 'Black Wizard entered Hut — casting spells safely from cover!'
-                    : 'Black Wizard entered Guard Tower — spell casting range increased!',
+                    ? 'Water Shaman entered Hut — casting spells safely from cover!'
+                    : 'Water Shaman entered Guard Tower — spell casting range increased!',
                 );
               } else {
                 pendingEnterTower = null;
@@ -7907,7 +7907,7 @@ export function createGeneralSystem(
             if (swarmCount >= HUT_SWARM_ENEMY_COUNT) {
               exitGuardTower(undefined, true);
               context.onNotice(
-                'Enemies swarmed your Hut — Black Wizard forced out into the open!',
+                'Enemies swarmed your Hut — Water Shaman forced out into the open!',
               );
             } else {
               generalRoot.position.copy(garrisonedTowerPos);
@@ -8119,7 +8119,7 @@ export function createGeneralSystem(
           );
         }
 
-        // Selection / hover rings & Team 1 Black glow aura around the Black Wizard
+        // Selection / hover rings & Team 1 Black glow aura around the Water Shaman
         selectAnim = THREE.MathUtils.damp(selectAnim, selected ? 1 : 0, 14, dt);
         if (selectAnim > 0.01 && !garrisonedTowerId) {
           const isGeneralActive =
@@ -8447,7 +8447,7 @@ export function createGeneralSystem(
               if (hp <= 0) {
                 handleGeneralKilled(
                   context,
-                  `${WILDMAN_TEAM_NAME} Wildmen overwhelmed your Black Wizard!`,
+                  `${WILDMAN_TEAM_NAME} Wildmen overwhelmed your Water Shaman!`,
                 );
               }
             } else if (aggroKind === 'knight' && aggroKnightId) {
@@ -8651,7 +8651,7 @@ export function createGeneralSystem(
       }
     }
 
-    // Team 4 Green Wizard Reincarnation at Team 4's General Spawn Area
+    // Team 4 Loki Reincarnation at Team 4's General Spawn Area
     if (team4GeneralReincarnating) {
       team4ReincarnateTimer -= dt;
       team4ReincarnateBeamGroup.rotation.y = elapsed * 2.2;
@@ -8670,7 +8670,7 @@ export function createGeneralSystem(
           true,
         );
         context.onNotice(
-          "Team 4's Green Wizard has reincarnated at their Spawn Area!",
+          "Team 4's Loki has reincarnated at their Spawn Area!",
           { involvesPlayer: false },
         );
       }
@@ -9220,7 +9220,7 @@ export function createGeneralSystem(
           if (hp <= 0) {
             handleGeneralKilled(
               context,
-              `${casterLabel}'s Earthquake shattered your Black Wizard!`,
+              `${casterLabel}'s Earthquake shattered your Water Shaman!`,
             );
           } else {
             const dirX = Math.hypot(dx, dz) > 0.1 ? dx : Math.random() - 0.5;
@@ -9361,7 +9361,7 @@ export function createGeneralSystem(
       return false;
     };
 
-    // Team 2 (Red Wizard & Red Knights) + Team 3 (Sunlight Wizard) + Team 4 (Green Wizard) AI + Blast Airborne/Drowning/Fall Damage
+    // Team 2 (Red Wizard & Red Knights) + Team 3 (Sunlight Wizard) + Team 4 (Loki) AI + Blast Airborne/Drowning/Fall Damage
     for (const e of Array.from(enemies.values())) {
       if (!e.alive) continue;
       const isFireGiantBoss = Boolean(armageddonConfig && e.isGeneral && e.team === 2);
@@ -11643,7 +11643,7 @@ export function createGeneralSystem(
               if (hp <= 0) {
                 handleGeneralKilled(
                   context,
-                  'The Black Wizard was swallowed by the Earthquake rift!',
+                  'The Water Shaman was swallowed by the Earthquake rift!',
                 );
               } else {
                 waypoints = [];
@@ -11954,7 +11954,7 @@ export function createGeneralSystem(
                 if (hp <= 0) {
                   handleGeneralKilled(
                     context,
-                    `${getTeamLabel(casterTeam)} Firewarriors blasted your Black Wizard!`,
+                    `${getTeamLabel(casterTeam)} Firewarriors blasted your Water Shaman!`,
                   );
                 } else {
                   waypoints = [];
@@ -12215,7 +12215,7 @@ export function createGeneralSystem(
               }
               const casterLabel =
                 fb.casterTeam === 4
-                  ? "Team 4's Green Wizard"
+                  ? "Team 4's Loki"
                   : fb.casterTeam === 3
                     ? "Team 3's Sunlight Wizard"
                     : "Team 2's Red Wizard";
@@ -12224,7 +12224,7 @@ export function createGeneralSystem(
               if (hp <= 0) {
                 handleGeneralKilled(
                   context,
-                  `${casterLabel} blasted your Black Wizard down!`,
+                  `${casterLabel} blasted your Water Shaman down!`,
                 );
               } else {
                 waypoints = [];
@@ -12815,7 +12815,7 @@ export function createGeneralSystem(
         const boltHostileToPlayer = !areTeamsAllied(boltCasterTeam, 1);
         const casterLabel =
           strike.casterTeam === 4
-            ? "Team 4's Green Wizard"
+            ? "Team 4's Loki"
             : strike.casterTeam === 3
               ? "Team 3's Sunlight Wizard"
               : "Team 2's Red Wizard";
@@ -12836,7 +12836,7 @@ export function createGeneralSystem(
             if (hp <= 0) {
               handleGeneralKilled(
                 context,
-                `${casterLabel} struck your Black Wizard down with Lightning!`,
+                `${casterLabel} struck your Water Shaman down with Lightning!`,
               );
             } else {
               let dirX = dx;
@@ -12856,7 +12856,7 @@ export function createGeneralSystem(
                 BLAST_FALL_DAMAGE,
                 true,
               );
-              context.onNotice(`${casterLabel} jolted your Black Wizard with Lightning!`);
+              context.onNotice(`${casterLabel} jolted your Water Shaman with Lightning!`);
             }
           }
         }
@@ -13055,7 +13055,7 @@ export function createGeneralSystem(
             if (hp <= 0) {
               handleGeneralKilled(
                 context,
-                'Your Black Wizard walked into a Lightning strike!',
+                'Your Water Shaman walked into a Lightning strike!',
               );
             } else {
               launchAirborne(
@@ -14306,8 +14306,8 @@ export function createGeneralSystem(
               handleGeneralKilled(
                 context,
                 m.isVolcanoBomb
-                  ? 'The Black Wizard was struck down by volcanic fire!'
-                  : 'The Black Wizard was struck down by a Firestorm meteor!',
+                  ? 'The Water Shaman was struck down by volcanic fire!'
+                  : 'The Water Shaman was struck down by a Firestorm meteor!',
               );
             } else {
               waypoints = [];

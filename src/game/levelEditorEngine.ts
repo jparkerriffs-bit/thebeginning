@@ -1464,7 +1464,7 @@ export function createLevelEditorEngine(
       consider(
         entities.team1Spawn.x,
         entities.team1Spawn.z,
-        'Black Wizard Spawn Point',
+        'Water Shaman Spawn Point',
         () => {
           entities.team1Spawn = null;
         },
@@ -1544,7 +1544,7 @@ export function createLevelEditorEngine(
       consider(
         entities.team1General.x,
         entities.team1General.z,
-        'Black Wizard',
+        'Water Shaman',
         () => {
           entities.team1General = null;
         },
@@ -1574,7 +1574,7 @@ export function createLevelEditorEngine(
       consider(
         entities.team4General.x,
         entities.team4General.z,
-        'Green Wizard',
+        'Loki',
         () => {
           entities.team4General = null;
         },
@@ -1767,7 +1767,7 @@ export function createLevelEditorEngine(
       callbacks.onNotice('Placed Jotunn General Spawn Point (Jotunn God of Ice & Snow).');
     } else if (placeItem === 'team1_general') {
       entities.team1General = { x: px, z: pz };
-      callbacks.onNotice('Placed Black Wizard.');
+      callbacks.onNotice('Placed Water Shaman.');
     } else if (placeItem === 'team2_general') {
       entities.team2General = { x: px, z: pz };
       callbacks.onNotice('Placed Team 2 Red Wizard.');
@@ -1776,7 +1776,7 @@ export function createLevelEditorEngine(
       callbacks.onNotice('Placed Team 3 Sunlight Wizard.');
     } else if (placeItem === 'team4_general') {
       entities.team4General = { x: px, z: pz };
-      callbacks.onNotice('Placed Team 4 Green Wizard.');
+      callbacks.onNotice('Placed Team 4 Loki.');
     } else if (placeItem === 'team5_general') {
       entities.team5General = { x: px, z: pz };
       callbacks.onNotice('Placed Team 5 Solar Warlord.');

@@ -539,7 +539,7 @@ export function createRtsEngine(
   const resolvedGeneralVariant: GeneralSpriteVariant =
     launchOptions?.generalVariant ?? loadSelectedGeneralVariant();
   // Classic Shaman-only monuments are available to the Water Shaman
-  // (Black Wizard) and the Crimson Shaman; other commanders get the ordinary
+  // (Water Shaman) and the Crimson Shaman; other commanders get the ordinary
   // Stone Head / Totem Pole rewards.
   const isShamanCommander =
     resolvedGeneralVariant === 'blue' ||
@@ -2126,7 +2126,7 @@ export function createRtsEngine(
       if (guarded > 0) {
         sfx.playGuardOrder();
         callbacks.onNotice(
-          `${guarded} Follower${guarded > 1 ? 's' : ''} now guarding the Black Wizard. Deselect and press G to stop.`,
+          `${guarded} Follower${guarded > 1 ? 's' : ''} now guarding the Water Shaman. Deselect and press G to stop.`,
         );
         syncHudNow();
       }
@@ -2135,12 +2135,12 @@ export function createRtsEngine(
       if (released > 0) {
         sfx.playDeselect();
         callbacks.onNotice(
-          `${released} Follower${released > 1 ? 's' : ''} stopped guarding the Black Wizard.`,
+          `${released} Follower${released > 1 ? 's' : ''} stopped guarding the Water Shaman.`,
         );
         syncHudNow();
       } else {
         callbacks.onNotice(
-          'Select Followers (Shift-click for multiple) and press G to guard the Black Wizard.',
+          'Select Followers (Shift-click for multiple) and press G to guard the Water Shaman.',
         );
       }
     }
@@ -2607,7 +2607,7 @@ export function createRtsEngine(
         } else if (generalSelected) {
           if (hut.stage === 0) {
             callbacks.onNotice(
-              'The Black Wizard will not perform menial tasks — send a Knight to gather wood and build.',
+              'The Water Shaman will not perform menial tasks — send a Knight to gather wood and build.',
             );
           } else if (hut.team === 1 && hut.kind === 'guard_tower') {
             if (hut.garrisonRole === 'general') {
@@ -2615,12 +2615,12 @@ export function createRtsEngine(
               hutSystem.setSelectedHutId(hut.id);
               sfx.playSelect();
               callbacks.onNotice(
-                'Black Wizard is already inside this Guard Tower (+Spell Range). Click ground or Eject to leave.',
+                'Water Shaman is already inside this Guard Tower (+Spell Range). Click ground or Eject to leave.',
               );
               syncHudNow();
             } else if (hut.occupantIds.length >= 1) {
               callbacks.onNotice(
-                'Guard Tower is already occupied — eject the follower inside first before sending the Black Wizard in.',
+                'Guard Tower is already occupied — eject the follower inside first before sending the Water Shaman in.',
               );
             } else {
               const ordered = generalSystem.commandEnterGuardTower({
@@ -2632,7 +2632,7 @@ export function createRtsEngine(
               if (ordered) {
                 sfx.playGeneralAffirm();
                 callbacks.onNotice(
-                  'Black Wizard heading into Guard Tower for extended spell range.',
+                  'Water Shaman heading into Guard Tower for extended spell range.',
                 );
                 syncHudNow();
               }
@@ -2646,14 +2646,14 @@ export function createRtsEngine(
               hutSystem.setSelectedHutId(hut.id);
               sfx.playSelect();
               callbacks.onNotice(
-                'Black Wizard is garrisoned safely inside this Hut. Cast spells from cover, or click ground / Eject to leave.',
+                'Water Shaman is garrisoned safely inside this Hut. Cast spells from cover, or click ground / Eject to leave.',
               );
               syncHudNow();
             } else if (
               hut.occupantIds.length >= HUT_MAX_OCCUPANTS_BY_LEVEL[hut.stage]
             ) {
               callbacks.onNotice(
-                'Hut is at maximum occupancy — eject a follower first before garrisoning the Black Wizard.',
+                'Hut is at maximum occupancy — eject a follower first before garrisoning the Water Shaman.',
               );
             } else {
               const ordered = generalSystem.commandEnterGuardTower({
@@ -2665,7 +2665,7 @@ export function createRtsEngine(
               if (ordered) {
                 sfx.playGeneralAffirm();
                 callbacks.onNotice(
-                  'Black Wizard heading into Hut to cast spells safely from cover.',
+                  'Water Shaman heading into Hut to cast spells safely from cover.',
                 );
                 syncHudNow();
               }
@@ -2751,7 +2751,7 @@ export function createRtsEngine(
         }
       } else if (generalSelected) {
         callbacks.onNotice(
-          'The Black Wizard does not chop wood or perform menial tasks — they channel magic and spells.',
+          'The Water Shaman does not chop wood or perform menial tasks — they channel magic and spells.',
         );
         return;
       }
@@ -3160,7 +3160,7 @@ export function createRtsEngine(
           syncHudNow();
         } else if (placed.reason === 'radius') {
           callbacks.onNotice(
-            'Outside build territory — place closer to the Black Wizard Spawn Point, a built Hut, or a built Guard Tower.',
+            'Outside build territory — place closer to the Water Shaman Spawn Point, a built Hut, or a built Guard Tower.',
           );
         } else if (placed.reason === 'scorched') {
           callbacks.onNotice(
@@ -4832,7 +4832,7 @@ export function createRtsEngine(
           );
           if (fled) {
             callbacks.onNotice(
-              'Incoming Firestorm fireball! Your Black Wizard is running for cover!',
+              'Incoming Firestorm fireball! Your Water Shaman is running for cover!',
             );
           }
           return fled;

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  buildKnightSheetRects,
+  extractKnightSheetRows,
+} from './knightSheetSlicer';
 
 /**
  * Authentic 5-direction (mirrored to 8 directions) Team 2 Red-Tribe Knight
@@ -24,11 +28,19 @@ export type EnemyKnightFacingDir = 0 | 1 | 2 | 3 | 4;
 type SpriteRect = readonly [number, number, number, number];
 
 const CELL_SIZE = 64;
+const HD_CELL_SIZE = 128;
+const HD_BOTTOM_PAD = 4;
 const ATLAS_COLS = 16;
 const ATLAS_ROWS = 16;
 const BOTTOM_PAD = 2;
 
 export const TEAM2_KNIGHT_SHEET_URL = '/assets/aistudio/Knights_Sheet__1__8700c11c.png';
+/** Team 3 (Sunlight Wizard) ships its own HD tribe sheet, so it needs no palette remap. */
+const TEAM3_KNIGHT_SHEET_URL =
+  '/assets/aistudio/yellow_shaman_knights_hd2x_spritesheet.png';
+/** Team 4 (Loki) ships its own HD tribe sheet too. */
+const TEAM4_KNIGHT_SHEET_URL =
+  '/assets/aistudio/loki_knights_hd2x_spritesheet.png';
 
 const SHARED_SPRITE_POSITIONS = new Float32Array([
   -0.5, -0.5, 0,
@@ -478,12 +490,33 @@ export function getKnightPaletteForTeam(
   return null;
 }
 
+const DEDICATED_SHEET_BY_TEAM: Partial<Record<RivalKnightTeamId, string>> = {
+  3: TEAM3_KNIGHT_SHEET_URL,
+  4: TEAM4_KNIGHT_SHEET_URL,
+};
+
+/** Palette remaps for teams still sharing the legacy rival sheet. */
+const PALETTE_BY_TEAM: Partial<
+  Record<RivalKnightTeamId, Map<number, readonly [number, number, number]>>
+> = {
+  5: TEAM5_SOLAR_PALETTE,
+  6: TEAM6_JADE_PALETTE,
+  7: TEAM7_DREAD_PALETTE,
+  8: TEAM8_GLACIER_PALETTE,
+};
+
 export function createEnemyKnightSpriteAtlas(
   team: RivalKnightTeamId = 2,
 ): EnemyKnightSpriteAtlas {
+  const dedicatedSheetUrl = DEDICATED_SHEET_BY_TEAM[team];
+  // Tribe sheets are exported at ~2x, so they need 2x cells to keep the same
+  // on-screen footprint as the legacy 659x726 rival sheet.
+  const cellSize = dedicatedSheetUrl ? HD_CELL_SIZE : CELL_SIZE;
+  const bottomPad = dedicatedSheetUrl ? HD_BOTTOM_PAD : BOTTOM_PAD;
+
   const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_COLS * CELL_SIZE;
-  canvas.height = ATLAS_ROWS * CELL_SIZE;
+  canvas.width = ATLAS_COLS * cellSize;
+  canvas.height = ATLAS_ROWS * cellSize;
   const ctx = canvas.getContext('2d', { willReadFrequently: team !== 2 });
   if (ctx) {
     ctx.imageSmoothingEnabled = false;
@@ -510,31 +543,22 @@ export function createEnemyKnightSpriteAtlas(
     return slot;
   };
 
-  const stateSlots: Record<EnemyKnightAnimState, number[][]> = {
-    stand: ENEMY_KNIGHT_RECTS.stand.map((d) => d.map(registerRect)),
-    idle: ENEMY_KNIGHT_RECTS.idle.map((d) => d.map(registerRect)),
-    walk: ENEMY_KNIGHT_RECTS.walk.map((d) => d.map(registerRect)),
-    carry_idle: ENEMY_KNIGHT_RECTS.carry_idle.map((d) => d.map(registerRect)),
-    carry_walk: ENEMY_KNIGHT_RECTS.carry_walk.map((d) => d.map(registerRect)),
-    work: ENEMY_KNIGHT_RECTS.work.map((d) => d.map(registerRect)),
-    attack: ENEMY_KNIGHT_RECTS.attack.map((d) => d.map(registerRect)),
-    airborne: ENEMY_KNIGHT_RECTS.airborne.map((d) => d.map(registerRect)),
-  };
+  const buildStateSlots = (
+    rects: Record<EnemyKnightAnimState, readonly (readonly SpriteRect[])[]>,
+  ): Record<EnemyKnightAnimState, number[][]> => ({
+    stand: rects.stand.map((d) => d.map(registerRect)),
+    idle: rects.idle.map((d) => d.map(registerRect)),
+    walk: rects.walk.map((d) => d.map(registerRect)),
+    carry_idle: rects.carry_idle.map((d) => d.map(registerRect)),
+    carry_walk: rects.carry_walk.map((d) => d.map(registerRect)),
+    work: rects.work.map((d) => d.map(registerRect)),
+    attack: rects.attack.map((d) => d.map(registerRect)),
+    airborne: rects.airborne.map((d) => d.map(registerRect)),
+  });
 
-  const paletteMap =
-    team === 3
-      ? TEAM3_SUNLIGHT_PALETTE
-      : team === 4
-        ? TEAM4_GREEN_PALETTE
-        : team === 5
-          ? TEAM5_SOLAR_PALETTE
-          : team === 6
-            ? TEAM6_JADE_PALETTE
-            : team === 7
-              ? TEAM7_DREAD_PALETTE
-              : team === 8
-                ? TEAM8_GLACIER_PALETTE
-                : null;
+  let stateSlots = buildStateSlots(ENEMY_KNIGHT_RECTS);
+
+  const paletteMap = dedicatedSheetUrl ? null : (PALETTE_BY_TEAM[team] ?? null);
 
   let disposed = false;
 
@@ -542,19 +566,29 @@ export function createEnemyKnightSpriteAtlas(
   sheetImg.decoding = 'async';
   sheetImg.onload = () => {
     if (disposed || !ctx) return;
+    if (dedicatedSheetUrl) {
+      rectToSlot.clear();
+      uniqueRects.length = 0;
+      stateSlots = buildStateSlots(
+        buildKnightSheetRects(extractKnightSheetRows(sheetImg)),
+      );
+    }
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = false;
 
     for (const { slot, rect } of uniqueRects) {
       const [sx, sy, sw, sh] = rect;
-      const drawW = Math.min(CELL_SIZE, sw);
-      const drawH = Math.min(CELL_SIZE - BOTTOM_PAD, sh);
+      // Uniform fit: clamping width and height independently would squash
+      // oversized frames instead of scaling them down.
+      const fit = Math.min(1, cellSize / sw, (cellSize - bottomPad) / sh);
+      const drawW = Math.max(1, Math.round(sw * fit));
+      const drawH = Math.max(1, Math.round(sh * fit));
       const col = slot % ATLAS_COLS;
       const row = Math.floor(slot / ATLAS_COLS);
-      const cellX = col * CELL_SIZE;
-      const cellY = row * CELL_SIZE;
-      const dx = cellX + Math.floor((CELL_SIZE - drawW) / 2);
-      const dy = cellY + CELL_SIZE - BOTTOM_PAD - drawH;
+      const cellX = col * cellSize;
+      const cellY = row * cellSize;
+      const dx = cellX + Math.floor((cellSize - drawW) / 2);
+      const dy = cellY + cellSize - bottomPad - drawH;
 
       ctx.drawImage(sheetImg, sx, sy, sw, sh, dx, dy, drawW, drawH);
     }
@@ -577,7 +611,7 @@ export function createEnemyKnightSpriteAtlas(
 
     texture.needsUpdate = true;
   };
-  sheetImg.src = TEAM2_KNIGHT_SHEET_URL;
+  sheetImg.src = dedicatedSheetUrl ?? TEAM2_KNIGHT_SHEET_URL;
 
   const positionAttr = new THREE.BufferAttribute(SHARED_SPRITE_POSITIONS, 3);
 
@@ -634,7 +668,7 @@ export function createEnemyKnightSpriteAtlas(
   return {
     texture,
     spriteScale: 4.35,
-    spriteCenterY: BOTTOM_PAD / CELL_SIZE,
+    spriteCenterY: bottomPad / cellSize,
     createSpriteGeometry,
     applyFrameToGeometry,
     getFrameCount: (state, dir) => stateSlots[state][dir].length,

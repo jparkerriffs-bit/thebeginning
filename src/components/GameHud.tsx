@@ -181,7 +181,7 @@ function getBuildingTitle(
 
 function getRoleLabel(
   role: GuardTowerGarrisonRole | null,
-  generalName = 'Black Wizard',
+  generalName = 'Water Shaman',
 ): string {
   if (role === 'general') return generalName;
   if (role === 'warrior') return 'Warrior';
@@ -1367,9 +1367,9 @@ export function GameHud({
               }`}
             >
               {general?.status === 'reincarnating'
-                ? `Reincarnating Black Wizard at the Reincarnation Site · ${general.reincarnateRemaining.toFixed(1)}s`
+                ? `Reincarnating Water Shaman at the Reincarnation Site · ${general.reincarnateRemaining.toFixed(1)}s`
                 : general?.airborne && !general.fallDamageCancelled
-                  ? 'Black Wizard Blasted Airborne! Press 1–3 and cast a spell mid-air to cancel 700 fall damage!'
+                  ? 'Water Shaman Blasted Airborne! Press 1–3 and cast a spell mid-air to cancel 700 fall damage!'
                   : notice}
             </div>
           )}
@@ -1446,7 +1446,7 @@ export function GameHud({
                   : 'Time ran out or your tribe fell before the Fire Giant’s Temple could be destroyed.'
                 : general.gameOutcome === 'victory'
                   ? 'All Red Knights and the Red Wizard are gone. Your tribe claims total dominion over the world.'
-                  : 'All Team 1 Knights and the Black Wizard are gone. Without followers to anchor the Reincarnation Site, Team 1 has fallen.'}
+                  : 'All Team 1 Knights and the Water Shaman are gone. Without followers to anchor the Reincarnation Site, Team 1 has fallen.'}
             </p>
             {general.armageddon?.active && (
               <div className="mt-4 rounded-xl border border-amber-400/25 bg-[#0d141d] p-3.5 text-left">
@@ -1659,7 +1659,7 @@ export function GameHud({
               {
                 id: 'spells' as const,
                 label: 'Spells',
-                title: 'Spell Panel — Black Wizard Magic',
+                title: 'Spell Panel — Water Shaman Magic',
                 img: '/spellpanel/spells.png',
               },
               {
@@ -1840,7 +1840,7 @@ export function GameHud({
               </svg>
             </button>
 
-            {/* Center: Interactive 2D Black Wizard Sprite Portrait + HP bar */}
+            {/* Center: Interactive 2D Water Shaman Sprite Portrait + HP bar */}
             <div className="flex flex-col items-center gap-[3px]">
               <button
                 type="button"
@@ -1854,8 +1854,8 @@ export function GameHud({
                   setActiveDockTab('spells');
                   onZoomToGeneral();
                 }}
-                title={`${general.generalName || 'Black Wizard'} — Left-click: Select & Open Spells · Right-click: Pan Camera & Open Spells`}
-                aria-label={`${general.generalName || 'Black Wizard'} portrait — left-click to select General and open Spells, right-click to pan camera to General and open Spells`}
+                title={`${general.generalName || 'Water Shaman'} — Left-click: Select & Open Spells · Right-click: Pan Camera & Open Spells`}
+                aria-label={`${general.generalName || 'Water Shaman'} portrait — left-click to select General and open Spells, right-click to pan camera to General and open Spells`}
                 className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-[2px] transition-[filter,transform] duration-150 hover:brightness-115 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
                   general.status === 'reincarnating' ? 'opacity-70' : ''
                 }`}
@@ -2341,7 +2341,7 @@ export function GameHud({
               type="button"
               onClick={onToggleGuard}
               aria-pressed={selectedKnight.guarding}
-              title="Guard Black Wizard (hotkey G)"
+              title="Guard Water Shaman (hotkey G)"
               style={{
                 backgroundColor: 'rgba(10, 14, 22, 0.88)',
                 backgroundImage: selectedKnight.guarding

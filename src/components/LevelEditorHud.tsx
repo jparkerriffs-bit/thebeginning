@@ -185,7 +185,7 @@ const PLACE_ITEMS: Array<{
   },
   {
     id: 'team1_general',
-    label: 'Black Wizard (General/Shaman)',
+    label: 'Water Shaman (General/Shaman)',
     accent: '#f6c959',
     activeBg: 'border-[#f6c959] bg-[#2f2614] text-[#fff2c2]',
   },
@@ -203,7 +203,7 @@ const PLACE_ITEMS: Array<{
   },
   {
     id: 'team4_general',
-    label: 'Green Wizard (General/Shaman)',
+    label: 'Loki (General/Shaman)',
     accent: '#4ef289',
     activeBg: 'border-[#4ef289] bg-[#123622] text-[#d8ffe6]',
   },

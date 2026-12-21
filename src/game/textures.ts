@@ -662,7 +662,7 @@ export function createLevel1LowerWallTexture(
       ctx.lineWidth = 5;
       ctx.stroke();
 
-      // Team 1 (Black Wizard) unique tribal emblem logo inside the cobalt shield
+      // Team 1 (Water Shaman) unique tribal emblem logo inside the cobalt shield
       drawTribeEmblemGlyph(
         ctx,
         1,
@@ -2373,7 +2373,7 @@ export function drawTribeEmblemGlyph(
   const lw = Math.max(2.5, r * 0.18);
 
   if (team === 1) {
-    // Blue / Black Wizard: Crescent Moon cradling the All-Seeing Shaman Eye
+    // Blue / Water Shaman: Crescent Moon cradling the All-Seeing Shaman Eye
     ctx.lineWidth = lw;
     ctx.beginPath();
     ctx.arc(0, r * 0.06, r * 0.78, Math.PI * 0.16, Math.PI * 0.84, false);

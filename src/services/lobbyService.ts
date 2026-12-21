@@ -307,7 +307,7 @@ export const TRIBE_COLOR_META: Record<
 > = {
   blue: {
     label: 'Blue',
-    generalName: 'Black Wizard',
+    generalName: 'Water Shaman',
     generalVariant: 'black_wizard',
     hex: '#3b82f6',
     teamNumber: 1,
@@ -328,7 +328,7 @@ export const TRIBE_COLOR_META: Record<
   },
   green: {
     label: 'Green',
-    generalName: 'Green Wizard',
+    generalName: 'Loki',
     generalVariant: 'green_wizard',
     hex: '#22c55e',
     teamNumber: 4,

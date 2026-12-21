@@ -63,6 +63,11 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Vite blocks unknown Host headers; the sandbox proxies this port from a
+      // public *.prod-runtime.all-hands.dev domain.
+      allowedHosts: process.env.ALLOWED_HOSTS?.split(',') ?? [
+        '.prod-runtime.all-hands.dev',
+      ],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

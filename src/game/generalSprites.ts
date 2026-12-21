@@ -192,8 +192,8 @@ export function getCommanderPalette(
 export const GENERAL_ROSTER: readonly GeneralRosterEntry[] = [
   {
     variant: 'black_wizard',
-    name: 'Black Wizard',
-    title: 'Shadow Arcanist / Water Shaman',
+    name: 'Water Shaman',
+    title: 'Blue Shaman',
     accentHex: '#3b82f6',
     portraitUrl: '/assets/aistudio/gen_blue_shaman_hd2x_portrait.png',
   },
@@ -209,14 +209,14 @@ export const GENERAL_ROSTER: readonly GeneralRosterEntry[] = [
     name: 'Sunlight Wizard',
     title: 'Dawn Invoker',
     accentHex: '#facc15',
-    portraitUrl: '/assets/aistudio/gen_sunlight_hd2x_portrait.png',
+    portraitUrl: '/assets/aistudio/gen_yellow_shaman_hd2x_portrait.png',
   },
   {
     variant: 'green_wizard',
-    name: 'Nature Wizard',
-    title: 'Verdant Mystic',
+    name: 'Loki',
+    title: 'God of Mischief',
     accentHex: '#22c55e',
-    portraitUrl: '/assets/aistudio/gen_green_wizard_hd2x_portrait.png',
+    portraitUrl: '/assets/aistudio/gen_loki_hd2x_portrait.png',
   },
   {
     variant: 'solar_warlord',
@@ -384,6 +384,9 @@ const SHARED_SPRITE_INDICES = [0, 1, 2, 0, 2, 3];
 
 export const ALL_12_GENERALS_MASTER_SHEET_URL =
   '/assets/aistudio/all_12_generals_hd2x_master_fda8e92a.png';
+const YELLOW_SHAMAN_SHEET_URL =
+  '/assets/aistudio/yellow_shaman_hd2x_spritesheet.png';
+const LOKI_SHEET_URL = '/assets/aistudio/loki_hd2x_spritesheet.png';
 
 /** Base 1x layout (475x506) shared by 10 of the 12 HD2X sub-sheets (scaled 2x -> 950x1012). */
 const BASE_SHAMAN_1X_RECTS: GeneralFrameRectSet = {
@@ -494,6 +497,59 @@ const SUNLIGHT_HD2X_RECTS: GeneralFrameRectSet = {
   ],
 };
 
+/**
+ * Sunlight Wizard HD2X sheet (1180x1474), same frame order as the master sheet's
+ * cell (0,1) but re-rendered on its own, so the boxes are measured per frame.
+ */
+/**
+ * Yellow Shaman HD2X sheet (1180x1474) used by Team 3. Same frame order as the
+ * master sheet's cell (0,1), measured per frame on this sheet.
+ */
+const YELLOW_SHAMAN_RECTS: GeneralFrameRectSet = {
+  idle: [
+    [[10, 12, 46, 70], [66, 12, 46, 70], [122, 12, 46, 70], [178, 12, 46, 70]],
+    [[234, 10, 34, 72], [278, 10, 34, 72], [322, 10, 34, 72], [366, 10, 34, 72]],
+    [[410, 10, 26, 72], [446, 10, 26, 72], [484, 10, 24, 72], [520, 10, 24, 72]],
+    [[554, 10, 38, 72], [602, 10, 38, 72], [650, 10, 38, 72], [698, 10, 38, 72]],
+    [[746, 12, 46, 70], [802, 12, 46, 70], [858, 12, 46, 70], [914, 12, 46, 70]],
+  ],
+  walk: [
+    [[10, 994, 46, 72], [66, 996, 46, 70], [122, 996, 46, 70], [178, 998, 46, 68], [234, 994, 46, 72], [290, 996, 46, 70], [346, 996, 46, 70], [402, 998, 46, 68]],
+    [[458, 996, 34, 70], [502, 996, 34, 70], [546, 998, 36, 68], [592, 1000, 34, 66], [636, 998, 34, 68], [680, 998, 34, 68], [724, 1000, 36, 66], [770, 998, 34, 68]],
+    [[814, 998, 38, 68], [862, 996, 30, 70], [902, 996, 26, 70], [938, 998, 28, 68], [976, 998, 40, 68], [1026, 998, 32, 68], [1068, 998, 26, 68], [1104, 1000, 28, 66]],
+    [[10, 1080, 36, 68], [56, 1082, 34, 66], [100, 1080, 34, 68], [144, 1080, 34, 68], [188, 1078, 38, 70], [236, 1080, 34, 68], [280, 1082, 34, 66], [324, 1084, 34, 64]],
+    [[368, 1076, 46, 72], [424, 1082, 46, 66], [480, 1078, 46, 70], [536, 1076, 46, 72], [592, 1076, 46, 72], [648, 1082, 46, 66], [704, 1078, 46, 70], [760, 1076, 46, 72]],
+  ],
+  cast: [
+    [[66, 392, 52, 72], [128, 390, 70, 74], [208, 386, 68, 78], [286, 378, 72, 86], [368, 392, 70, 72], [448, 392, 74, 72]],
+    [[1094, 390, 44, 74], [10, 484, 60, 74], [80, 482, 56, 76], [146, 474, 62, 84], [218, 484, 60, 74], [288, 484, 64, 74]],
+    [[846, 484, 30, 74], [886, 484, 24, 74], [920, 484, 28, 74], [958, 478, 34, 80], [1002, 484, 32, 74], [1044, 484, 32, 74]],
+    [[250, 578, 46, 74], [306, 578, 60, 74], [376, 576, 56, 76], [442, 568, 62, 84], [514, 578, 60, 74], [584, 578, 64, 74]],
+    [[10, 676, 52, 72], [72, 674, 70, 74], [152, 670, 68, 78], [230, 662, 72, 86], [312, 676, 70, 72], [392, 676, 74, 72]],
+  ],
+  attack: [
+    [[10, 96, 46, 70], [66, 100, 54, 66], [130, 94, 78, 72], [218, 96, 54, 70]],
+    [[282, 94, 36, 72], [328, 98, 50, 68], [388, 92, 70, 74], [468, 94, 44, 72]],
+    [[522, 94, 26, 72], [558, 98, 30, 68], [598, 92, 54, 74], [662, 94, 34, 72]],
+    [[706, 94, 38, 72], [754, 98, 50, 68], [814, 92, 70, 74], [894, 94, 40, 72]],
+    [[944, 96, 46, 70], [1000, 100, 56, 66], [1066, 94, 78, 72], [10, 176, 54, 70]],
+  ],
+  airborne: [
+    [[10, 262, 62, 48], [82, 262, 62, 48], [154, 262, 62, 48], [226, 262, 62, 48]],
+    [[298, 264, 58, 46], [366, 264, 58, 46], [434, 264, 58, 46], [502, 264, 58, 46]],
+    [[570, 260, 62, 50], [642, 260, 62, 50], [714, 260, 62, 50], [786, 260, 62, 50]],
+    [[858, 256, 66, 54], [934, 256, 66, 54], [1010, 256, 66, 54], [1086, 256, 66, 54]],
+    [[10, 320, 62, 48], [82, 320, 62, 48], [154, 320, 62, 48], [226, 320, 62, 48]],
+  ],
+  reincarnate: [
+    [700, 392, 62, 72],
+    [772, 392, 62, 72],
+    [844, 392, 62, 72],
+    [772, 392, 62, 72],
+    [700, 392, 62, 72],
+  ],
+};
+
 /** Master Cell (0,2): Crimson Shaman HD2X (1152x1350 sequential sprite strip). */
 const CRIMSON_HD2X_RECTS: GeneralFrameRectSet = {
   idle: [
@@ -560,27 +616,55 @@ const MASTER_RECTS_BY_VARIANT: Record<GeneralSpriteVariant, GeneralFrameRectSet>
   void_sovereign: buildMasterSubSheetRects(3751, 3243),
 };
 
-let sharedMasterSheetImg: HTMLImageElement | null = null;
-let sharedMasterSheetLoaded = false;
-const sharedMasterSheetWaiters: Array<(img: HTMLImageElement) => void> = [];
+/** Variants that ship a dedicated sheet instead of living in the 4x3 master sheet. */
+const SHEET_URL_BY_VARIANT: Partial<Record<GeneralSpriteVariant, string>> = {
+  sunlight_wizard: YELLOW_SHAMAN_SHEET_URL,
+  green_wizard: LOKI_SHEET_URL,
+};
 
-function loadMasterGeneralsSheet(onReady: (img: HTMLImageElement) => void): void {
-  if (sharedMasterSheetImg && sharedMasterSheetLoaded) {
-    onReady(sharedMasterSheetImg);
-    return;
-  }
-  sharedMasterSheetWaiters.push(onReady);
-  if (!sharedMasterSheetImg) {
+const RECTS_BY_VARIANT: Record<GeneralSpriteVariant, GeneralFrameRectSet> = {
+  ...MASTER_RECTS_BY_VARIANT,
+  sunlight_wizard: YELLOW_SHAMAN_RECTS,
+  // Standalone 950x1012 sheet: same base layout as the master cells, no offset.
+  green_wizard: buildMasterSubSheetRects(0, 0),
+};
+
+interface GeneralSheetEntry {
+  img: HTMLImageElement;
+  loaded: boolean;
+  waiters: Array<(img: HTMLImageElement) => void>;
+}
+
+const generalSheetCache = new Map<string, GeneralSheetEntry>();
+
+function loadGeneralSheet(
+  url: string,
+  onReady: (img: HTMLImageElement) => void,
+): void {
+  let entry = generalSheetCache.get(url);
+  if (!entry) {
     const img = new Image();
     img.decoding = 'async';
-    sharedMasterSheetImg = img;
+    entry = { img, loaded: false, waiters: [] };
+    generalSheetCache.set(url, entry);
     img.onload = () => {
-      sharedMasterSheetLoaded = true;
-      const waiters = sharedMasterSheetWaiters.splice(0, sharedMasterSheetWaiters.length);
+      const loadedEntry = generalSheetCache.get(url);
+      if (!loadedEntry) return;
+      loadedEntry.loaded = true;
+      const waiters = loadedEntry.waiters.splice(0, loadedEntry.waiters.length);
       for (const cb of waiters) cb(img);
     };
-    img.src = ALL_12_GENERALS_MASTER_SHEET_URL;
+    img.src = url;
   }
+  if (entry.loaded) {
+    onReady(entry.img);
+    return;
+  }
+  entry.waiters.push(onReady);
+}
+
+function getSheetUrlForVariant(variant: GeneralSpriteVariant): string {
+  return SHEET_URL_BY_VARIANT[variant] ?? ALL_12_GENERALS_MASTER_SHEET_URL;
 }
 
 export type GeneralAnimSource =
@@ -591,11 +675,10 @@ export type GeneralAnimSource =
 export function getGeneralAnimSource(
   variant: GeneralSpriteVariant,
 ): GeneralAnimSource {
-  const rects = MASTER_RECTS_BY_VARIANT[variant] ?? MASTER_RECTS_BY_VARIANT.black_wizard;
   return {
     kind: 'sheet',
-    sheetUrl: ALL_12_GENERALS_MASTER_SHEET_URL,
-    rects,
+    sheetUrl: getSheetUrlForVariant(variant),
+    rects: RECTS_BY_VARIANT[variant] ?? RECTS_BY_VARIANT.black_wizard,
   };
 }
 
@@ -665,7 +748,7 @@ export function createGeneralSpriteAtlas(
     });
   };
 
-  const rects = MASTER_RECTS_BY_VARIANT[variant] ?? MASTER_RECTS_BY_VARIANT.black_wizard;
+  const rects = RECTS_BY_VARIANT[variant] ?? RECTS_BY_VARIANT.black_wizard;
   const rectToSlot = new Map<string, { slot: number; rect: SpriteRect }>();
   const registerRect = (rect: SpriteRect): number => {
     const key = `${rect[0]},${rect[1]},${rect[2]},${rect[3]}`;
@@ -684,7 +767,7 @@ export function createGeneralSpriteAtlas(
   const reincarnateSlots = rects.reincarnate.map(registerRect);
   const portraitUrl = getGeneralMeta(variant).portraitUrl;
 
-  loadMasterGeneralsSheet((sheetImg) => {
+  loadGeneralSheet(getSheetUrlForVariant(variant), (sheetImg) => {
     if (disposed || !ctx) return;
     for (const { slot, rect } of rectToSlot.values()) {
       const [sx, sy, sw, sh] = rect;

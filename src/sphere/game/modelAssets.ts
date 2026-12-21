@@ -63,9 +63,9 @@ const TEAM_MODEL_TINTS: Partial<Record<BuildingTeam, number>> = {
   3: 0xfacc15, // yellow
   4: 0x22c55e, // green
   5: 0xff9d2e, // solar
-  6: 0x1de6b8, // jade
-  7: 0xe84a90, // iron/dread
-  8: 0x5ce1ff, // jotunn/glacier
+  6: 0x2dd4bf, // jade oracle (turquoise)
+  7: 0x0a0a0a, // iron dreadlord (black)
+  8: 0x93c5fd, // jotunn (light blue)
 };
 
 export function getTeamModelTint(team: BuildingTeam): number {
@@ -109,6 +109,7 @@ export function hasSuppliedBuildingModel(
 export function applyUntexturedModelFinish(
   model: THREE.Object3D,
   _team?: BuildingTeam,
+  tintOverride?: number,
 ): void {
   model.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
@@ -126,6 +127,9 @@ export function applyUntexturedModelFinish(
           m.map.needsUpdate = true;
         }
         m.alphaTest = 0.5;
+        if (tintOverride !== undefined) {
+          m.color.setHex(tintOverride);
+        }
       } else {
         m.map = getSharedWhiteTexture();
         m.color.setHex(neutralToneForMaterial(m.name));
@@ -185,7 +189,8 @@ export function attachBuildingModel(
   kind: BuildingKind,
   stage: 0 | 1 | 2 | 3,
   team: BuildingTeam,
-  preservedEffects: readonly THREE.Object3D[] = []
+  preservedEffects: readonly THREE.Object3D[] = [],
+  tintOverride?: number
 ): void {
   const fileName = getModelPath(kind, stage, team);
   if (!fileName) return;
@@ -206,7 +211,7 @@ export function attachBuildingModel(
         }
       });
       normalizeModel(model, kind === 'guard_tower' ? 5.2 : kind === 'hut' ? 3 + stage * 0.65 : 4.8);
-      applyUntexturedModelFinish(model, team);
+      applyUntexturedModelFinish(model, team, tintOverride);
       model.name = 'Legacy3dsBuildingModel';
       const preservedMeshes = new Set<THREE.Object3D>();
       const selectionRing = target.getObjectByName('SelectionRing');

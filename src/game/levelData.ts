@@ -38,10 +38,10 @@ export const DEFAULT_SEA_LEVEL_WORD = 120;
 
 /**
  * Level 1 canonical center & four symmetric corner peninsula team spawns:
- * - Team 1 (Blue / Black Wizard): NW Peninsula
+ * - Team 1 (Blue / Water Shaman): NW Peninsula
  * - Team 2 (Red Wizard):          NE Peninsula
  * - Team 3 (Yellow / Sunlight):   SE Peninsula
- * - Team 4 (Green Wizard):        SW Peninsula
+ * - Team 4 (Loki):                SW Peninsula
  */
 export const LEVEL1_CENTER_X = 0;
 export const LEVEL1_CENTER_Z = -WORLD_NORTH_SHIFT; // Centered inside [WORLD_MIN_Z, WORLD_MAX_Z]

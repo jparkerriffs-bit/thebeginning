@@ -1834,7 +1834,7 @@ export function createHutSystem(
   hutHoverOutline.renderOrder = 4;
   group.add(hutHoverOutline);
 
-  // Glowing arcane halo ring around the Guard Tower lookout pod when the Black Wizard is garrisoned inside
+  // Glowing arcane halo ring around the Guard Tower lookout pod when the Water Shaman is garrisoned inside
   const generalTowerBeaconGeo = new THREE.TorusGeometry(1.75, 0.11, 8, 28);
   generalTowerBeaconGeo.rotateX(Math.PI / 2);
   const generalTowerBeaconMat = new THREE.MeshBasicMaterial({
