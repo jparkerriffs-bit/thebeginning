@@ -55,10 +55,26 @@ export class SphericalWeatherSystem {
   private audioCtx: AudioContext | null = null;
   private soundEnabled = true;
 
+  // Storm cloud decks + ground haze (rain only)
+  private stormCloudGroup = new THREE.Group();
+  private stormCloudMat: THREE.MeshStandardMaterial;
+  private stormPuffGeo: THREE.IcosahedronGeometry;
+  private stormClusters: Array<{
+    group: THREE.Group;
+    offset: THREE.Vector3;
+    spread: number;
+    drift: number;
+    phase: number;
+  }> = [];
+  private hazeMesh: THREE.Mesh;
+  private hazeMat: THREE.ShaderMaterial;
+
   // Reusable scratch vectors & colors (zero per-frame GC)
   private _v1 = new THREE.Vector3();
   private _v2 = new THREE.Vector3();
   private _v3 = new THREE.Vector3();
+  private _v4 = new THREE.Vector3();
+  private _q = new THREE.Quaternion();
   private _tanA = new THREE.Vector3();
   private _tanB = new THREE.Vector3();
   private _up = new THREE.Vector3(0, 1, 0);
@@ -270,6 +286,134 @@ export class SphericalWeatherSystem {
     // Localized lightning flash PointLight
     this.boltLight = new THREE.PointLight('#c7e2ff', 0, planetRadius * 2.2, 1.5);
     this.group.add(this.boltLight);
+
+    // 4. Storm cloud decks — puffy clusters that hover just above the top of
+    // the rain band over the active storm focus (RTS view / first-person
+    // player / camera-facing hemisphere), drifting slowly around it.
+    this.stormPuffGeo = new THREE.IcosahedronGeometry(1, 1);
+    this.stormCloudMat = new THREE.MeshStandardMaterial({
+      color: '#5d6b7d',
+      emissive: new THREE.Color('#8fa8c4'),
+      emissiveIntensity: 0.12,
+      roughness: 1.0,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0,
+      flatShading: false,
+      depthWrite: false,
+    });
+    this.stormCloudGroup.name = 'StormCloudDecks';
+    this.stormCloudGroup.visible = false;
+
+    let s2 = 424242;
+    const srand = () => {
+      s2 = (s2 * 1664525 + 1013904223) >>> 0;
+      return s2 / 4294967296;
+    };
+    const clusterCount = isSoftwareGl ? 10 : 18;
+    for (let i = 0; i < clusterCount; i++) {
+      const cluster = new THREE.Group();
+      const puffs = 4 + Math.floor(srand() * 3);
+      const scaleBase = (6.5 + srand() * 6.5) * 1.4;
+      for (let p = 0; p < puffs; p++) {
+        const mesh = new THREE.Mesh(this.stormPuffGeo, this.stormCloudMat);
+        const s = scaleBase * (0.5 + srand() * 0.6);
+        mesh.scale.set(s * 1.55, s * 0.42, s * 1.0);
+        mesh.position.set(
+          (p - (puffs - 1) * 0.5) * scaleBase * 0.85,
+          (srand() - 0.5) * scaleBase * 0.3,
+          (srand() - 0.5) * scaleBase * 0.7,
+        );
+        cluster.add(mesh);
+      }
+      // Random unit offset from the storm focus axis
+      const ox = srand() * 2 - 1;
+      const oy = srand() * 2 - 1;
+      const oz = srand() * 2 - 1;
+      const olen = Math.max(0.001, Math.hypot(ox, oy, oz));
+      this.stormClusters.push({
+        group: cluster,
+        offset: new THREE.Vector3(ox / olen, oy / olen, oz / olen),
+        spread: 0.18 + srand() * 0.42,
+        drift: (0.008 + srand() * 0.02) * (srand() > 0.4 ? 1 : -1),
+        phase: srand() * Math.PI * 2,
+      });
+      this.stormCloudGroup.add(cluster);
+    }
+    this.group.add(this.stormCloudGroup);
+
+    // 5. Low ground haze — a soft fresnel shell just above the terrain that
+    // thickens while it rains, giving the storm a humid horizon veil.
+    this.hazeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uOpacity: { value: 0 },
+        uColor: { value: new THREE.Color('#b9c9d8') },
+        uTime: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        varying vec3 vNormalW;
+        varying vec3 vViewW;
+        void main() {
+          vDir = normalize(position);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vNormalW = normalize(mat3(modelMatrix) * normal);
+          vViewW = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        uniform float uTime;
+        varying vec3 vDir;
+        varying vec3 vNormalW;
+        varying vec3 vViewW;
+
+        float hash(vec3 p) {
+          p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+        float vnoise(vec3 p) {
+          vec3 i = floor(p);
+          vec3 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float n000 = hash(i);
+          float n100 = hash(i + vec3(1.0, 0.0, 0.0));
+          float n010 = hash(i + vec3(0.0, 1.0, 0.0));
+          float n110 = hash(i + vec3(1.0, 1.0, 0.0));
+          float n001 = hash(i + vec3(0.0, 0.0, 1.0));
+          float n101 = hash(i + vec3(1.0, 0.0, 1.0));
+          float n011 = hash(i + vec3(0.0, 1.0, 1.0));
+          float n111 = hash(i + vec3(1.0, 1.0, 1.0));
+          return mix(
+            mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+            mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+            f.z
+          );
+        }
+
+        void main() {
+          // Fresnel rim: strongest looking across the horizon, faint overhead
+          float fres = pow(1.0 - abs(dot(normalize(vViewW), normalize(vNormalW))), 1.7);
+          float n = vnoise(vDir * 5.0 + vec3(0.0, uTime * 0.015, 0.0));
+          float a = uOpacity * (0.10 + fres * 0.55) * (0.72 + n * 0.55);
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(uColor, a);
+        }
+      `,
+    });
+    const hazeGeo = new THREE.SphereGeometry(1, 48, 32);
+    this.hazeMesh = new THREE.Mesh(hazeGeo, this.hazeMat);
+    this.hazeMesh.name = 'StormHazeShell';
+    this.hazeMesh.visible = false;
+    this.hazeMesh.renderOrder = 4;
+    this.hazeMesh.frustumCulled = false;
+    this.group.add(this.hazeMesh);
   }
 
   private createRainGeometry(count: number): THREE.BufferGeometry {
@@ -505,7 +649,9 @@ export class SphericalWeatherSystem {
     this._tanA.crossVectors(refAxis, this._v1).normalize();
     this._tanB.crossVectors(this._v1, this._tanA).normalize();
 
-    const cloudAlt = R + Math.max(26, R * 0.20);
+    // Match the storm cloud deck altitude so bolts visibly strike out of cloud
+    const cloudAlt =
+      R + (Math.max(24, R * 0.21) + Math.max(2.2, R * 0.017) + 1.2) * 1.28;
     const groundAlt = R + 2.2;
     const mainSteps = 12;
     const jitterScale = Math.max(1.8, R * 0.017);
@@ -713,6 +859,47 @@ export class SphericalWeatherSystem {
       this.boltLines.visible = false;
     }
 
+    // Storm cloud decks + ground haze: hover just above the top of the rain
+    // band over the storm focus so precipitation visibly falls out of cloud.
+    const stormAmount = this.rainOpacity;
+    if (stormAmount > 0.015 && (this.config.rain || this.config.thunder)) {
+      const R = ctx.planetRadius;
+      const isLocalFocus = isLocal > 0.5;
+      // Storm center: the local rain anchor (player/RTS focus), or the
+      // camera-facing hemisphere for the global rain band.
+      const focusDir = this._v1
+        .copy(isLocalFocus ? localUp : ctx.cameraPos)
+        .normalize();
+      // Rain tops out ~uLocalHeight above the local anchor (plus streak
+      // length), and ~bandH + streakLen in the global shell — park the cloud
+      // deck just above that so streaks visibly fall out of the cloud base.
+      const cloudAlt = isLocalFocus
+        ? R + localHeightRain * 1.22 + 5
+        : R + (Math.max(24, R * 0.21) + Math.max(2.2, R * 0.017) + 1.2) * 1.28;
+      const hazeAlt = isLocalFocus ? R + localHeightRain * 0.32 : R + 6 + R * 0.05;
+
+      this.stormCloudGroup.visible = true;
+      this.stormCloudMat.opacity = Math.min(0.9, stormAmount * 1.9);
+      this.stormCloudMat.emissiveIntensity = 0.12 + this.lightningFlash * 1.2;
+
+      this.hazeMesh.visible = true;
+      this.hazeMesh.scale.setScalar(hazeAlt);
+      this.hazeMat.uniforms.uOpacity.value = stormAmount * 0.55;
+      this.hazeMat.uniforms.uTime.value = elapsed;
+
+      const cloudUp = this._v3.copy(focusDir);
+      for (const cl of this.stormClusters) {
+        this._q.setFromAxisAngle(cloudUp, elapsed * cl.drift + cl.phase);
+        const off = this._v4.copy(cl.offset).applyQuaternion(this._q).multiplyScalar(cl.spread);
+        const dir = this._v2.copy(focusDir).add(off).normalize();
+        cl.group.position.copy(dir).multiplyScalar(cloudAlt);
+        cl.group.quaternion.setFromUnitVectors(this._up, dir);
+      }
+    } else {
+      this.stormCloudGroup.visible = false;
+      this.hazeMesh.visible = false;
+    }
+
     return this.lightningFlash;
   }
 
@@ -723,6 +910,10 @@ export class SphericalWeatherSystem {
     this.snowMat.dispose();
     this.boltLines.geometry.dispose();
     this.boltMat.dispose();
+    this.stormPuffGeo.dispose();
+    this.stormCloudMat.dispose();
+    this.hazeMesh.geometry.dispose();
+    this.hazeMat.dispose();
     if (this.audioCtx) {
       void this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
