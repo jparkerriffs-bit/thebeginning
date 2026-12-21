@@ -96,6 +96,12 @@ export interface TerrainSystem {
     radius?: number,
     blendStrength?: number,
   ) => boolean;
+  /** Guarantees solid, walkable land under a spawn/reincarnation marker. */
+  ensureWalkableLandAt: (
+    worldX: number,
+    worldZ: number,
+    radius?: number,
+  ) => { x: number; z: number; walkable: boolean };
   commitTerraformChanges: () => void;
   setHeightmapWords: (
     wordsSnapshot: Uint16Array,
@@ -1954,6 +1960,96 @@ export function createTerrainSystem(
     return true;
   };
 
+  /**
+   * Spawn sites must never sit over water or an impassable cliff. Unlike
+   * flattenBuildingPlot(), this also raises submerged cells, creating a small
+   * solid plateau directly beneath the marker. The coordinates are preserved
+   * so placed spawn points never drift away from the level data.
+   */
+  const ensureWalkableLandAt = (
+    worldX: number,
+    worldZ: number,
+    radius = 6.5,
+  ): { x: number; z: number; walkable: boolean } => {
+    const x = Number.isFinite(worldX) ? worldX : 0;
+    const z = Number.isFinite(worldZ) ? worldZ : 0;
+    const first = sampleHeightmapAt(currentMap, x, z);
+    if (first?.walkable) return { x, z, walkable: true };
+
+    const words = currentMap.words;
+    const view = new DataView(currentMap.buffer);
+    const centerGx = (x + WORLD_HALF) / CELL_WORLD_SIZE_X;
+    const centerGz = (z - WORLD_MIN_Z) / CELL_WORLD_SIZE_Z;
+    const gridRadiusX = Math.max(2.5, (radius + 1.5) / CELL_WORLD_SIZE_X);
+    const gridRadiusZ = Math.max(2.5, (radius + 1.5) / CELL_WORLD_SIZE_Z);
+    const minGx = Math.max(1, Math.floor(centerGx - gridRadiusX));
+    const maxGx = Math.min(GRID_SIZE - 2, Math.ceil(centerGx + gridRadiusX));
+    const minGz = Math.max(1, Math.floor(centerGz - gridRadiusZ));
+    const maxGz = Math.min(GRID_SIZE - 2, Math.ceil(centerGz + gridRadiusZ));
+    if (minGx > maxGx || minGz > maxGz) return { x, z, walkable: false };
+
+    const safeFloor = currentMap.seaLevelWord + 45;
+    const targetWord = THREE.MathUtils.clamp(
+      Math.round(Math.max(safeFloor, first?.word ?? safeFloor, MIN_TERRAFORM_WORD)),
+      MIN_TERRAFORM_WORD,
+      MAX_TERRAFORM_WORD,
+    );
+    const flatCore = radius * 0.68;
+    let modified = false;
+
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      const dzWorld = (gz - centerGz) * CELL_WORLD_SIZE_Z;
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        const dxWorld = (gx - centerGx) * CELL_WORLD_SIZE_X;
+        const dist = Math.hypot(dxWorld, dzWorld);
+        if (dist > radius + 1.5) continue;
+
+        const idx = gz * GRID_SIZE + gx;
+        const cur = words[idx];
+        let next = targetWord;
+        if (dist > flatCore) {
+          const t = THREE.MathUtils.clamp(
+            (dist - flatCore) / (radius + 1.5 - flatCore),
+            0,
+            1,
+          );
+          const blend = 0.5 * (1 + Math.cos(t * Math.PI));
+          next = Math.round(cur + (targetWord - cur) * blend);
+        }
+        next = THREE.MathUtils.clamp(next, MIN_TERRAFORM_WORD, MAX_TERRAFORM_WORD);
+        if (next !== cur) {
+          words[idx] = next;
+          view.setUint16(idx * 2, next, true);
+          modified = true;
+        }
+      }
+    }
+
+    let walkable = false;
+    if (modified) {
+      currentMap.maxWord = Math.max(currentMap.maxWord, targetWord);
+      currentMap.isDefaultSixPlane = false;
+      syncAllTerrainVisuals(false);
+      navMask = buildNavMask(currentMap);
+      walkable = Boolean(sampleHeightmapAt(currentMap, x, z)?.walkable);
+      const syncPad = radius + 3;
+      const wAny = window as unknown as {
+        __planetBridge?: {
+          syncTerrainRegion?: (a: number, b: number, c: number, d: number) => void;
+        };
+      };
+      wAny.__planetBridge?.syncTerrainRegion?.(
+        x - syncPad,
+        x + syncPad,
+        z - syncPad,
+        z + syncPad,
+      );
+    } else {
+      walkable = Boolean(first?.walkable);
+    }
+    return { x, z, walkable };
+  };
+
   const commitTerraformChanges = () => {
     navMask = buildNavMask(currentMap);
   };
@@ -2083,6 +2179,7 @@ export function createTerrainSystem(
     applyFirestormCrater,
     applyVolcanoDeform,
     flattenBuildingPlot,
+    ensureWalkableLandAt,
     commitTerraformChanges,
     setHeightmapWords,
     hasWalkableLand,

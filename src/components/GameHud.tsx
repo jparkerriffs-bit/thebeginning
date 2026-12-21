@@ -55,6 +55,7 @@ import {
   SelectionBoxState,
 } from '../game/rtsEngine';
 import { WoodHoverSnapshot } from '../game/trees';
+import type { MonumentSnapshot } from '../game/worship';
 import { BuildPanel } from './BuildPanel';
 import { GeneralPortraitSprite } from './GeneralPortraitSprite';
 import { Minimap } from './Minimap';
@@ -70,6 +71,9 @@ interface GameHudProps {
   hoveredHut: HutHoverSnapshot | null;
   hoveredWood: WoodHoverSnapshot | null;
   selectedHut: SelectedHutSnapshot | null;
+  monuments: MonumentSnapshot[];
+  onPrayAtMonument: (monumentId: string) => void;
+  onFocusMonument: (monumentId: string | null) => void;
   placement: PlacementSnapshot;
   selectionBox: SelectionBoxState | null;
   notice: string | null;
@@ -192,6 +196,9 @@ export function GameHud({
   hoveredHut,
   hoveredWood,
   selectedHut,
+  monuments,
+  onPrayAtMonument,
+  onFocusMonument,
   placement,
   selectionBox,
   notice,
@@ -306,6 +313,14 @@ export function GameHud({
   const selectedKnight = tribe?.selectedKnight ?? null;
   const generalSelected = Boolean(general?.selected && general.status === 'alive');
   const placementKind = placement.kind;
+  const focusedMonument = monuments.find((m) => m.focused) ?? null;
+  const visibleMonuments = focusedMonument
+    ? [focusedMonument]
+    : monuments.filter((m) => m.praying).slice(0, 4);
+  const localShaman =
+    general?.spriteVariant === 'blue' ||
+    general?.spriteVariant === 'black_wizard' ||
+    general?.spriteVariant === 'red';
 
   // Automatically surface the matching tab when arming a building plan or spell via hotkeys,
   // while keeping the dock permanently open and freely switchable via the top tabs.
@@ -937,6 +952,92 @@ export function GameHud({
         </div>
       )}
 
+      {/* Monument Query Panel — right-click a monument to Pray / inspect progress */}
+      {!isSpectator && visibleMonuments.length > 0 && (
+        <div className="pointer-events-auto fixed right-3 top-4 z-25 w-64 rounded-lg border border-[#8dd6ff]/40 bg-[#0b1622f2] px-3 py-2.5 shadow-2xl backdrop-blur-md">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 font-display text-xs font-bold tracking-wide text-[#dff3ff]">
+              <Sparkles className="h-3.5 w-3.5 text-[#8dd6ff]" aria-hidden="true" />
+              Monument Query
+            </span>
+            {focusedMonument && (
+              <button
+                type="button"
+                onClick={() => onFocusMonument(null)}
+                className="rounded p-0.5 text-[#8fa8be] hover:bg-white/10 hover:text-white cursor-pointer"
+                aria-label="Close monument query"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className="flex flex-col gap-2">
+            {visibleMonuments.map((m) => {
+              const pct = Math.round(Math.min(1, Math.max(0, m.progress)) * 100);
+              const status = !m.active
+                ? 'Dormant'
+                : m.interrupted
+                  ? 'Interrupted'
+                  : m.praying
+                    ? 'Praying'
+                    : 'Idle';
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    onFocusMonument(m.id);
+                    onPrayAtMonument(m.id);
+                  }}
+                  className="w-full rounded-md border border-white/10 bg-white/[0.03] px-2 py-1.5 text-left hover:border-[#8dd6ff]/45 hover:bg-white/[0.07] transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[11px] font-semibold text-[#e8f6ff]">
+                      {m.label}
+                    </span>
+                    <span
+                      className={`font-mono-data text-[10px] font-bold ${
+                        m.interrupted
+                          ? 'text-[#ff9b9b]'
+                          : m.praying
+                            ? 'text-[#8ef0b5]'
+                            : 'text-[#9fb5c9]'
+                      }`}
+                    >
+                      {status}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/50">
+                    <div
+                      className={`h-full rounded-full ${
+                        m.interrupted
+                          ? 'bg-[#ff6b6b]'
+                          : m.praying
+                            ? 'bg-[#74e6a1]'
+                            : 'bg-[#6ba7d8]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="mt-1 flex items-center justify-between font-mono-data text-[10px] text-[#9fb5c9]">
+                    <span>
+                      {m.worshippers}/{m.triggerCount} worshippers · {pct}%
+                    </span>
+                    <span>
+                      {m.requiresShaman && !localShaman
+                        ? 'Shaman only'
+                        : m.praying
+                          ? 'Click to stop'
+                          : 'Click to pray'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Escape-Accessible Game Menu (no on-screen gear button) */}
       {menuOpen && (
         <div
@@ -1067,7 +1168,7 @@ export function GameHud({
         </div>
       )}
 
-      {/* Armageddon Hut 6 Challenge HUD: 10:00 Speedrun Clock, Elder Shaman Boss & Elder Temple HP */}
+      {/* Armageddon Hut 6 Challenge HUD: 10:00 Speedrun Clock, Fire Giant Boss & Fire Giant Temple HP */}
       {general?.armageddon?.active && !general.gameOver && (
         <div className="fixed top-2.5 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5 w-[min(92vw,540px)] pointer-events-auto">
           <div className="w-full rounded-xl border border-rose-500/45 bg-[#120b12]/92 px-3.5 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.65)] backdrop-blur-sm">
@@ -1111,15 +1212,15 @@ export function GameHud({
             </div>
 
             <div className="mt-1.5 grid grid-cols-2 gap-2.5">
-              {/* Elder Shaman Boss HP */}
+              {/* Fire Giant Boss HP */}
               <div>
                 <div className="flex items-center justify-between text-[10px] font-semibold">
                   <span className="text-rose-200 uppercase tracking-wider">
-                    Elder Shaman
+                    Fire Giant
                   </span>
                   <span className="font-mono text-rose-300">
-                    {general.armageddon.elderShamanAlive
-                      ? `${general.armageddon.elderShamanHp}/${general.armageddon.elderShamanMaxHp}`
+                    {general.armageddon.fireGiantAlive
+                      ? `${general.armageddon.fireGiantHp}/${general.armageddon.fireGiantMaxHp}`
                       : general.armageddon.templeDestroyed
                         ? 'SLAIN'
                         : 'REINCARNATING'}
@@ -1133,8 +1234,8 @@ export function GameHud({
                         0,
                         Math.min(
                           100,
-                          (general.armageddon.elderShamanHp /
-                            Math.max(1, general.armageddon.elderShamanMaxHp)) *
+                          (general.armageddon.fireGiantHp /
+                            Math.max(1, general.armageddon.fireGiantMaxHp)) *
                             100,
                         ),
                       )}%`,
@@ -1143,7 +1244,7 @@ export function GameHud({
                 </div>
               </div>
 
-              {/* Elder Temple Objective HP (clickable to focus camera on Temple) */}
+              {/* Fire Giant Temple Objective HP (clickable to focus camera on Temple) */}
               <button
                 type="button"
                 onClick={() =>
@@ -1152,12 +1253,12 @@ export function GameHud({
                     general.armageddon!.templePos.z,
                   )
                 }
-                title="Click to jump camera to the Elder Shaman's Temple"
+                title="Click to jump camera to the Fire Giant's Temple"
                 className="text-left group cursor-pointer"
               >
                 <div className="flex items-center justify-between text-[10px] font-semibold">
                   <span className="text-amber-200 uppercase tracking-wider group-hover:text-white transition-colors">
-                    Elder Temple
+                    Fire Giant Temple
                   </span>
                   <span className="font-mono text-amber-300">
                     {general.armageddon.templeDestroyed
@@ -1332,7 +1433,7 @@ export function GameHud({
             >
               {general.armageddon?.active
                 ? general.gameOutcome === 'victory'
-                  ? 'Elder Temple Toppled!'
+                  ? 'Fire Giant Temple Toppled!'
                   : 'Armageddon Overwhelmed'
                 : general.gameOutcome === 'victory'
                   ? 'Victory!'
@@ -1341,8 +1442,8 @@ export function GameHud({
             <p className="mt-2.5 text-sm text-[#b9c9d8]">
               {general.armageddon?.active
                 ? general.gameOutcome === 'victory'
-                  ? 'The Elder Shaman and her obsidian Temple have fallen! Your speedrun time has been recorded for today’s daily seed.'
-                  : 'Time ran out or your tribe fell before the Elder Shaman’s Temple could be destroyed.'
+                  ? 'The Fire Giant and its obsidian Temple have fallen! Your speedrun time has been recorded for today’s daily seed.'
+                  : 'Time ran out or your tribe fell before the Fire Giant’s Temple could be destroyed.'
                 : general.gameOutcome === 'victory'
                   ? 'All Red Knights and the Red Wizard are gone. Your tribe claims total dominion over the world.'
                   : 'All Team 1 Knights and the Black Wizard are gone. Without followers to anchor the Reincarnation Site, Team 1 has fallen.'}

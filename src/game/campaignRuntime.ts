@@ -192,6 +192,12 @@ function buildEntities(
     entities.huts = data.huts.map((h) => ({ ...h }));
     entities.levelBuildings = data.levelBuildings.map((b) => ({ ...b }));
     entities.scenery = data.scenery.map((s) => ({ ...s }));
+    entities.triggers = data.triggers.map((t) => ({
+      ...t,
+      effectIndices: [...t.effectIndices],
+    }));
+    entities.effects = data.effects.map((e) => ({ ...e, params: [...e.params] }));
+    entities.discoveries = data.discoveries.map((d) => ({ ...d }));
     return entities;
   }
 
@@ -217,6 +223,9 @@ function buildEntities(
     trees: scatterTrees(words, sea, rand),
     huts: [],
     levelBuildings: [],
+    triggers: [],
+    effects: [],
+    discoveries: [],
   };
 }
 

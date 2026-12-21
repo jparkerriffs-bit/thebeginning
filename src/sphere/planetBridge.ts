@@ -221,6 +221,8 @@ export interface PlanetBridge {
     weatherKind: 'clear' | 'rain' | 'thunder' | 'snow';
   };
   setSoundEnabled: (enabled: boolean) => void;
+  /** World-spy mode: whole-planet orbit view with free click-drag rotation. */
+  setWorldView: (active: boolean) => void;
   /** Debug/testing hooks — not used by the game itself. */
   readonly debug?: {
     getFlatCamera: () => THREE.PerspectiveCamera | null;
@@ -291,6 +293,7 @@ export function createPlanetBridge(
   const containerSet = new Set<THREE.Object3D>();
   const sphereConformMeshes = new Set<THREE.Mesh>();
   let disposed = false;
+  let worldViewActive = false;
 
   // Exact flat world -> bastion UV mapping, matching gridToWorld()/sampleHeightmapAt:
   //   gx = (x + WORLD_HALF) / CELL_WORLD_SIZE_X  over GRID_SIZE-1 cells
@@ -650,8 +653,25 @@ export function createPlanetBridge(
     }
   };
 
+  const setWorldView = (active: boolean): void => {
+    if (disposed || worldViewActive === active) return;
+    worldViewActive = active;
+    if (active) {
+      // Free the engine camera from the flat RTS camera so left-drag rotates
+      // the whole planet and the player can scout enemy activity.
+      engine.setCameraMode('orbit');
+      engine.setExternalCameraDrive(false);
+      engine.setRtsMode(false);
+      engine.focusCameraOnDir(new THREE.Vector3(0.2, 1, 0.2).normalize(), 3.6, 0.18);
+    } else {
+      engine.setRtsMode(true);
+      engine.setExternalCameraDrive(true);
+      syncCamera();
+    }
+  };
+
   setFlatRayListener((ray) => {
-    if (disposed) return;
+    if (disposed || worldViewActive) return;
     const cam = flatCameraRef;
     const sphCam = engine.getCamera();
     if (!cam || !sphCam) return;
@@ -712,7 +732,7 @@ export function createPlanetBridge(
     if (disposed) return;
     adoptNewSceneChildren();
     warpEntities();
-    syncCamera();
+    if (!worldViewActive) syncCamera();
   });
 
   setFlatSceneListener((ctx: FlatSceneContext) => {
@@ -869,6 +889,7 @@ export function createPlanetBridge(
     projectFlatToScreen,
     getWeatherState: () => engine.getWeatherState(),
     setSoundEnabled: (enabled: boolean) => engine.setSoundEnabled(enabled),
+    setWorldView,
     debug: {
       getFlatCamera: () => flatCameraRef,
       getTerrain: () => terrainRef,

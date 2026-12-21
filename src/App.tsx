@@ -89,6 +89,7 @@ import {
   RtsEngineLaunchOptions,
   SelectionBoxState,
 } from './game/rtsEngine';
+import type { MonumentSnapshot } from './game/worship';
 import { TerraformTool } from './game/terrain';
 import { WoodHoverSnapshot } from './game/trees';
 import { createPlanetBridge, type PlanetBridge } from './sphere/planetBridge';
@@ -129,6 +130,7 @@ function shuffleStringArray<T>(items: T[]): T[] {
 
 export default function App() {
   const gameCanvasMountRef = useRef<HTMLDivElement | null>(null);
+  const flatGameMountRef = useRef<HTMLDivElement | null>(null);
   const editorCanvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RtsEngineHandle | null>(null);
   const editorRef = useRef<LevelEditorHandle | null>(null);
@@ -182,6 +184,7 @@ export default function App() {
   const [selectedHut, setSelectedHut] = useState<SelectedHutSnapshot | null>(
     null,
   );
+  const [monuments, setMonuments] = useState<MonumentSnapshot[]>([]);
   const [placement, setPlacement] =
     useState<PlacementSnapshot>(INITIAL_PLACEMENT);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(
@@ -207,6 +210,8 @@ export default function App() {
   const screenRef = useRef(screen);
   screenRef.current = screen;
   const [contextLost, setContextLost] = useState(false);
+  const [worldView, setWorldView] = useState(false);
+  const worldViewRef = useRef(false);
   const [customFirstLevelName, setCustomFirstLevelName] = useState<string | null>(
     () => getFirstLevelFilename(),
   );
@@ -247,6 +252,21 @@ export default function App() {
       noticeTimerRef.current = null;
     }, 3600);
   }, []);
+
+  const toggleWorldView = useCallback(() => {
+    const next = !worldViewRef.current;
+    worldViewRef.current = next;
+    setWorldView(next);
+    planetBridgeRef.current?.setWorldView(next);
+    if (flatGameMountRef.current) {
+      flatGameMountRef.current.style.pointerEvents = next ? 'none' : 'auto';
+    }
+    showNotice(
+      next
+        ? 'WORLD VIEW — click-drag the planet to scout enemy activity. Press Enter to return.'
+        : 'World view closed.',
+    );
+  }, [showNotice]);
 
   useEffect(() => {
     return () => {
@@ -373,7 +393,7 @@ export default function App() {
         .filter((s) => s.uid !== currentProfile?.uid)
         .map((s) => (s.clanTag ? `[${s.clanTag}] ${s.displayName}` : s.displayName));
       const oppSummary = isArmageddon
-        ? `Elder Shaman Boss (${dailyDateKey})`
+        ? `Fire Giant Boss (${dailyDateKey})`
         : opponentNames.length > 0
           ? opponentNames.join(', ')
           : 'AI Rival Tribes';
@@ -428,7 +448,7 @@ export default function App() {
       setScreen('playing');
       showNotice(
         isArmageddon
-          ? `ARMAGEDDON TEST (${formatArmageddonSeedCode(getDailyArmageddonSeed(dailyDateKey))}) — Topple the Elder Shaman's Temple within 10:00!`
+          ? `ARMAGEDDON TEST (${formatArmageddonSeedCode(getDailyArmageddonSeed(dailyDateKey))}) — Topple the Fire Giant's Temple within 10:00!`
           : `Launching ${hut.mapName} (${hut.playerCount}/${hut.maxPlayers} ${hut.maxPlayers === 1 ? 'player' : 'players'})`,
       );
     },
@@ -559,6 +579,7 @@ export default function App() {
     setHoveredHut(null);
     setHoveredWood(null);
     setSelectedHut(null);
+    setMonuments([]);
     setPlacement(INITIAL_PLACEMENT);
     setSelectionBox(null);
     setEditorState(null);
@@ -675,6 +696,8 @@ export default function App() {
     void enterGameFullScreen();
     const mountEl = gameCanvasMountRef.current;
     if (!mountEl) return;
+    worldViewRef.current = false;
+    setWorldView(false);
 
     const levelToLoad = activeLevel ?? getFirstLevelHeightmap();
 
@@ -686,6 +709,7 @@ export default function App() {
     sphereMount.style.cssText = 'position:absolute;inset:0;';
     const flatMount = document.createElement('div');
     flatMount.style.cssText = 'position:absolute;inset:0;z-index:1;';
+    flatGameMountRef.current = flatMount;
     mountEl.appendChild(sphereMount);
     mountEl.appendChild(flatMount);
     const bridge = createPlanetBridge(sphereMount, levelToLoad);
@@ -704,6 +728,7 @@ export default function App() {
         onPlacementChange: (nextPlacement) => setPlacement(nextPlacement),
         onSelectionBoxChange: (box) => setSelectionBox(box),
         onNotice: showNotice,
+        onWorshipUpdate: (nextMonuments) => setMonuments(nextMonuments),
         onLevelMetaChange: () => {
           // Level metadata header is intentionally hidden per user preference
         },
@@ -802,10 +827,32 @@ export default function App() {
         planetBridgeRef.current = null;
       }
       bridge.dispose();
+      if (flatGameMountRef.current === flatMount) flatGameMountRef.current = null;
       sphereMount.remove();
       flatMount.remove();
     };
   }, [screen, activeLevel, showNotice]);
+
+  // Enter toggles the whole-planet spy view during live gameplay.
+  useEffect(() => {
+    if (screen !== 'playing') return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Enter' || event.repeat || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.isContentEditable ||
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT'
+      ) {
+        return;
+      }
+      event.preventDefault();
+      toggleWorldView();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [screen, toggleWorldView]);
 
   // Mount 3D Level Editor engine when entering editor mode
   useEffect(() => {
@@ -1365,6 +1412,13 @@ export default function App() {
           hoveredHut={hoveredHut}
           hoveredWood={hoveredWood}
           selectedHut={selectedHut}
+          monuments={monuments}
+          onPrayAtMonument={(monumentId) =>
+            engineRef.current?.prayAtMonument(monumentId)
+          }
+          onFocusMonument={(monumentId) =>
+            engineRef.current?.focusMonument(monumentId)
+          }
           placement={placement}
           selectionBox={selectionBox}
           notice={notice}

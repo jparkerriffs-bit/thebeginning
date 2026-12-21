@@ -1668,16 +1668,17 @@ export function createLevelEditorEngine(
       return;
     }
 
-    const px = placeItem === 'hut' ? snapToTacticalGrid(wx) : wx;
-    const pz = placeItem === 'hut' ? snapToTacticalGrid(wz) : wz;
+    let px = placeItem === 'hut' ? snapToTacticalGrid(wx) : wx;
+    let pz = placeItem === 'hut' ? snapToTacticalGrid(wz) : wz;
+    const isSpawnPlacement = /^team[1-8]_(spawn|general)$/.test(placeItem);
 
-    const sample = terrain.sampleHeight(px, pz);
-    if (!sample || !sample.walkable) {
+    const sample = isSpawnPlacement ? null : terrain.sampleHeight(px, pz);
+    if (!isSpawnPlacement && (!sample || !sample.walkable)) {
       callbacks.onNotice('Place objects on dry walkable land above the water.');
       return;
     }
 
-    if (placeItem === 'hut') {
+    if (placeItem === 'hut' && sample) {
       const map = terrain.getLevelMap();
       const minCenterWord = map.seaLevelWord + 36;
       const minEdgeWord = map.seaLevelWord + 26;
@@ -1730,6 +1731,15 @@ export function createLevelEditorEngine(
     }
 
     pushUndoSnapshot(captureHistoryEntry());
+
+    if (isSpawnPlacement) {
+      // General Spawn Points / Reincarnation Sites carry their own land.
+      const safe = terrain.ensureWalkableLandAt(px, pz);
+      px = safe.x;
+      pz = safe.z;
+      terrain.commitTerraformChanges();
+      rebuildEntityVisuals();
+    }
 
     if (placeItem === 'team1_spawn') {
       entities.team1Spawn = { x: px, z: pz };

@@ -21,7 +21,9 @@ export const ARMAGEDDON_DURATION_SECONDS = 600; // 10-minute speedrun / survival
 export const ARMAGEDDON_WAVE_FIRST_SECONDS = 35;
 export const ARMAGEDDON_WAVE_INTERVAL_SECONDS = 55;
 export const ARMAGEDDON_ELDER_TEMPLE_MAX_HP = 240;
-export const ARMAGEDDON_ELDER_SHAMAN_BASE_HP = 155;
+export const ARMAGEDDON_FIRE_GIANT_BASE_HP = 155;
+export const ARMAGEDDON_BOSS_LABEL = 'FIRE GIANT';
+export const ARMAGEDDON_TEMPLE_LABEL = 'FIRE GIANT TEMPLE';
 
 /**
  * Every challenger starts with the exact same mana pool and spell charges on
@@ -57,9 +59,9 @@ export interface ArmageddonStateSnapshot {
   durationSeconds: number;
   waveNumber: number;
   nextWaveInSeconds: number;
-  elderShamanHp: number;
-  elderShamanMaxHp: number;
-  elderShamanAlive: boolean;
+  fireGiantHp: number;
+  fireGiantMaxHp: number;
+  fireGiantAlive: boolean;
   templeHp: number;
   templeMaxHp: number;
   templeDestroyed: boolean;
@@ -193,8 +195,8 @@ export interface ArmageddonGeneratedLevel {
 /**
  * Generates the exact deterministic daily Armageddon Challenge archipelago.
  * Layout:
- * - Northern/Central Volcanic Citadel: Home to the Massive ELDER SHAMAN boss
- *   and the destructible Elder Shaman's Temple.
+ * - Northern/Central Volcanic Citadel: Home to the Massive FIRE GIANT boss
+ *   and the destructible Fire Giant's Temple.
  * - Allied Landing Islands (up to 4 primary staging plateaus around the South,
  *   West, East, and Southwest) linked to the Boss Citadel via narrow elevated
  *   causeways built specifically for Counter-Sculpting ambushes!
@@ -442,7 +444,7 @@ export function createArmageddonChallengeLevel(
     }
   }
 
-  // Prebuilt Team 1 starter huts + Elder Shaman's heavily fortified 14-hut citadel & 10 outer perimeter Firewarrior Guard Towers
+  // Prebuilt Team 1 starter huts + Fire Giant's heavily fortified 14-hut citadel & 10 outer perimeter Firewarrior Guard Towers
   const elderFortressHuts: LevelHutPlacement[] = [
     // Inner & mid-citadel village: 14 prebuilt Stage 2-3 huts (all >= 8u apart and >= 8u from spawn/temple)
     { x: bossCx - 16, z: bossCz - 12, stage: 3, team: 2, kind: 'hut' },
@@ -522,7 +524,7 @@ export function createArmageddonChallengeLevel(
       wildmen,
       trees,
       huts,
-      // All human & allied tribes (1, 3, 4, 5..8) stand united against Team 2 (Elder Shaman Boss)
+      // All human & allied tribes (1, 3, 4, 5..8) stand united against Team 2 (Fire Giant Boss)
       teamAlliances: {
         1: 1,
         2: 2,

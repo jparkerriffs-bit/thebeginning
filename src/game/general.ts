@@ -5,6 +5,11 @@ import {
   Fireball3DVisual,
 } from './firestormModel';
 import {
+  animateFireGiant3DModel,
+  createFireGiant3DModel,
+  FireGiant3DModel,
+} from './fireGiantModel';
+import {
   AI_BUILD_PLAN_COOLDOWN_SECONDS,
   AI_PEACE_DURATION_SECONDS,
   BLAST_DIRECT_DAMAGE,
@@ -156,8 +161,9 @@ import {
   WildmanSpriteFrameCache,
 } from './wildmanSprites';
 import {
+  ARMAGEDDON_BOSS_LABEL,
   ARMAGEDDON_DURATION_SECONDS,
-  ARMAGEDDON_ELDER_SHAMAN_BASE_HP,
+  ARMAGEDDON_FIRE_GIANT_BASE_HP,
   ARMAGEDDON_ELDER_TEMPLE_MAX_HP,
   ARMAGEDDON_START_SPELL_CHARGES,
   ARMAGEDDON_WAVE_FIRST_SECONDS,
@@ -414,6 +420,8 @@ export interface GeneralUpdateContext {
   onLoseQuarterMana: () => number;
   onGainMana?: (amount: number) => void;
   onConvertWildman?: (x: number, z: number) => void;
+  /** Enemy Convert impacts hypnotise nearby followers and disrupt monuments. */
+  onEnemyConvertImpact?: (x: number, z: number, radius: number) => void;
   onNotice: (message: string, opts?: { involvesPlayer?: boolean }) => void;
   onPlayGeneralScream?: (pos?: { x: number; z: number }) => void;
   onPlayGhostDeath?: (pos?: { x: number; z: number }) => void;
@@ -517,6 +525,10 @@ export interface GeneralSystem {
   toggleEarthquakeOrientation: () => EarthquakeOrientation;
   getEarthquakeOrientation: () => EarthquakeOrientation;
   toggleSpellCharging: (spellId: SpellId) => boolean;
+  /** Direct charge grants/revokes used by monument worship rewards. */
+  grantSpellCharge: (spellId: SpellId) => boolean;
+  revokeSpellCharge: (spellId: SpellId) => boolean;
+  unlockSpellCharging: (spellId: SpellId) => void;
   getChargingSpellIds: () => SpellId[];
   getActiveSpell: () => SpellId | null;
   isPointInSpellRange: (point: THREE.Vector3) => boolean;
@@ -723,6 +735,7 @@ interface EnemyEntity {
   sprite: THREE.Sprite;
   spriteGeo: THREE.BufferGeometry | null;
   spriteCache: GeneralSpriteFrameCache | EnemyKnightSpriteFrameCache | null;
+  fireGiantModel: FireGiant3DModel | null;
   specialistCache: SpecialistSpriteFrameCache;
   selectGlowSprite: THREE.Sprite;
   selectGlowMat: THREE.SpriteMaterial;
@@ -1088,7 +1101,7 @@ export function createGeneralSystem(
   let lastPlayCounterSculptCallback: (() => void) | null = null;
   let lastPlayWaveHornCallback: (() => void) | null = null;
 
-  // Armageddon Challenge state (Hut 6 Daily Speedrun vs Massive Elder Shaman Boss & Temple)
+  // Armageddon Challenge state (Hut 6 Daily Speedrun vs Massive Fire Giant Boss & Temple)
   let armageddonElapsed = 0;
   let armageddonWaveNumber = 0;
   let armageddonNextWaveAt = ARMAGEDDON_WAVE_FIRST_SECONDS;
@@ -1103,16 +1116,16 @@ export function createGeneralSystem(
   let elderTempleDestroyed = !armageddonConfig;
   let elderTempleSiegeAccum = 0;
 
-  // Elder Shaman Boss High Gravity & Spell Resistance tuning
-  const ELDER_BOSS_GRAVITY_MULT = 3.4;
-  const ELDER_BOSS_KNOCKBACK_MULT = 0.24;
-  const ELDER_BOSS_LAUNCH_VY_MULT = 0.38;
-  const ELDER_BOSS_FALL_DAMAGE_MULT = 0.3;
-  const ELDER_BOSS_LIGHTNING_DIRECT_DAMAGE = 24;
-  const ELDER_BOSS_LIGHTNING_ARC_DAMAGE = 16;
+  // Fire Giant Boss High Gravity & Spell Resistance tuning
+  const FIRE_GIANT_BOSS_GRAVITY_MULT = 3.4;
+  const FIRE_GIANT_BOSS_KNOCKBACK_MULT = 0.24;
+  const FIRE_GIANT_BOSS_LAUNCH_VY_MULT = 0.38;
+  const FIRE_GIANT_BOSS_FALL_DAMAGE_MULT = 0.3;
+  const FIRE_GIANT_BOSS_LIGHTNING_DIRECT_DAMAGE = 24;
+  const FIRE_GIANT_BOSS_LIGHTNING_ARC_DAMAGE = 16;
   const enemyTowerFireCooldowns = new Map<string, number>();
   let elderHeavyLabelCooldown = 0;
-  const isElderShamanBoss = (e: EnemyEntity): boolean =>
+  const isFireGiantBoss = (e: EnemyEntity): boolean =>
     Boolean(armageddonConfig && e.isGeneral && e.team === 2);
 
   let mapSuppressesDefaultWildmen = suppressDefaultWildmen;
@@ -1702,7 +1715,7 @@ export function createGeneralSystem(
   parryDomeGroup.add(parryRingMesh);
   generalRoot.add(parryDomeGroup);
 
-  // Destructible 3D Elder Shaman's Temple (Armageddon Hut 6 Boss Objective)
+  // Destructible 3D Fire Giant's Temple (Armageddon Hut 6 Boss Objective)
   const elderTempleGroup = new THREE.Group();
   elderTempleGroup.visible = false;
   let elderTempleCrystal: THREE.Mesh | null = null;
@@ -3453,6 +3466,28 @@ export function createGeneralSystem(
     return spellChargingEnabled[spellId];
   };
 
+  // Monument worship can grant a ready-to-cast charge directly. The hard cap
+  // is four per spell slot, matching the classic maximum.
+  const grantSpellCharge = (spellId: SpellId): boolean => {
+    const def = SPELL_BY_ID[spellId];
+    if (!def) return false;
+    const cap = Math.min(4, def.maxCharges);
+    if (spellCharges[spellId] >= cap) return false;
+    spellCharges[spellId] = Math.min(cap, spellCharges[spellId] + 1);
+    spellChargeMana[spellId] = 0;
+    return true;
+  };
+
+  const revokeSpellCharge = (spellId: SpellId): boolean => {
+    if (spellCharges[spellId] <= 0) return false;
+    spellCharges[spellId] -= 1;
+    return true;
+  };
+
+  const unlockSpellCharging = (spellId: SpellId): void => {
+    if (SPELL_BY_ID[spellId]) spellChargingEnabled[spellId] = true;
+  };
+
   const resetSpellCharges = () => {
     for (const def of SPELL_DEFINITIONS) {
       spellChargingEnabled[def.id] = def.id === 'convert' || def.id === 'blast';
@@ -3688,6 +3723,10 @@ export function createGeneralSystem(
 
   const disposeEnemyEntity = (e: EnemyEntity) => {
     worldGroup.remove(e.root);
+    if (e.fireGiantModel) {
+      e.fireGiantModel.dispose();
+      e.fireGiantModel = null;
+    }
     if (e.spriteGeo) {
       e.spriteGeo.dispose();
     }
@@ -3876,6 +3915,20 @@ export function createGeneralSystem(
       root.add(sprite);
     }
 
+    // Armageddon boss is the colossal articulated Fire Giant instead of the
+    // rival Shaman sprite. Keep the hidden sprite for legacy click/raycast wiring.
+    const isBossVisual = Boolean(
+      armageddonConfig && isGeneral && team === 2,
+    );
+    let fireGiantModel: FireGiant3DModel | null = null;
+    if (isBossVisual) {
+      fireGiantModel = createFireGiant3DModel(1.0);
+      fireGiantModel.root.position.y = sprite.position.y;
+      fireGiantModel.root.userData = { kind: 'enemy', id };
+      root.add(fireGiantModel.root);
+      sprite.visible = false;
+    }
+
     // Team-colored selection glow aura behind sprite (Team 2 = Red, Team 3 = Yellow, Team 4 = Green)
     const selectGlowMat = new THREE.SpriteMaterial({
       map: teamGlowTextures[team],
@@ -3956,8 +4009,8 @@ export function createGeneralSystem(
     hoverRing.visible = false;
     root.add(hoverRing);
 
-    const isElderBoss = Boolean(armageddonConfig && isGeneral && team === 2);
-    if (isElderBoss) {
+    const isFireGiantBoss = Boolean(armageddonConfig && isGeneral && team === 2);
+    if (isFireGiantBoss) {
       sprite.scale.multiplyScalar(2.15);
       hitMesh.scale.set(1.85, 2.0, 1.85);
       hitMesh.position.y = 2.6;
@@ -3978,31 +4031,31 @@ export function createGeneralSystem(
     }
 
     // Compact health bar (crimson for Team 2, golden-amber for Team 3, emerald for Team 4)
-    const maxHp = isElderBoss
+    const maxHp = isFireGiantBoss
       ? Math.round(
-          ARMAGEDDON_ELDER_SHAMAN_BASE_HP +
+          ARMAGEDDON_FIRE_GIANT_BASE_HP +
             Math.max(0, (armageddonConfig?.squadSize ?? 1) - 1) * 35,
         )
       : isGeneral
         ? ENEMY_GENERAL_MAX_HP
         : ENEMY_MAX_HP;
     const hpBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(isElderBoss ? 2.5 : isGeneral ? 1.35 : 1.15, isElderBoss ? 0.24 : 0.14),
+      new THREE.PlaneGeometry(isFireGiantBoss ? 2.5 : isGeneral ? 1.35 : 1.15, isFireGiantBoss ? 0.24 : 0.14),
       new THREE.MeshBasicMaterial({
         color: 0x1a0c0e,
         side: THREE.DoubleSide,
         depthTest: false,
       }),
     );
-    hpBg.position.set(0, isElderBoss ? 5.65 : isGeneral ? 2.95 : 2.65, 0);
+    hpBg.position.set(0, isFireGiantBoss ? 5.65 : isGeneral ? 2.95 : 2.65, 0);
     hpBg.renderOrder = 10;
-    hpBg.visible = isElderBoss;
+    hpBg.visible = isFireGiantBoss;
     root.add(hpBg);
 
     const hpBarFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(isElderBoss ? 2.38 : isGeneral ? 1.28 : 1.08, isElderBoss ? 0.16 : 0.09),
+      new THREE.PlaneGeometry(isFireGiantBoss ? 2.38 : isGeneral ? 1.28 : 1.08, isFireGiantBoss ? 0.16 : 0.09),
       new THREE.MeshBasicMaterial({
-        color: isElderBoss
+        color: isFireGiantBoss
           ? 0xff5a26
           : team === 2 && !isGeneral
             ? 0xef5350
@@ -4015,18 +4068,18 @@ export function createGeneralSystem(
     hpBg.add(hpBarFill);
 
     const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-    shieldMesh.position.y = isElderBoss ? 2.4 : isGeneral ? 1.25 : 1.1;
+    shieldMesh.position.y = isFireGiantBoss ? 2.4 : isGeneral ? 1.25 : 1.1;
     shieldMesh.visible = false;
     shieldMesh.renderOrder = 5;
     const shieldFoot = new THREE.Mesh(shieldRimGeo, shieldRimMat);
-    shieldFoot.position.y = -(isElderBoss ? 2.25 : isGeneral ? 1.17 : 1.02);
+    shieldFoot.position.y = -(isFireGiantBoss ? 2.25 : isGeneral ? 1.17 : 1.02);
     shieldMesh.add(shieldFoot);
     root.add(shieldMesh);
 
     worldGroup.add(root);
     enemies.set(id, {
       id,
-      label: isElderBoss ? 'ELDER SHAMAN' : label,
+      label: isFireGiantBoss ? 'FIRE GIANT' : label,
       team,
       role: 'knight',
       isGeneral,
@@ -4036,6 +4089,7 @@ export function createGeneralSystem(
       sprite,
       spriteGeo,
       spriteCache,
+      fireGiantModel,
       specialistCache: { lastSlot: -1, lastFlip: false },
       selectGlowSprite,
       selectGlowMat,
@@ -4056,10 +4110,10 @@ export function createGeneralSystem(
       hp: maxHp,
       maxHp,
       attackCooldown: 0,
-      blastCooldown: isElderBoss ? 0.8 : 1.5,
+      blastCooldown: isFireGiantBoss ? 0.8 : 1.5,
       convertCooldown: 1.2,
-      lightningCooldown: isElderBoss ? 2.2 : 4.0,
-      earthquakeCooldown: isElderBoss ? 4.5 : 8.0,
+      lightningCooldown: isFireGiantBoss ? 2.2 : 4.0,
+      earthquakeCooldown: isFireGiantBoss ? 4.5 : 8.0,
       aiTask: 'idle',
       aiTargetBuildingId: null,
       aiBuildTargetPos: null,
@@ -4309,7 +4363,7 @@ export function createGeneralSystem(
       }
       onNotice?.(
         armageddonConfig
-          ? 'ARMAGEDDON CONQUERED! Elder Shaman Temple toppled & Boss Tribe eliminated!'
+          ? 'ARMAGEDDON CONQUERED! Fire Giant Temple toppled & Boss Tribe eliminated!'
           : 'Team 2 eliminated! All Red Knights and the Red Wizard are gone — Victory!',
       );
     }
@@ -4320,15 +4374,15 @@ export function createGeneralSystem(
     if (armageddonConfig) {
       if (!elderTempleDestroyed && elderTempleHp > 0) {
         enemyGeneralReincarnating = true;
-        enemyReincarnateTimer = 8.0; // Rapid boss reincarnation while Elder Temple stands!
+        enemyReincarnateTimer = 8.0; // Rapid boss reincarnation while Fire Giant Temple stands!
         enemyReincarnateBeamGroup.position.copy(elderTempleWorldPos);
         enemyReincarnateBeamGroup.visible = true;
         lastNoticeCallback?.(
-          'ELDER SHAMAN reincarnating at her Temple (8s)! Topple the Elder Temple to end her immortality!',
+          'FIRE GIANT reincarnating at its Temple (8s)! Topple the Fire Giant Temple to end its immortality!',
         );
         return;
       }
-      // Once the Elder Temple is toppled, killing the Elder Shaman ends the Armageddon boss!
+      // Once the Fire Giant Temple is toppled, killing the Fire Giant ends the Armageddon boss!
       enemyGeneralReincarnating = false;
       enemyReincarnateTimer = 0;
       enemyReincarnateBeamGroup.visible = false;
@@ -6013,7 +6067,7 @@ export function createGeneralSystem(
       );
       lastPlayWaveHornCallback?.();
       lastNoticeCallback?.(
-        'ELDER SHAMAN TEMPLE TOPPLED! The Elder Shaman can no longer reincarnate — finish her off!',
+        'FIRE GIANT TEMPLE TOPPLED! The Fire Giant can no longer reincarnate — finish it off!',
       );
       if (!hasLiveTeamGeneral(2)) {
         endGameForTeam('team2', lastNoticeCallback ?? undefined);
@@ -6757,7 +6811,7 @@ export function createGeneralSystem(
     enemy.combatHpTimer = 2.4;
     const pct = enemy.hp / enemy.maxHp;
     enemy.hpBarFill.scale.x = Math.max(0.001, pct);
-    const halfWidth = isElderShamanBoss(enemy)
+    const halfWidth = isFireGiantBoss(enemy)
       ? 1.19
       : enemy.isGeneral
         ? 0.64
@@ -7159,15 +7213,15 @@ export function createGeneralSystem(
     fallDamage: number,
     fromHostileBlast: boolean,
   ) => {
-    const isElder = isElderShamanBoss(enemy);
+    const isElder = isFireGiantBoss(enemy);
     const hSpeed = isElder
-      ? horizontalSpeed * ELDER_BOSS_KNOCKBACK_MULT
+      ? horizontalSpeed * FIRE_GIANT_BOSS_KNOCKBACK_MULT
       : horizontalSpeed;
     const vSpeed = isElder
-      ? verticalSpeed * ELDER_BOSS_LAUNCH_VY_MULT
+      ? verticalSpeed * FIRE_GIANT_BOSS_LAUNCH_VY_MULT
       : verticalSpeed;
     const fDmg = isElder
-      ? fallDamage * ELDER_BOSS_FALL_DAMAGE_MULT
+      ? fallDamage * FIRE_GIANT_BOSS_FALL_DAMAGE_MULT
       : fallDamage;
     launchAirborne(
       enemy.airborne,
@@ -7272,17 +7326,17 @@ export function createGeneralSystem(
       parryDomeGroup.visible = false;
     }
 
-    // Armageddon Hut 6 Runtime: 10-minute timer, deterministic synchronized waves, and Elder Temple siege
+    // Armageddon Hut 6 Runtime: 10-minute timer, deterministic synchronized waves, and Fire Giant Temple siege
     if (armageddonConfig && !gameOver) {
       armageddonElapsed += dt;
       if (armageddonElapsed >= armageddonConfig.durationSeconds) {
         endGameForTeam('team1', context.onNotice);
         context.onNotice(
-          '10:00 Armageddon Timer expired! The Elder Shaman overwhelmed the island.',
+          '10:00 Armageddon Timer expired! The Fire Giant overwhelmed the island.',
         );
       }
 
-      // Animate & billboard Elder Shaman's Temple crystal + HP bar
+      // Animate & billboard Fire Giant's Temple crystal + HP bar
       if (!elderTempleDestroyed && elderTempleGroup.visible) {
         if (elderTempleCrystal) {
           elderTempleCrystal.rotation.y = elapsed * 1.45;
@@ -7295,7 +7349,7 @@ export function createGeneralSystem(
         if (elderTempleHpBg) {
           elderTempleHpBg.quaternion.copy(camera.quaternion);
         }
-        // Allied outdoor Knights / Warriors / Firewarriors & allied AI units siege the Elder Temple when close!
+        // Allied outdoor Knights / Warriors / Firewarriors & allied AI units siege the Fire Giant Temple when close!
         elderTempleSiegeAccum += dt;
         if (elderTempleSiegeAccum >= 0.65) {
           elderTempleSiegeAccum = 0;
@@ -8537,7 +8591,7 @@ export function createGeneralSystem(
       }
     }
 
-    // Team 2 Red Wizard / Elder Shaman Reincarnation & Elimination Check
+    // Team 2 Red Wizard / Fire Giant Reincarnation & Elimination Check
     if (enemyGeneralReincarnating) {
       if (armageddonConfig ? elderTempleDestroyed : countLiveTeam2Followers() <= 0) {
         endGameForTeam('team2', context.onNotice);
@@ -8557,7 +8611,7 @@ export function createGeneralSystem(
           convertWildmenInSpawnArea(2, spawnX, spawnZ, undefined, context.onNotice, true);
           context.onNotice(
             armageddonConfig
-              ? 'ELDER SHAMAN has reincarnated at the Temple! Topple the Temple to end her reign!'
+              ? 'FIRE GIANT has reincarnated at the Temple! Topple the Temple to end its reign!'
               : "Team 2's Red Wizard has reincarnated at her Spawn Point!",
             armageddonConfig ? undefined : { involvesPlayer: false },
           );
@@ -9310,8 +9364,8 @@ export function createGeneralSystem(
     // Team 2 (Red Wizard & Red Knights) + Team 3 (Sunlight Wizard) + Team 4 (Green Wizard) AI + Blast Airborne/Drowning/Fall Damage
     for (const e of Array.from(enemies.values())) {
       if (!e.alive) continue;
-      const isElderBoss = Boolean(armageddonConfig && e.isGeneral && e.team === 2);
-      const bossCdDt = isElderBoss ? dt * 1.82 : dt;
+      const isFireGiantBoss = Boolean(armageddonConfig && e.isGeneral && e.team === 2);
+      const bossCdDt = isFireGiantBoss ? dt * 1.82 : dt;
       e.attackCooldown = Math.max(0, e.attackCooldown - bossCdDt);
       e.blastCooldown = Math.max(0, e.blastCooldown - bossCdDt);
       e.convertCooldown = Math.max(0, e.convertCooldown - bossCdDt);
@@ -9324,7 +9378,7 @@ export function createGeneralSystem(
       e.workAnimTimer = Math.max(0, e.workAnimTimer - dt);
       e.combatHpTimer = Math.max(0, e.combatHpTimer - dt);
       e.reincarnateAnimTimer = Math.max(0, e.reincarnateAnimTimer - dt);
-      e.hpBg.visible = isElderBoss || e.combatHpTimer > 0 || e.attackAnimTimer > 0;
+      e.hpBg.visible = isFireGiantBoss || e.combatHpTimer > 0 || e.attackAnimTimer > 0;
       if (e.hpBg.visible) {
         e.hpBg.quaternion.copy(camera.quaternion);
       }
@@ -9410,16 +9464,16 @@ export function createGeneralSystem(
         const countedIdle = Math.min(remainingPopSlots, idleKnights);
 
         // Exact Populous rates: 66.6/min General + 34.6/min working Knight + 11.3/min Warrior/FW + 9.1/min idle
-        // Armageddon Elder Shaman boss receives 3.4x boosted mana regeneration!
+        // Armageddon Fire Giant boss receives 3.4x boosted mana regeneration!
         const manaGenRate =
           (GENERAL_MANA_PER_SECOND +
             activeKnights * KNIGHT_ACTIVE_MANA_RATE +
             countedSpecialists * WARRIOR_ACTIVE_MANA_RATE +
             countedIdle * FOLLOWER_IDLE_MANA_RATE) *
-          (isElderBoss ? 3.4 : 1);
+          (isFireGiantBoss ? 3.4 : 1);
         const reserveFlow = Math.min(
           e.aiManaPool,
-          INITIAL_MANA_DISCHARGE_PER_SECOND * (isElderBoss ? 2.4 : 1) * dt,
+          INITIAL_MANA_DISCHARGE_PER_SECOND * (isFireGiantBoss ? 2.4 : 1) * dt,
         );
         e.aiManaPool -= reserveFlow;
         const chargeBudget = manaGenRate * dt + reserveFlow;
@@ -9563,23 +9617,24 @@ export function createGeneralSystem(
           WORLD_MIN_Z + 1.2,
           WORLD_MAX_Z - 1.2,
         );
-        const enemyGravity = isElderBoss
-          ? BLAST_GRAVITY * ELDER_BOSS_GRAVITY_MULT
+        const enemyGravity = isFireGiantBoss
+          ? BLAST_GRAVITY * FIRE_GIANT_BOSS_GRAVITY_MULT
           : BLAST_GRAVITY;
         e.airborne.vy -= enemyGravity * dt;
         e.airborne.worldY += e.airborne.vy * dt;
 
         const sample = terrain.sampleHeight(nx, nz);
         const overWater = !sample || sample.word <= seaLevelWord + 8;
-        const baseShadow = isElderBoss ? 2.15 : e.isGeneral ? 1.0 : 0.88;
-        const baseHitY = isElderBoss ? 2.6 : e.isGeneral ? 1.3 : 1.15;
-        const baseHpY = isElderBoss ? 5.65 : e.isGeneral ? 2.95 : 2.65;
+        const baseShadow = isFireGiantBoss ? 2.15 : e.isGeneral ? 1.0 : 0.88;
+        const baseHitY = isFireGiantBoss ? 2.6 : e.isGeneral ? 1.3 : 1.15;
+        const baseHpY = isFireGiantBoss ? 5.65 : e.isGeneral ? 2.95 : 2.65;
         const baseSpriteY = e.isGeneral ? 0.03 : 0.02;
 
         if (overWater) {
           e.root.position.set(nx, waterY, nz);
           const hAbove = Math.max(0, e.airborne.worldY - waterY);
           e.sprite.position.y = baseSpriteY + hAbove;
+          if (e.fireGiantModel) e.fireGiantModel.root.position.y = e.sprite.position.y;
           e.hitMesh.position.y = baseHitY + hAbove;
           e.hpBg.position.y = baseHpY + hAbove;
           e.shadowMesh.scale.setScalar(
@@ -9622,6 +9677,7 @@ export function createGeneralSystem(
           e.root.position.set(nx, sample.y, nz);
           const hAbove = Math.max(0, e.airborne.worldY - sample.y);
           e.sprite.position.y = baseSpriteY + hAbove;
+          if (e.fireGiantModel) e.fireGiantModel.root.position.y = e.sprite.position.y;
           e.hitMesh.position.y = baseHitY + hAbove;
           e.hpBg.position.y = baseHpY + hAbove;
           e.shadowMesh.scale.setScalar(
@@ -11107,7 +11163,22 @@ export function createGeneralSystem(
         }
       }
 
-      if (e.isGeneral && e.spriteGeo && e.spriteCache) {
+      if (e.fireGiantModel) {
+        const targetYaw = Math.atan2(e.faceDirX, e.faceDirZ);
+        let yawDelta = targetYaw - e.fireGiantModel.root.rotation.y;
+        while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+        while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+        e.fireGiantModel.root.rotation.y +=
+          yawDelta * Math.min(1, dt * 8);
+        animateFireGiant3DModel(
+          e.fireGiantModel,
+          elapsed,
+          (elapsed + e.animSeed) * 5.2,
+          isWalking,
+          e.attackAnimTimer > 0 ? e.attackAnimTimer / 0.42 : 0,
+          e.animSeed,
+        );
+      } else if (e.isGeneral && e.spriteGeo && e.spriteCache) {
         const genAtlas = getRivalGeneralAtlas(e.team);
         const { dir, flipX } = computeEnemyCameraFacing(e, camera);
         if (e.reincarnateAnimTimer > 0) {
@@ -11406,6 +11477,13 @@ export function createGeneralSystem(
             radius: fb.effectRadius,
             onConvertWildman: fb.onConvertWildman,
           });
+          if (fb.owner !== 'player') {
+            context.onEnemyConvertImpact?.(
+              impactPos.x,
+              impactPos.z,
+              fb.effectRadius,
+            );
+          }
 
           let converted = 0;
           for (const [wid, w] of Array.from(wildmen.entries())) {
@@ -11640,7 +11718,7 @@ export function createGeneralSystem(
               Math.min(1, dist / (EARTHQUAKE_LINE_HALF_LENGTH + 1.0)),
             );
             enemy.lastAttackerTeam = 1;
-            const eqDmg = isElderShamanBoss(enemy)
+            const eqDmg = isFireGiantBoss(enemy)
               ? EARTHQUAKE_UNIT_DAMAGE * falloff * 0.55
               : EARTHQUAKE_UNIT_DAMAGE * falloff;
             const died = damageEnemy(enemy.id, eqDmg, 1);
@@ -11803,7 +11881,7 @@ export function createGeneralSystem(
               d,
             );
             enemy.lastAttackerTeam = casterTeam;
-            const fwDmg = isElderShamanBoss(enemy)
+            const fwDmg = isFireGiantBoss(enemy)
               ? FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff * 0.6
               : FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff;
             const diedDirect = damageEnemy(enemy.id, fwDmg, casterTeam);
@@ -11985,7 +12063,7 @@ export function createGeneralSystem(
             }
 
             enemy.lastAttackerTeam = 1;
-            const blastDmg = isElderShamanBoss(enemy)
+            const blastDmg = isFireGiantBoss(enemy)
               ? BLAST_DIRECT_DAMAGE * 0.5
               : BLAST_DIRECT_DAMAGE;
             const diedDirect = damageEnemy(enemy.id, blastDmg, 1);
@@ -12562,9 +12640,9 @@ export function createGeneralSystem(
             const wasGen = enemy.isGeneral;
             const genLabel = enemy.label;
             const posCopy = enemy.root.position.clone();
-            const isElder = isElderShamanBoss(enemy);
+            const isElder = isFireGiantBoss(enemy);
             const strikeDmg = isElder
-              ? ELDER_BOSS_LIGHTNING_DIRECT_DAMAGE
+              ? FIRE_GIANT_BOSS_LIGHTNING_DIRECT_DAMAGE
               : LIGHTNING_STRIKE_DAMAGE;
             if (damageEnemy(enemy.id, strikeDmg, 1)) {
               killedCount++;
@@ -12598,7 +12676,7 @@ export function createGeneralSystem(
 
             splashedFoes++;
             enemy.lastAttackerTeam = 1;
-            const splashDmg = isElderShamanBoss(enemy)
+            const splashDmg = isFireGiantBoss(enemy)
               ? LIGHTNING_SPLASH_IMPACT_DAMAGE * falloff * 0.45
               : LIGHTNING_SPLASH_IMPACT_DAMAGE * falloff;
             const diedDirect = damageEnemy(enemy.id, splashDmg, 1);
@@ -12822,9 +12900,9 @@ export function createGeneralSystem(
           if (!direct && d > LIGHTNING_SPLASH_RADIUS) continue;
           struckUnitIds.add(rival.id);
           if (direct) {
-            const isElder = isElderShamanBoss(rival);
+            const isElder = isFireGiantBoss(rival);
             const strikeDmg = isElder
-              ? ELDER_BOSS_LIGHTNING_DIRECT_DAMAGE
+              ? FIRE_GIANT_BOSS_LIGHTNING_DIRECT_DAMAGE
               : LIGHTNING_STRIKE_DAMAGE;
             const died = damageEnemy(rival.id, strikeDmg, strike.casterTeam);
             if (!died && isElder) {
@@ -12846,7 +12924,7 @@ export function createGeneralSystem(
             if (strike.casterTeam) {
               rival.lastAttackerTeam = strike.casterTeam;
             }
-            const splashDmg = isElderShamanBoss(rival)
+            const splashDmg = isFireGiantBoss(rival)
               ? LIGHTNING_SPLASH_IMPACT_DAMAGE * 0.45
               : LIGHTNING_SPLASH_IMPACT_DAMAGE;
             const died = damageEnemy(
@@ -12937,8 +13015,8 @@ export function createGeneralSystem(
           if (cell.tx === arc.tx && cell.tz === arc.tz) {
             arc.hitUnitIds.add(enemy.id);
             const posCopy = enemy.root.position.clone();
-            const arcDmg = isElderShamanBoss(enemy)
-              ? ELDER_BOSS_LIGHTNING_ARC_DAMAGE
+            const arcDmg = isFireGiantBoss(enemy)
+              ? FIRE_GIANT_BOSS_LIGHTNING_ARC_DAMAGE
               : LIGHTNING_STRIKE_DAMAGE;
             if (damageEnemy(enemy.id, arcDmg, 1)) {
               spawnIncantationLabel('ZAPPED!', posCopy, '#b8f2ff', 2.9);
@@ -13007,8 +13085,8 @@ export function createGeneralSystem(
           );
           if (cell.tx === arc.tx && cell.tz === arc.tz) {
             arc.hitUnitIds.add(rival.id);
-            const arcDmg = isElderShamanBoss(rival)
-              ? ELDER_BOSS_LIGHTNING_ARC_DAMAGE
+            const arcDmg = isFireGiantBoss(rival)
+              ? FIRE_GIANT_BOSS_LIGHTNING_ARC_DAMAGE
               : LIGHTNING_STRIKE_DAMAGE;
             damageEnemy(rival.id, arcDmg, arc.casterTeam);
           }
@@ -13967,7 +14045,7 @@ export function createGeneralSystem(
             }
           }
 
-          // Gradual structural erosion on the Armageddon Elder Temple over 5 seconds
+          // Gradual structural erosion on the Armageddon Fire Giant Temple over 5 seconds
           if (
             armageddonConfig &&
             !elderTempleDestroyed &&
@@ -14679,17 +14757,17 @@ export function createGeneralSystem(
       counterSculptCount,
       armageddon: armageddonConfig
         ? (() => {
-            let elderShamanHp = 0;
-            let elderShamanMaxHp = Math.round(
-              ARMAGEDDON_ELDER_SHAMAN_BASE_HP +
+            let fireGiantHp = 0;
+            let fireGiantMaxHp = Math.round(
+              ARMAGEDDON_FIRE_GIANT_BASE_HP +
                 Math.max(0, armageddonConfig.squadSize - 1) * 28,
             );
-            let elderShamanAlive = false;
+            let fireGiantAlive = false;
             for (const e of enemies.values()) {
               if (e.alive && e.isGeneral && e.team === 2) {
-                elderShamanHp = Math.ceil(e.hp);
-                elderShamanMaxHp = Math.ceil(e.maxHp);
-                elderShamanAlive = true;
+                fireGiantHp = Math.ceil(e.hp);
+                fireGiantMaxHp = Math.ceil(e.maxHp);
+                fireGiantAlive = true;
                 break;
               }
             }
@@ -14708,9 +14786,9 @@ export function createGeneralSystem(
                 0,
                 armageddonNextWaveAt - armageddonElapsed,
               ),
-              elderShamanHp,
-              elderShamanMaxHp,
-              elderShamanAlive,
+              fireGiantHp,
+              fireGiantMaxHp,
+              fireGiantAlive,
               templeHp: Math.max(0, Math.ceil(elderTempleHp)),
               templeMaxHp: elderTempleMaxHp,
               templeDestroyed: elderTempleDestroyed,
@@ -14940,6 +15018,9 @@ export function createGeneralSystem(
     toggleEarthquakeOrientation,
     getEarthquakeOrientation: () => earthquakeOrientation,
     toggleSpellCharging,
+    grantSpellCharge,
+    revokeSpellCharge,
+    unlockSpellCharging,
     getChargingSpellIds,
     getActiveSpell: () => activeSpell,
     isPointInSpellRange,

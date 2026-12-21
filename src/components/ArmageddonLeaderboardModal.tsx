@@ -82,7 +82,7 @@ export const ArmageddonLeaderboardModal: React.FC<ArmageddonLeaderboardModalProp
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-stone-300/85">
-                UTC {dateKey} · 10:00 Cap · Topple the Elder Shaman&apos;s Temple &amp; wipe out the Boss Tribe fastest
+                UTC {dateKey} · 10:00 Cap · Topple the Fire Giant&apos;s Temple &amp; wipe out the Boss Tribe fastest
               </p>
             </div>
           </div>
@@ -104,7 +104,7 @@ export const ArmageddonLeaderboardModal: React.FC<ArmageddonLeaderboardModalProp
           </div>
           <div className="flex items-center gap-2 text-red-200/90">
             <Flame className="h-3.5 w-3.5 text-red-400 shrink-0" />
-            <span>Elder Shaman Boss + Temple</span>
+            <span>Fire Giant Boss + Temple</span>
           </div>
           <div className="flex items-center gap-2 text-sky-200/90">
             <Users className="h-3.5 w-3.5 text-sky-400 shrink-0" />
@@ -141,7 +141,7 @@ export const ArmageddonLeaderboardModal: React.FC<ArmageddonLeaderboardModalProp
                 No tribes have conquered today&apos;s seed ({seedCode}) yet!
               </p>
               <p className="mt-1 text-xs text-stone-400">
-                Enter Hut 6, survive the waves, topple the Elder Shaman&apos;s Temple, and claim #1.
+                Enter Hut 6, survive the waves, topple the Fire Giant&apos;s Temple, and claim #1.
               </p>
             </div>
           ) : (

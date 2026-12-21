@@ -1359,7 +1359,7 @@ export function MultiplayerLobby({
     }
   }, [profile, busyAction, activeHutId, activeHut, openHuts]);
 
-  // Opens or joins Hut 6: Armageddon Test Hut (1-8P co-op, 10m daily speedrun vs Elder Shaman Boss)
+  // Opens or joins Hut 6: Armageddon Test Hut (1-8P co-op, 10m daily speedrun vs Fire Giant Boss)
   const handleOpenArmageddonHutClick = useCallback(async () => {
     if (!profile || busyAction) return;
     setStatusBanner(null);
@@ -1387,7 +1387,7 @@ export function MultiplayerLobby({
       setActiveHut(createdHut);
       setActiveHutId(createdHut.id);
       setStatusBanner(
-        'Hut 6 Armageddon Test opened! Up to 8 players can join — launch anytime to challenge the Elder Shaman Boss.',
+        'Hut 6 Armageddon Test opened! Up to 8 players can join — launch anytime to challenge the Fire Giant Boss.',
       );
     } catch (error) {
       switchingFromHutIdRef.current = null;

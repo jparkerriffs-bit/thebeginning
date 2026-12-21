@@ -107,6 +107,38 @@ export interface LevelBuildingPlacement {
   rotY: number;
 }
 
+export interface LevelMonumentTrigger {
+  x: number;
+  z: number;
+  triggerType: number;
+  cellRadius: number;
+  randomValue: number;
+  numOccurrences: number;
+  triggerCount: number;
+  effectIndices: number[];
+  prayTime: number;
+  startInactive: number;
+  createOwned: number;
+  inactiveTime: number;
+}
+
+export interface LevelMonumentEffect {
+  x: number;
+  z: number;
+  model: number;
+  params: number[];
+}
+
+export interface LevelMonumentDiscovery {
+  x: number;
+  z: number;
+  discoveryType: number;
+  discoveryModel: number;
+  availability: number;
+  triggerType: number;
+  mana: number;
+}
+
 export interface LevelEntitiesData {
   team1Spawn: LevelPoint | null;
   team2Spawn: LevelPoint | null;
@@ -133,6 +165,12 @@ export interface LevelEntitiesData {
   /** Neutral scenery props decoded from classic level files (stone heads,
    *  totems, dormant trees, pillars). Rendered as sphere decorations. */
   scenery?: { x: number; z: number; model: number; variant: number }[];
+  /** Prayer monuments decoded from classic Trigger records. */
+  triggers?: LevelMonumentTrigger[];
+  /** Linked spell/map-event effects decoded from classic Effect records. */
+  effects?: LevelMonumentEffect[];
+  /** Monument visual/identification records decoded from Discovery records. */
+  discoveries?: LevelMonumentDiscovery[];
   hideGeneralSpawnPoints?: boolean;
   suppressDefaultWildmen?: boolean;
   disableRivalBaseBuilding?: boolean;
@@ -190,6 +228,9 @@ export function createEmptyLevelEntities(): LevelEntitiesData {
     trees: [],
     huts: [],
     levelBuildings: [],
+    triggers: [],
+    effects: [],
+    discoveries: [],
   };
 }
 
@@ -223,6 +264,15 @@ export function cloneLevelEntities(
       ...building,
     })),
     scenery: (entities.scenery ?? []).map((s) => ({ ...s })),
+    triggers: (entities.triggers ?? []).map((t) => ({
+      ...t,
+      effectIndices: [...t.effectIndices],
+    })),
+    effects: (entities.effects ?? []).map((e) => ({
+      ...e,
+      params: [...e.params],
+    })),
+    discoveries: (entities.discoveries ?? []).map((d) => ({ ...d })),
     ...(entities.hideGeneralSpawnPoints ? { hideGeneralSpawnPoints: true } : {}),
     ...(entities.suppressDefaultWildmen ? { suppressDefaultWildmen: true } : {}),
     ...(entities.disableRivalBaseBuilding

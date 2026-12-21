@@ -2558,7 +2558,7 @@ export function MatchMakerVillageCanvas({
                 isSinglePlayerHut
                   ? 'Launch Single Player Campaign Levels & Storage'
                   : isArmageddonSlot
-                    ? `Hut 6 · Armageddon Test — 10-Min Daily Speedrun (${dailySeedCode}) vs Elder Shaman Boss (1–8P Co-op)`
+                    ? `Hut 6 · Armageddon Test — 10-Min Daily Speedrun (${dailySeedCode}) vs Fire Giant Boss (1–8P Co-op)`
                     : undefined
               }
               disabled={
@@ -2726,7 +2726,7 @@ export function MatchMakerVillageCanvas({
             {hoveredSlotIdx === SINGLEPLAYER_HUT_SLOT
               ? 'Hut 7 · Singleplayer Campaign — click to launch'
               : hoveredSlotIdx === ARMAGEDDON_HUT_SLOT
-                ? 'Hut 6 · Armageddon Test — 10m Daily Seed vs Elder Shaman Boss (1–8P Co-op)'
+                ? 'Hut 6 · Armageddon Test — 10m Daily Seed vs Fire Giant Boss (1–8P Co-op)'
                 : hoveredSlotIdx !== null
                   ? hoveredHut
                     ? `Hut ${hoveredSlotIdx + 1}: ${hoveredHut.mapName} (${hoveredHut.slot1.displayName}) · ${hoveredHut.playerCount}/${hoveredHut.maxPlayers}`

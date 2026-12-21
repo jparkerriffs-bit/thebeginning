@@ -31,11 +31,169 @@ export interface GeneralRosterEntry {
   portraitUrl: string;
 }
 
+export interface CommanderIdentityPalette {
+  primary: number;
+  bright: number;
+  dark: number;
+  ring: number;
+  pulse: number;
+  hover: number;
+  modelTint: number;
+  css: string;
+}
+
+/**
+ * Team identity is now keyed by the chosen commander rather than the shared
+ * legacy 1–8 building slots. Existing 3DS models/sprites are reused; only the
+ * material tint, selection ring, glow, and minimap icon colors change.
+ */
+export const COMMANDER_PALETTES: Record<
+  GeneralSpriteVariant,
+  CommanderIdentityPalette
+> = {
+  blue: {
+    primary: 0x3b82f6,
+    bright: 0x9ed1ff,
+    dark: 0x1d4ed8,
+    ring: 0x2563eb,
+    pulse: 0x60a5fa,
+    hover: 0xbfdbfe,
+    modelTint: 0x3b82f6,
+    css: '#3b82f6',
+  },
+  black_wizard: {
+    primary: 0x3b82f6,
+    bright: 0x9ed1ff,
+    dark: 0x1d4ed8,
+    ring: 0x2563eb,
+    pulse: 0x60a5fa,
+    hover: 0xbfdbfe,
+    modelTint: 0x3b82f6,
+    css: '#3b82f6',
+  },
+  red: {
+    primary: 0xef4444,
+    bright: 0xff9a9a,
+    dark: 0x991b1b,
+    ring: 0xdc2626,
+    pulse: 0xff6b6b,
+    hover: 0xffb4b4,
+    modelTint: 0xef4444,
+    css: '#ef4444',
+  },
+  sunlight_wizard: {
+    primary: 0xfacc15,
+    bright: 0xfff59d,
+    dark: 0xb45309,
+    ring: 0xeab308,
+    pulse: 0xffe85c,
+    hover: 0xfff3a3,
+    modelTint: 0xfacc15,
+    css: '#facc15',
+  },
+  green_wizard: {
+    primary: 0x22c55e,
+    bright: 0x86efac,
+    dark: 0x166534,
+    ring: 0x16a34a,
+    pulse: 0x4ade80,
+    hover: 0xa7f3d0,
+    modelTint: 0x22c55e,
+    css: '#22c55e',
+  },
+  solar_warlord: {
+    primary: 0xff9d2e,
+    bright: 0xffd18a,
+    dark: 0xb45309,
+    ring: 0xf97316,
+    pulse: 0xffb347,
+    hover: 0xffd8a8,
+    modelTint: 0xff9d2e,
+    css: '#ff9d2e',
+  },
+  jade_oracle: {
+    primary: 0x2dd4bf,
+    bright: 0x99f6e4,
+    dark: 0x0f766e,
+    ring: 0x14b8a6,
+    pulse: 0x5eead4,
+    hover: 0xb3f5e8,
+    modelTint: 0x2dd4bf,
+    css: '#2dd4bf',
+  },
+  iron_dreadlord: {
+    primary: 0x0a0a0a,
+    bright: 0x9ca3af,
+    dark: 0x000000,
+    ring: 0x0a0a0a,
+    pulse: 0x3f3f46,
+    hover: 0x9ca3af,
+    modelTint: 0x0a0a0a,
+    css: '#0a0a0a',
+  },
+  glacier_sovereign: {
+    primary: 0x93c5fd,
+    bright: 0xdbeafe,
+    dark: 0x2563eb,
+    ring: 0x60a5fa,
+    pulse: 0xbfdbfe,
+    hover: 0xe0f2fe,
+    modelTint: 0x93c5fd,
+    css: '#93c5fd',
+  },
+  arcane_sage: {
+    primary: 0x6b21a8,
+    bright: 0xc084fc,
+    dark: 0x3b0764,
+    ring: 0x7e22ce,
+    pulse: 0xa855f7,
+    hover: 0xd8b4fe,
+    modelTint: 0x6b21a8,
+    css: '#6b21a8',
+  },
+  thor: {
+    primary: 0x991b1b,
+    bright: 0xfca5a5,
+    dark: 0x450a0a,
+    ring: 0xb91c1c,
+    pulse: 0xef4444,
+    hover: 0xfecaca,
+    modelTint: 0x991b1b,
+    css: '#991b1b',
+  },
+  azure_general: {
+    primary: 0x0284c7,
+    bright: 0x7dd3fc,
+    dark: 0x075985,
+    ring: 0x0369a1,
+    pulse: 0x38bdf8,
+    hover: 0xbae6fd,
+    modelTint: 0x0284c7,
+    css: '#0284c7',
+  },
+  void_sovereign: {
+    primary: 0xc084fc,
+    bright: 0xe9d5ff,
+    dark: 0x7e22ce,
+    ring: 0xa855f7,
+    pulse: 0xd8b4fe,
+    hover: 0xf3e8ff,
+    modelTint: 0xc084fc,
+    css: '#c084fc',
+  },
+};
+
+export function getCommanderPalette(
+  variant: GeneralSpriteVariant,
+): CommanderIdentityPalette {
+  return COMMANDER_PALETTES[variant] ?? COMMANDER_PALETTES.black_wizard;
+}
+
 export const GENERAL_ROSTER: readonly GeneralRosterEntry[] = [
   {
     variant: 'black_wizard',
     name: 'Black Wizard',
-    title: 'Shadow Arcanist',
+    title: 'Shadow Arcanist / Water Shaman',
     accentHex: '#3b82f6',
     portraitUrl: '/assets/aistudio/gen_blue_shaman_hd2x_portrait.png',
   },
@@ -43,70 +201,70 @@ export const GENERAL_ROSTER: readonly GeneralRosterEntry[] = [
     variant: 'red',
     name: 'Crimson Shaman',
     title: 'Pyre War-Caller',
-    accentHex: '#f05a5a',
+    accentHex: '#ef4444',
     portraitUrl: '/assets/aistudio/gen_crimson_hd2x_portrait.png',
   },
   {
     variant: 'sunlight_wizard',
     name: 'Sunlight Wizard',
     title: 'Dawn Invoker',
-    accentHex: '#f6c959',
+    accentHex: '#facc15',
     portraitUrl: '/assets/aistudio/gen_sunlight_hd2x_portrait.png',
   },
   {
     variant: 'green_wizard',
-    name: 'Green Wizard',
+    name: 'Nature Wizard',
     title: 'Verdant Mystic',
-    accentHex: '#52d681',
+    accentHex: '#22c55e',
     portraitUrl: '/assets/aistudio/gen_green_wizard_hd2x_portrait.png',
   },
   {
     variant: 'solar_warlord',
     name: 'Solar Warlord',
     title: 'Sunfire Sovereign',
-    accentHex: '#ffad33',
+    accentHex: '#ff9d2e',
     portraitUrl: '/assets/aistudio/gen_solar_warlord_hd2x_portrait.png',
   },
   {
     variant: 'jade_oracle',
     name: 'Jade Oracle',
     title: 'Emerald Seer',
-    accentHex: '#3ce0a0',
+    accentHex: '#2dd4bf',
     portraitUrl: '/assets/aistudio/gen_jade_oracle_hd2x_portrait.png',
   },
   {
     variant: 'iron_dreadlord',
     name: 'Iron Dreadlord',
-    title: 'Crimson Citadel Lord',
-    accentHex: '#e04f7a',
+    title: 'Obsidian Citadel Lord',
+    accentHex: '#0a0a0a',
     portraitUrl: '/assets/aistudio/gen_iron_dreadlord_hd2x_portrait.png',
   },
   {
     variant: 'glacier_sovereign',
     name: 'Jotunn God of Ice & Snow',
     title: 'Frostbound Titan',
-    accentHex: '#64d2ff',
+    accentHex: '#93c5fd',
     portraitUrl: '/assets/aistudio/gen_jotunn_hd2x_portrait.png',
   },
   {
     variant: 'arcane_sage',
     name: 'Arcane Sage',
     title: 'Astral High Mage',
-    accentHex: '#eab308',
+    accentHex: '#6b21a8',
     portraitUrl: '/assets/aistudio/gen_arcane_sage_hd2x_portrait.png',
   },
   {
     variant: 'thor',
     name: 'Thor',
     title: 'God of Thunder',
-    accentHex: '#60a5fa',
+    accentHex: '#991b1b',
     portraitUrl: '/assets/aistudio/gen_thor_hd2x_portrait.png',
   },
   {
     variant: 'azure_general',
     name: 'Azure General',
     title: 'Stormbound Warden',
-    accentHex: '#22d3ee',
+    accentHex: '#0284c7',
     portraitUrl: '/assets/aistudio/gen_azure_general_hd2x_portrait.png',
   },
   {

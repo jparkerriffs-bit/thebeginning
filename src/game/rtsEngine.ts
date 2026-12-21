@@ -77,6 +77,11 @@ import {
 import { createTerrainSystem, TerrainSystem } from './terrain';
 import { createCloudCanopyTexture } from './textures';
 import {
+  createWorshipSystem,
+  MonumentSnapshot,
+  WorshipSystem,
+} from './worship';
+import {
   emitFlatSceneReady,
   runFlatFrameHooks,
   runFlatPreFrameHooks,
@@ -155,6 +160,7 @@ export interface RtsEngineCallbacks {
   onPlacementChange: (placement: PlacementSnapshot) => void;
   onSelectionBoxChange: (box: SelectionBoxState | null) => void;
   onNotice: (message: string, opts?: { involvesPlayer?: boolean }) => void;
+  onWorshipUpdate?: (monuments: MonumentSnapshot[]) => void;
   onLevelMetaChange: (meta: LevelMeta) => void;
   onEdgeScrollChange: (state: EdgeScrollState) => void;
   onContextLostChange: (lost: boolean) => void;
@@ -194,6 +200,9 @@ export interface RtsEngineHandle {
   dismantleSelectedHut: (hutId?: string) => void;
   setHoverCardPinned: (pinned: boolean) => void;
   setGridVisible: (visible: boolean) => void;
+  /** Right-click-equivalent toggle used by the monument Query Panel. */
+  prayAtMonument: (monumentId: string) => boolean;
+  focusMonument: (monumentId: string | null) => void;
   setEdgeScrollEnabled: (enabled: boolean) => void;
   setSoundEnabled: (enabled: boolean) => void;
   exportLevelDat: () => void;
@@ -247,6 +256,16 @@ const buildAxeCursorUrl = (chop: boolean): string => {
 
 const AXE_CURSOR = buildAxeCursorUrl(false);
 const AXE_CHOP_CURSOR = buildAxeCursorUrl(true);
+
+function ensureSpawnPointHasLand(
+  terrain: TerrainSystem,
+  point: { x: number; z: number },
+): { x: number; z: number } {
+  const safe = terrain.ensureWalkableLandAt(point.x, point.z);
+  point.x = safe.x;
+  point.z = safe.z;
+  return point;
+}
 
 function resolveTeam2SpawnPoint(
   terrain: TerrainSystem,
@@ -519,6 +538,13 @@ export function createRtsEngine(
   );
   const resolvedGeneralVariant: GeneralSpriteVariant =
     launchOptions?.generalVariant ?? loadSelectedGeneralVariant();
+  // Classic Shaman-only monuments are available to the Water Shaman
+  // (Black Wizard) and the Crimson Shaman; other commanders get the ordinary
+  // Stone Head / Totem Pole rewards.
+  const isShamanCommander =
+    resolvedGeneralVariant === 'blue' ||
+    resolvedGeneralVariant === 'black_wizard' ||
+    resolvedGeneralVariant === 'red';
   const isSoftwareGl = detectSoftwareWebGL();
   const sfx = new SoundEffects();
 
@@ -829,6 +855,38 @@ export function createRtsEngine(
     initialExtraResolved.extraSpawnPointsList = nextExtraList;
   }
 
+  // A General Spawn Point / Reincarnation Site always has solid walkable land
+  // beneath it, including custom level data, remapped team slots, and imported
+  // maps whose original terrain would otherwise leave the marker over water.
+  // The helper mutates inline points, so re-assign the scalar player spawn.
+  const initialPlayerSpawn = terrain.ensureWalkableLandAt(
+    initialSpawnX,
+    initialSpawnZ,
+  );
+  initialSpawnX = initialPlayerSpawn.x;
+  initialSpawnZ = initialPlayerSpawn.z;
+  ensureSpawnPointHasLand(terrain, initialEnemySpawn);
+  ensureSpawnPointHasLand(terrain, initialTeam3Spawn);
+  ensureSpawnPointHasLand(terrain, initialTeam4Spawn);
+  for (const p of Object.values(initialExtraResolved.extraTeamSpawns)) {
+    ensureSpawnPointHasLand(terrain, p);
+  }
+  for (const t of Object.values(initialExtraResolved.extraTeams)) {
+    ensureSpawnPointHasLand(terrain, t.spawn);
+    if (t.generalPos) ensureSpawnPointHasLand(terrain, t.generalPos);
+  }
+  for (const p of initialExtraResolved.extraSpawnPointsList) {
+    ensureSpawnPointHasLand(terrain, p);
+  }
+  for (const gp of [
+    remappedTeam1General,
+    remappedTeam2General,
+    remappedTeam3General,
+    remappedTeam4General,
+  ]) {
+    if (gp) ensureSpawnPointHasLand(terrain, gp);
+  }
+
   const woodSystem: WoodResourceSystem = createWoodResourceSystem(
     scene,
     terrain,
@@ -947,6 +1005,15 @@ export function createRtsEngine(
       { x: initialTeam4Spawn.x, z: initialTeam4Spawn.z },
       ...initialExtraResolved.extraSpawnPointsList,
     ],
+  );
+  const worshipSystem: WorshipSystem = createWorshipSystem(
+    scene,
+    customEntities,
+    (x, z) => {
+      const sample = terrain.sampleHeight(x, z);
+      return sample ? sample.y : terrain.getLevelMap().waterY + 1.2;
+    },
+    isShamanCommander,
   );
 
   const camFocusX = remappedTeam1General?.x ?? initialSpawnX;
@@ -1251,6 +1318,7 @@ export function createRtsEngine(
 
   let hoveredHutId: string | null = null;
   let inspectedHutId: string | null = null;
+  let inspectedMonumentId: string | null = null;
   let pointerBuildingId: string | null = null;
   let pointerTreeId: string | null = null;
   let hoveredWood: { kind: 'tree' | 'pile'; id: string } | null = null;
@@ -1440,6 +1508,36 @@ export function createRtsEngine(
 
     ctx.putImageData(img, 0, 0);
     minimapTerrainDataUrl = offscreen.toDataURL('image/png');
+  };
+
+  // Totem Pole map events reuse the existing terrain-spell deformations; no
+  // new map engine or model is required. Each decoded effect index selects a
+  // different world-changing event.
+  const applyMonumentMapEvent = (
+    _kind: MonumentSnapshot['kind'],
+    effectIndex: number,
+    x: number,
+    z: number,
+  ) => {
+    const event = Math.abs(effectIndex) % 6;
+    let modified = false;
+    if (event === 0) {
+      modified = terrain.castLandbridge(currentSpawnX, currentSpawnZ, x, z).modified;
+    } else if (event === 1) {
+      modified = terrain.castFlatten(x, z, 22).modified;
+    } else if (event === 2) {
+      modified = terrain.castErode(x, z, 24).modified;
+    } else if (event === 3) {
+      modified = terrain.applyEarthquakeDeform(x, z, 28);
+    } else if (event === 4) {
+      modified = terrain.applyFirestormCrater(x, z, 24);
+    } else {
+      modified = terrain.applyVolcanoDeform(x, z, 26);
+    }
+    if (modified) {
+      terrain.commitTerraformChanges();
+      rebuildMinimapTerrain();
+    }
   };
 
   const projectCameraNdcToGround = (
@@ -1641,6 +1739,12 @@ export function createRtsEngine(
     }
     callbacks.onTribeUpdate(knightManager.getTribeSnapshot());
     callbacks.onGeneralUpdate(generalSystem.getSnapshot());
+    callbacks.onWorshipUpdate?.(
+      worshipSystem.getSnapshots().map((m) => ({
+        ...m,
+        focused: inspectedMonumentId === m.id,
+      })),
+    );
     emitMinimapNow();
     callbacks.onSelectedHutChange(hutSystem.getSelectedHutSnapshot(pop));
     callbacks.onHoveredHutChange(
@@ -1674,6 +1778,8 @@ export function createRtsEngine(
     knightManager.selectKnight(null);
     activeSelectedHutId = null;
     inspectedHutId = null;
+    inspectedMonumentId = null;
+    worshipSystem.focussedMonumentId(null);
     inspectedWood = null;
     hutSystem.setSelectedHutId(null);
     if (hutSystem.isPlacementMode()) {
@@ -2284,6 +2390,8 @@ export function createRtsEngine(
     dragActive = true;
     hoveredHutId = null;
     inspectedHutId = null;
+    inspectedMonumentId = null;
+    worshipSystem.focussedMonumentId(null);
     pointerBuildingId = null;
     pointerTreeId = null;
     hoveredWood = null;
@@ -3217,6 +3325,38 @@ export function createRtsEngine(
         return;
       }
 
+      // Right-clicking a prayer monument starts/stops worship and opens its Query Panel.
+      const rightClickMonumentHits = _raycaster.intersectObjects(
+        worshipSystem.getClickableTargets(),
+        false,
+      );
+      if (rightClickMonumentHits.length > 0) {
+        const hitMonument = worshipSystem.getMonumentByObject(
+          rightClickMonumentHits[0].object,
+        );
+        if (hitMonument) {
+          if (hitMonument.requiresShaman && !isShamanCommander) {
+            callbacks.onNotice('Only a Shaman can unlock this monument.');
+            return;
+          }
+          const wasPraying = hitMonument.praying;
+          if (worshipSystem.startPraying(hitMonument.id)) {
+            inspectedMonumentId = hitMonument.id;
+            worshipSystem.focussedMonumentId(inspectedMonumentId);
+            inspectedHutId = null;
+            inspectedWood = null;
+            sfx.playSelect();
+            callbacks.onNotice(
+              wasPraying
+                ? `You stop praying at the ${hitMonument.label}.`
+                : `Your followers are praying at the ${hitMonument.label}.`,
+            );
+            syncHudNow();
+          }
+          return;
+        }
+      }
+
       // Right-clicking a Hut, Training Hut, or Guard Tower toggles its floating info popup card
       const rightClickHutHits = _raycaster.intersectObjects(
         hutSystem.getClickableTargets(),
@@ -3228,6 +3368,8 @@ export function createRtsEngine(
           const closing = inspectedHutId === hitHut.id;
           inspectedHutId = closing ? null : hitHut.id;
           inspectedWood = null;
+          inspectedMonumentId = null;
+          worshipSystem.focussedMonumentId(null);
           hoveredHutId = null;
           if (closing) {
             sfx.playDeselect();
@@ -3251,6 +3393,8 @@ export function createRtsEngine(
             inspectedWood?.kind === 'tree' && inspectedWood.id === hitTree.id;
           inspectedWood = closing ? null : { kind: 'tree', id: hitTree.id };
           inspectedHutId = null;
+          inspectedMonumentId = null;
+          worshipSystem.focussedMonumentId(null);
           hoveredWood = null;
           if (closing) {
             sfx.playDeselect();
@@ -3268,6 +3412,7 @@ export function createRtsEngine(
         knightManager.getSelectedCount() > 0 ||
         activeSelectedHutId !== null ||
         inspectedHutId !== null ||
+        inspectedMonumentId !== null ||
         inspectedWood !== null;
       if (hadSelection) {
         clearAllSelections();
@@ -3278,10 +3423,15 @@ export function createRtsEngine(
       return;
     }
 
-    // Any left-click on the canvas dismisses right-clicked Building or Tree info popups
+    // Any left-click on the canvas dismisses right-clicked Building, Tree, or Monument info popups
     if (inspectedHutId !== null) {
       inspectedHutId = null;
       callbacks.onHoveredHutChange(null);
+    }
+    if (inspectedMonumentId !== null) {
+      inspectedMonumentId = null;
+      worshipSystem.focussedMonumentId(null);
+      syncHudNow();
     }
     if (inspectedWood !== null) {
       inspectedWood = null;
@@ -3695,9 +3845,15 @@ export function createRtsEngine(
 
     if (isSpectator) {
       if (e.key === 'Escape') {
-        if (inspectedHutId !== null || inspectedWood !== null) {
+        if (
+          inspectedHutId !== null ||
+          inspectedWood !== null ||
+          inspectedMonumentId !== null
+        ) {
           inspectedHutId = null;
           inspectedWood = null;
+          inspectedMonumentId = null;
+          worshipSystem.focussedMonumentId(null);
           syncHudNow();
         }
       } else if (e.code === 'Space') {
@@ -3730,10 +3886,16 @@ export function createRtsEngine(
         generalSystem.selectSpell(null);
         canvas.style.cursor = 'default';
         syncHudNow();
-      } else if (inspectedHutId !== null || inspectedWood !== null) {
+      } else if (
+        inspectedHutId !== null ||
+        inspectedWood !== null ||
+        inspectedMonumentId !== null
+      ) {
         e.preventDefault();
         inspectedHutId = null;
         inspectedWood = null;
+        inspectedMonumentId = null;
+        worshipSystem.focussedMonumentId(null);
         syncHudNow();
       }
     } else if (e.code === 'Space') {
@@ -4133,6 +4295,14 @@ export function createRtsEngine(
       onConvertWildman: (wx, wz) => {
         if (knightManager.getTotalPopulation() < MAX_TRIBE_POPULATION) {
           knightManager.spawnKnightAt(wx, wz, null);
+        }
+      },
+      onEnemyConvertImpact: (x, z, radius) => {
+        const affected = worshipSystem.hypnotizeNear(x, z, radius, 5);
+        if (affected > 0) {
+          callbacks.onNotice(
+            'Enemy Convert has hypnotised followers near a monument — worship interrupted!',
+          );
         }
       },
       onNotice: (message, opts) => {
@@ -4566,6 +4736,29 @@ export function createRtsEngine(
 
         return { buildingsDestroyed };
       },
+    });
+
+    worshipSystem.update({
+      dt: delta,
+      elapsed,
+      playerFollowers: outdoorKnights.map((knight) => ({
+        x: knight.position.x,
+        z: knight.position.z,
+      })),
+      enemyUnits: liveEnemies
+        .filter((enemy) => enemy.alive && !generalSystem.isTeamAllied(enemy.team))
+        .map((enemy) => ({
+          x: enemy.position.x,
+          z: enemy.position.z,
+          team: enemy.team,
+        })),
+      shamanAlive:
+        isShamanCommander && generalSystem.getStatus() === 'alive',
+      onNotice: (message) => callbacks.onNotice(message),
+      grantSpellCharge: generalSystem.grantSpellCharge,
+      revokeSpellCharge: generalSystem.revokeSpellCharge,
+      unlockSpellCharging: generalSystem.unlockSpellCharging,
+      onMapEvent: applyMonumentMapEvent,
     });
 
     if (!generalSystem.isGameOver()) {
@@ -5098,6 +5291,35 @@ export function createRtsEngine(
     setGridVisible: (visible: boolean) => {
       terrain.setGridVisible(visible);
     },
+    prayAtMonument: (monumentId) => {
+      const monument = worshipSystem
+        .getSnapshots()
+        .find((m) => m.id === monumentId);
+      if (!monument) return false;
+      if (monument.requiresShaman && !isShamanCommander) {
+        callbacks.onNotice('Only a Shaman can unlock this monument.');
+        return false;
+      }
+      const started = worshipSystem.startPraying(monumentId);
+      if (started) {
+        inspectedMonumentId = monumentId;
+        worshipSystem.focussedMonumentId(monumentId);
+        inspectedHutId = null;
+        inspectedWood = null;
+        callbacks.onNotice(
+          monument.praying
+            ? `You stop praying at the ${monument.label}.`
+            : `Your followers are praying at the ${monument.label}.`,
+        );
+        syncHudNow();
+      }
+      return started;
+    },
+    focusMonument: (monumentId) => {
+      inspectedMonumentId = monumentId;
+      worshipSystem.focussedMonumentId(monumentId);
+      syncHudNow();
+    },
     setEdgeScrollEnabled: (enabled: boolean) => {
       camController.setEdgeScrollEnabled(enabled);
     },
@@ -5122,7 +5344,12 @@ export function createRtsEngine(
     loadLevelDatFile: async (file: File) => {
       const arrayBuffer = await file.arrayBuffer();
       const parsed = parseLevelDatBuffer(arrayBuffer, file.name);
-      const { spawnX, spawnZ } = terrain.loadLevelMap(parsed);
+      let { spawnX, spawnZ } = terrain.loadLevelMap(parsed);
+      worshipSystem.resetForMap(parsed.entities ?? null);
+      worshipSystem.focussedMonumentId(null);
+      const safePlayerSpawn = terrain.ensureWalkableLandAt(spawnX, spawnZ);
+      spawnX = safePlayerSpawn.x;
+      spawnZ = safePlayerSpawn.z;
       currentSpawnX = spawnX;
       currentSpawnZ = spawnZ;
       const enemySpawn = resolveTeam2SpawnPoint(terrain, spawnX, spawnZ);
@@ -5153,6 +5380,16 @@ export function createRtsEngine(
         ],
         minActiveTribes,
       );
+      ensureSpawnPointHasLand(terrain, enemySpawn);
+      ensureSpawnPointHasLand(terrain, team3Spawn);
+      ensureSpawnPointHasLand(terrain, team4Spawn);
+      for (const p of Object.values(datExtraResolved.extraTeamSpawns)) {
+        ensureSpawnPointHasLand(terrain, p);
+      }
+      for (const t of Object.values(datExtraResolved.extraTeams)) {
+        ensureSpawnPointHasLand(terrain, t.spawn);
+        if (t.generalPos) ensureSpawnPointHasLand(terrain, t.generalPos);
+      }
       woodSystem.resetForMap(terrain);
       hutSystem.resetForMap(
         terrain,
@@ -5199,6 +5436,7 @@ export function createRtsEngine(
       ]);
       hoveredHutId = null;
       inspectedHutId = null;
+      inspectedMonumentId = null;
       pointerBuildingId = null;
       pointerTreeId = null;
       hoveredWood = null;
@@ -5213,6 +5451,12 @@ export function createRtsEngine(
     },
     restartWorld: () => {
       const mapEntities = terrain.getLevelMap().entities ?? customEntities;
+      const safeRestartSpawn = terrain.ensureWalkableLandAt(
+        currentSpawnX,
+        currentSpawnZ,
+      );
+      currentSpawnX = safeRestartSpawn.x;
+      currentSpawnZ = safeRestartSpawn.z;
       let enemySpawn = resolveTeam2SpawnPoint(
         terrain,
         currentSpawnX,
@@ -5281,6 +5525,28 @@ export function createRtsEngine(
         ],
         minActiveTribes,
       );
+      ensureSpawnPointHasLand(terrain, enemySpawn);
+      ensureSpawnPointHasLand(terrain, team3Spawn);
+      ensureSpawnPointHasLand(terrain, team4Spawn);
+      for (const p of Object.values(restartExtraResolved.extraTeamSpawns)) {
+        ensureSpawnPointHasLand(terrain, p);
+      }
+      for (const t of Object.values(restartExtraResolved.extraTeams)) {
+        ensureSpawnPointHasLand(terrain, t.spawn);
+        if (t.generalPos) ensureSpawnPointHasLand(terrain, t.generalPos);
+      }
+      for (const gp of [
+        mapEntities?.team1General,
+        mapEntities?.team2General,
+        mapEntities?.team3General,
+        mapEntities?.team4General,
+        mapEntities?.team5General,
+        mapEntities?.team6General,
+        mapEntities?.team7General,
+        mapEntities?.team8General,
+      ]) {
+        if (gp) ensureSpawnPointHasLand(terrain, gp);
+      }
       woodSystem.resetForMap(
         terrain,
         mapEntities?.trees && mapEntities.trees.length > 0
@@ -5353,6 +5619,8 @@ export function createRtsEngine(
       });
       firestormSystem.reset();
       jormungandSystem.reset();
+      worshipSystem.resetForMap(mapEntities ?? null);
+      worshipSystem.focussedMonumentId(null);
       fireGiantSystem.setSpawnPoints(mapEntities?.fireGiantSpawns ?? null);
       fireGiantSystem.reset();
       ambientPropsSystem.rebuildForMap([
@@ -5374,6 +5642,7 @@ export function createRtsEngine(
       }
       hoveredHutId = null;
       inspectedHutId = null;
+      inspectedMonumentId = null;
       pointerBuildingId = null;
       pointerTreeId = null;
       hoveredWood = null;
@@ -5445,6 +5714,7 @@ export function createRtsEngine(
       jormungandSystem.dispose();
       fireGiantSystem.dispose();
       ambientPropsSystem.dispose();
+      worshipSystem.dispose();
       knightManager.dispose();
       generalSystem.dispose();
       hutSystem.dispose();

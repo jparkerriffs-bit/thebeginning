@@ -2180,7 +2180,7 @@ export class SoundEffects {
     osc.stop(now + 0.28);
   }
 
-  /** Deep tribal war-horn for Armageddon waves and Elder Shaman Boss announcements */
+  /** Deep tribal war-horn for Armageddon waves and Fire Giant Boss announcements */
   public playWaveHorn(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
