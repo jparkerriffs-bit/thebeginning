@@ -2670,8 +2670,8 @@ export class RoundWorldEngine {
 
       // Distribute richly across both the sunlit northern dome and surrounding global bands
       const lat =
-        i < 12
-          ? 0.28 + rand() * 1.15 // Over & around the sunlit dome (visible in orbit & first person)
+        i < 8
+          ? 0.22 + rand() * 1.25 // Sparse wisps over the sunlit dome, not a ceiling
           : (rand() - 0.5) * 2.45;
       const lon = (i / cloudCount) * Math.PI * 2 + (rand() - 0.5) * 0.6;
       const dir = new THREE.Vector3(
@@ -2680,13 +2680,15 @@ export class RoundWorldEngine {
         Math.cos(lat) * Math.sin(lon)
       ).normalize();
 
+      // Park decks well above the play space (~50-90 units up on medium) so
+      // they read as sky, not an overhead ceiling in first-person/RTS views
       const alt = isHighWisp
-        ? R + 34 * reliefScale + rand() * (R * 0.09) + 5
-        : R + 21 * reliefScale + rand() * (R * 0.075) + 5;
+        ? R + 52 * reliefScale + rand() * (R * 0.11) + 12
+        : R + 38 * reliefScale + rand() * (R * 0.095) + 10;
       cluster.position.copy(dir).multiplyScalar(alt);
       cluster.quaternion.setFromUnitVectors(this._up, dir);
 
-      const scaleBase = (R / 175) * (isHighWisp ? 3.8 + rand() * 3.8 : 4.6 + rand() * 5.2);
+      const scaleBase = (R / 175) * (isHighWisp ? 5.2 + rand() * 5.0 : 6.2 + rand() * 6.4);
       const puffs = isHighWisp ? 3 + Math.floor(rand() * 2) : 4 + Math.floor(rand() * 3);
       const mat = isHighWisp ? wispCloudMat : mainCloudMat;
 
