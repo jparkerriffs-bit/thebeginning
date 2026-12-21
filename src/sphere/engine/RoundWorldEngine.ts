@@ -38,7 +38,7 @@ import {
   WildmanSpriteAtlas,
   WildmanSpriteFrameCache,
 } from '../game/matchmaker/wildmanSprites';
-import { createGeneralSpawnPointMesh } from '../game/matchmaker/huts';
+import { createGeneralSpawnPointMesh } from '../game/matchmaker/spawnPointMesh';
 import { attachSceneryModel } from '../game/modelAssets';
 import {
   BuildingTeam,
