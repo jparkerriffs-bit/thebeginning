@@ -95,7 +95,7 @@ export function createSculptedPineGeometry(): THREE.BufferGeometry {
   const rand = mulberry32(2027);
 
   // Narrow weathered alpine grey-brown trunk
-  const trunk = new THREE.CylinderGeometry(0.1, 0.19, 1.45, 6);
+  const trunk = new THREE.CylinderGeometry(0.1, 0.19, 1.45, 8);
   trunk.translate(0, 0.68, 0);
   parts.push(
     paintGeometryColor(trunk, new THREE.Color('#3a393a'), new THREE.Color('#57524e'), 0, 1.45)
@@ -114,7 +114,7 @@ export function createSculptedPineGeometry(): THREE.BufferGeometry {
   const sunlitTip = new THREE.Color('#345b69');
 
   for (const tier of tiers) {
-    const radialSegs = 10; // 5 bough points + 5 notches
+    const radialSegs = 14; // 7 bough points + 7 notches
     const cone = new THREE.ConeGeometry(tier.r, tier.h, radialSegs, 1, false);
     const pos = cone.attributes.position;
     for (let i = 0; i < pos.count; i++) {

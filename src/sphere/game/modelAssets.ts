@@ -108,3 +108,36 @@ export function attachBuildingModel(
       console.error(`Unable to load supplied 3DS model "${fileName}".`, error);
     });
 }
+
+/**
+ * Attaches any supplied 3DS model from /assets/models/3ds/ onto a target
+ * group, hiding the procedural meshes underneath. Used for level-editor
+ * scenery props (stone head, pillar, etc.).
+ */
+export function attachSceneryModel(
+  target: THREE.Group,
+  fileName: string,
+  targetHeight: number,
+): void {
+  void loadModel(fileName)
+    .then((source) => {
+      if (!target.parent) return;
+      const model = source.clone(true);
+      model.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.geometry = child.geometry.clone();
+        }
+      });
+      normalizeModel(model, targetHeight);
+      model.name = 'Legacy3dsSceneryModel';
+      target.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.visible = false;
+        }
+      });
+      target.add(model);
+    })
+    .catch((error: unknown) => {
+      console.error(`Unable to load supplied 3DS model "${fileName}".`, error);
+    });
+}

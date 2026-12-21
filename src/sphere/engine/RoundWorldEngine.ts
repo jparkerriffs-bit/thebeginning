@@ -39,6 +39,7 @@ import {
   WildmanSpriteFrameCache,
 } from '../game/matchmaker/wildmanSprites';
 import { createGeneralSpawnPointMesh } from '../game/matchmaker/huts';
+import { attachSceneryModel } from '../game/modelAssets';
 import {
   BuildingTeam,
   createLobbyHutVisualFactory,
@@ -97,7 +98,7 @@ import {
   WeatherConfig,
 } from './types';
 
-const FACE_N = 97; // 96 segments per face -> 2x2 chunks of 49x49 per face (24 chunks)
+const FACE_N = 145; // 144 segments per face -> 2x2 chunks of 73x73 per face (24 chunks)
 const CHUNKS_PER_AXIS = 2;
 const CHUNK_N = (FACE_N - 1) / CHUNKS_PER_AXIS + 1; // 49
 const OCT_SIZE = 256;
@@ -572,7 +573,7 @@ export class RoundWorldEngine {
     this.sunLight = new THREE.DirectionalLight('#fff1c9', 2.85);
     this.sunLight.position.copy(this.sunDir).multiplyScalar(750);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(4096, 4096);
     this.sunLight.shadow.radius = 2.2;
     this.sunLight.shadow.bias = -0.00045;
     this.sunLight.shadow.normalBias = 0.04;
@@ -2843,10 +2844,12 @@ export class RoundWorldEngine {
         obj.add(this.createPlacedUnitSprite(item, propScale));
       } else if (item.type === 'scenery-stone-head') {
         obj = createStoneHeadGroup();
+        attachSceneryModel(obj, 'stone_head.3ds', 3.4);
       } else if (item.type === 'scenery-dormant-tree') {
         obj = createDormantTreeGroup();
       } else if (item.type === 'scenery-pillar') {
         obj = createStonePillarGroup(item.variant ?? 0);
+        attachSceneryModel(obj, 'rs_pillar.3ds', 3.0);
       } else {
         const teamByHutType: Partial<Record<PlaceableObjectType, BuildingTeam>> = {
           'hut-blue': 1,
