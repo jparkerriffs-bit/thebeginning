@@ -457,13 +457,9 @@ export function parseBastionLevelObject(
     }
   }
 
-  const isPressured =
-    fallbackName.toLowerCase().includes('pressured') ||
-    (typeof parsed.filename === 'string' && parsed.filename.toLowerCase().includes('pressured'));
-
   const bastionLevel: BastionLevelData = {
     filename: typeof parsed.filename === 'string' ? parsed.filename : fallbackName,
-    mapStyle: isPressured ? 'pressured-point' : 'generic',
+    mapStyle: 'generic',
     width: side,
     height: side,
     seaLevelWord,

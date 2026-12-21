@@ -2,6 +2,7 @@ export type RankTitle =
   | 'Creator'
   | 'Admin'
   | 'Map Pack Admin'
+  | 'Tribal Admin'
   | 'Moderator'
   | 'Yellow Shaman'
   | 'High Shaman'
@@ -19,6 +20,7 @@ export type RankIconId =
   | 'creator'
   | 'admin'
   | 'map_pack_admin'
+  | 'tribal_admin'
   | 'moderator'
   | 'yellow_shaman'
   | 'high_shaman'
@@ -37,6 +39,7 @@ export const RANK_PRIORITY: Record<RankIconId, number> = {
   creator: 120,
   admin: 110,
   map_pack_admin: 105,
+  tribal_admin: 104,
   moderator: 102,
   yellow_shaman: 100,
   high_shaman: 80, // Shaman (2000+ MMR)
@@ -52,6 +55,7 @@ export const RANK_TEXT_COLOR: Record<RankIconId, string> = {
   creator: 'text-[#ffe27a]',
   admin: 'text-[#ffb84d]',
   map_pack_admin: 'text-[#5eead4]',
+  tribal_admin: 'text-[#60a5fa]',
   moderator: 'text-[#ff7b7b]',
   yellow_shaman: 'text-[#ffd84d]',
   high_shaman: 'text-[#89d4ff]',
@@ -67,6 +71,7 @@ export const RANK_BAR_COLOR: Record<RankIconId, string> = {
   creator: 'from-amber-400 to-yellow-300',
   admin: 'from-amber-400 to-orange-400',
   map_pack_admin: 'from-teal-400 to-cyan-300',
+  tribal_admin: 'from-sky-400 to-blue-400',
   moderator: 'from-rose-400 to-red-400',
   yellow_shaman: 'from-yellow-400 to-amber-300',
   high_shaman: 'from-sky-400 via-cyan-300 to-amber-300',
@@ -201,6 +206,7 @@ export function isStaffOrOwnerIcon(
     iconId === 'yellow_shaman' ||
     staffRole === 'admin' ||
     staffRole === 'map_pack_admin' ||
+    staffRole === 'tribal_admin' ||
     staffRole === 'moderator'
   );
 }
@@ -212,6 +218,7 @@ export function resolveDisplayIconId(
   if (iconId === 'creator') return 'creator';
   if (staffRole === 'admin') return 'admin';
   if (staffRole === 'map_pack_admin') return 'map_pack_admin';
+  if (staffRole === 'tribal_admin') return 'tribal_admin';
   if (staffRole === 'moderator') return 'moderator';
   return iconId;
 }
@@ -222,6 +229,7 @@ export function resolveDisplayRankLabel(
 ): string {
   if (displayIconId === 'admin') return 'Admin';
   if (displayIconId === 'map_pack_admin') return 'Map Pack Admin';
+  if (displayIconId === 'tribal_admin') return 'Tribal Admin';
   if (displayIconId === 'moderator') return 'Moderator';
   if (displayIconId === 'initiate') return 'Wildman';
   if (displayIconId === 'high_shaman') return 'Shaman';
@@ -262,42 +270,56 @@ export function RankIcon({
     case 'admin':
       return (
         <img
-          src="/assets/admin-icon.png?v=3"
+          src="/assets/admin-icon.png?v=4"
           alt={title}
           title={title}
           width={size}
           height={size}
           draggable={false}
-          style={{ width: size, height: size, imageRendering: 'pixelated' }}
-          className={`shrink-0 rounded-sm object-contain ${className}`}
+          style={{ width: size, height: size }}
+          className={`shrink-0 rounded-sm object-contain opacity-60 transition-opacity hover:opacity-100 ${className}`}
         />
       );
 
     case 'map_pack_admin':
       return (
         <img
-          src="/assets/map-pack-admin-icon.png?v=3"
+          src="/assets/map-pack-admin-icon.png?v=4"
           alt={title}
           title={title}
           width={size}
           height={size}
           draggable={false}
-          style={{ width: size, height: size, imageRendering: 'pixelated' }}
-          className={`shrink-0 rounded-sm object-contain ${className}`}
+          style={{ width: size, height: size }}
+          className={`shrink-0 rounded-sm object-contain opacity-60 transition-opacity hover:opacity-100 ${className}`}
+        />
+      );
+
+    case 'tribal_admin':
+      return (
+        <img
+          src="/assets/tribal-admin-icon.png?v=4"
+          alt={title}
+          title={title}
+          width={size}
+          height={size}
+          draggable={false}
+          style={{ width: size, height: size }}
+          className={`shrink-0 rounded-sm object-contain opacity-60 transition-opacity hover:opacity-100 ${className}`}
         />
       );
 
     case 'moderator':
       return (
         <img
-          src="/assets/moderator-icon.png?v=3"
+          src="/assets/moderator-icon.png?v=4"
           alt={title}
           title={title}
           width={size}
           height={size}
           draggable={false}
-          style={{ width: size, height: size, imageRendering: 'pixelated' }}
-          className={`shrink-0 rounded-sm object-contain ${className}`}
+          style={{ width: size, height: size }}
+          className={`shrink-0 rounded-sm object-contain opacity-60 transition-opacity hover:opacity-100 ${className}`}
         />
       );
 

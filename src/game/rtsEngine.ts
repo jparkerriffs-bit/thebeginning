@@ -918,6 +918,11 @@ export function createRtsEngine(
   } else {
     knightManager.spawnInitialPairAt(initialSpawnX, initialSpawnZ);
   }
+  generalSystem.convertWildmenAtTeam1Spawn((wx, wz) => {
+    if (knightManager.getTotalPopulation() < MAX_TRIBE_POPULATION) {
+      knightManager.spawnKnightAt(wx, wz, null);
+    }
+  });
 
   const firestormSystem: FirestormSystem = createFirestormSystem(
     scene,
@@ -1078,14 +1083,14 @@ export function createRtsEngine(
     rainOffsets[i * 3] = (Math.random() - 0.5) * RAIN_SPAN_XZ;
     rainOffsets[i * 3 + 1] = Math.random() * RAIN_SPAN_Y;
     rainOffsets[i * 3 + 2] = (Math.random() - 0.5) * RAIN_SPAN_XZ;
-    rainSpeeds[i] = 28 + Math.random() * 14;
+    rainSpeeds[i] = 11 + Math.random() * 6.5;
   }
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
   const rainMat = new THREE.LineBasicMaterial({
-    color: 0xaecae8,
+    color: 0xb4cbe0,
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.2,
     depthWrite: false,
     fog: true,
   });
@@ -1136,14 +1141,14 @@ export function createRtsEngine(
     rainLines.visible = !sphereBridgeActive && rainFade > 0.02;
     if (!rainLines.visible) return;
 
-    rainMat.opacity = 0.34 * rainFade;
+    rainMat.opacity = 0.2 * rainFade;
     const cx = camera.position.x;
     const cz = camera.position.z - 12;
     const posAttr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
     const arr = posAttr.array as Float32Array;
-    const windX = -3.8;
-    const windZ = 1.6;
-    const streakLen = 0.95;
+    const windX = -1.6 + Math.sin(elapsed * 0.35) * 0.45;
+    const windZ = 0.7;
+    const streakLen = 0.54;
 
     for (let i = 0; i < RAIN_COUNT; i++) {
       const idx3 = i * 3;
@@ -3996,12 +4001,12 @@ export function createRtsEngine(
     sfx.playSelect();
   };
 
-  const handleBreedEnemyKnight = (hut: HutEntity) => {
-    if (hut.kind !== 'hut' || hut.team === 1) return;
+  const handleBreedEnemyKnight = (hut: HutEntity): boolean => {
+    if (hut.kind !== 'hut' || hut.team === 1) return false;
     const aiPops = generalSystem.getTeamPopulations();
-    if ((aiPops[hut.team] ?? 0) >= MAX_TRIBE_POPULATION) return;
+    if ((aiPops[hut.team] ?? 0) >= MAX_TRIBE_POPULATION) return false;
     const spread = (Math.random() - 0.5) * 2.4;
-    generalSystem.spawnEnemyKnightAt(
+    return generalSystem.spawnEnemyKnightAt(
       hut.doorPosition.x + spread,
       hut.doorPosition.z + 0.9,
       hut.team,
@@ -4125,6 +4130,11 @@ export function createRtsEngine(
       onLoseQuarterMana: () =>
         knightManager.loseManaFraction(GENERAL_DEATH_MANA_LOSS_RATIO),
       onGainMana: (amount) => knightManager.addMana(amount),
+      onConvertWildman: (wx, wz) => {
+        if (knightManager.getTotalPopulation() < MAX_TRIBE_POPULATION) {
+          knightManager.spawnKnightAt(wx, wz, null);
+        }
+      },
       onNotice: (message, opts) => {
         if (opts?.involvesPlayer === false) return;
         callbacks.onNotice(message);
@@ -4203,8 +4213,8 @@ export function createRtsEngine(
         hutSystem.setGuardTowerGarrisonRole(towerId, role);
         return true;
       },
-      findNearestWoodSource: (from) => {
-        const src = woodSystem.findNearestWoodSource(from);
+      findNearestWoodSource: (from, opts) => {
+        const src = woodSystem.findNearestWoodSource(from, opts);
         if (!src) return null;
         return {
           kind: src.kind,
@@ -5336,6 +5346,11 @@ export function createRtsEngine(
       } else {
         knightManager.spawnInitialPairAt(currentSpawnX, currentSpawnZ);
       }
+      generalSystem.convertWildmenAtTeam1Spawn((wx, wz) => {
+        if (knightManager.getTotalPopulation() < MAX_TRIBE_POPULATION) {
+          knightManager.spawnKnightAt(wx, wz, null);
+        }
+      });
       firestormSystem.reset();
       jormungandSystem.reset();
       fireGiantSystem.setSpawnPoints(mapEntities?.fireGiantSpawns ?? null);

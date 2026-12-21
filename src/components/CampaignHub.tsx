@@ -42,6 +42,13 @@ import {
   saveCampaignProgress,
 } from '../services/campaignStorage';
 import { DEFAULT_SLOT_COLORS } from '../services/lobbyService';
+import {
+  GENERAL_ROSTER,
+  GeneralSpriteVariant,
+  getGeneralMeta,
+  loadSelectedGeneralVariant,
+  saveSelectedGeneralVariant,
+} from '../game/generalSprites';
 import { Level3DPreviewModal } from './Level3DPreviewModal';
 
 interface CampaignHubProps {
@@ -200,6 +207,17 @@ export function CampaignHub({
   const [filterText, setFilterText] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [campaignId, setCampaignId] = useState<string>(CAMPAIGNS[0].id);
+  const [selectedGeneral, setSelectedGeneral] = useState<GeneralSpriteVariant>(
+    () => loadSelectedGeneralVariant(),
+  );
+  const selectedGeneralMeta = useMemo(
+    () => getGeneralMeta(selectedGeneral),
+    [selectedGeneral],
+  );
+  const handlePickGeneral = useCallback((variant: GeneralSpriteVariant) => {
+    setSelectedGeneral(variant);
+    saveSelectedGeneralVariant(variant);
+  }, []);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
@@ -588,6 +606,51 @@ export function CampaignHub({
               <div className="mt-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#8ba0b8]">
                 Terrain
               </div>
+            </div>
+          </div>
+
+          {/* 12-General Selector for Singleplayer / Campaign */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/75 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="font-display text-[10px] font-bold uppercase tracking-[0.12em] text-[#8ba0b8]">
+                Your General
+              </span>
+              <span
+                className="truncate text-[11px] font-bold"
+                style={{ color: selectedGeneralMeta.accentHex }}
+              >
+                {selectedGeneralMeta.name}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {GENERAL_ROSTER.map((gen) => {
+                const isSelectedGen = gen.variant === selectedGeneral;
+                return (
+                  <button
+                    key={gen.variant}
+                    type="button"
+                    onClick={() => handlePickGeneral(gen.variant)}
+                    title={`${gen.name} — ${gen.title}`}
+                    aria-pressed={isSelectedGen}
+                    className={`flex cursor-pointer flex-col items-center rounded-lg border px-1 py-1.5 transition-all ${
+                      isSelectedGen
+                        ? 'border-[#33a8ff] bg-[#102948] shadow-[0_0_12px_rgba(51,168,255,0.35)]'
+                        : 'border-white/10 bg-[#08111e]/85 hover:border-[#55c2ff]/60 hover:bg-[#0d1e34]'
+                    }`}
+                  >
+                    <img
+                      src={gen.portraitUrl}
+                      alt={gen.name}
+                      draggable={false}
+                      className="h-9 w-9 object-contain"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                    <span className="mt-0.5 w-full truncate text-center text-[9px] font-semibold text-[#dbe7f5]">
+                      {gen.name.split(' ')[0]}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

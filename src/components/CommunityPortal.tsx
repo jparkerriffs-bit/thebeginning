@@ -150,8 +150,8 @@ const LANDING_FEATURES: ReadonlyArray<{
   },
   {
     icon: Crown,
-    title: 'Eight Legendary Generals',
-    body: 'Black Wizard, Crimson Shaman, Sunlight Wizard, Green Wizard, Solar Warlord, Jade Oracle, Iron Dreadlord, and Jotunn God of Ice & Snow — each with distinct presence on the field.',
+    title: 'Twelve Legendary Generals',
+    body: 'Black Wizard, Crimson Shaman, Sunlight Wizard, Green Wizard, Solar Warlord, Jade Oracle, Iron Dreadlord, Jotunn God of Ice & Snow, Arcane Sage, Thor God of Thunder, Azure General, and Void Sovereign — each in crisp HD2X on the field.',
   },
   {
     icon: Wand2,

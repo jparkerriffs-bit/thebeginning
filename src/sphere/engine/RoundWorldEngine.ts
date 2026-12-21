@@ -2723,6 +2723,7 @@ export class RoundWorldEngine {
       envMapIntensity: 0.22,
       transparent: true,
       opacity: 0.85,
+      depthWrite: false,
       flatShading: false,
     });
     const wispCloudMat = new THREE.MeshStandardMaterial({
@@ -2734,6 +2735,7 @@ export class RoundWorldEngine {
       envMapIntensity: 0.2,
       transparent: true,
       opacity: 0.58,
+      depthWrite: false,
       flatShading: false,
     });
     this.mainCloudMat = mainCloudMat;
@@ -4334,8 +4336,13 @@ export class RoundWorldEngine {
       this._targetColor.lerp(this._color.set('#eef6ff'), Math.min(1, lightningFlash * 0.85));
     }
     this.currentCloudTint.lerp(this._targetColor, clamp(dt * 8.0, 0, 1));
-    const targetMainCloudOpacity = 0.64 + overcastBoost * 0.31;
-    const targetWispCloudOpacity = 0.42 + overcastBoost * 0.32;
+    const isRtsOverhead = this.rtsMode && this.cameraMode === 'orbit';
+    const targetMainCloudOpacity = isRtsOverhead
+      ? 0.44 + overcastBoost * 0.16
+      : 0.64 + overcastBoost * 0.31;
+    const targetWispCloudOpacity = isRtsOverhead
+      ? 0.28 + overcastBoost * 0.14
+      : 0.42 + overcastBoost * 0.32;
     if (this.mainCloudMat) {
       this.mainCloudMat.color.copy(this.currentCloudTint);
       this.mainCloudMat.opacity = THREE.MathUtils.damp(
@@ -5222,6 +5229,54 @@ export class RoundWorldEngine {
     const cloudDrift =
       0.014 * (1 + (this.weatherConfig.rain ? 0.55 : 0) + (this.weatherConfig.thunder ? 0.45 : 0));
     this.cloudPivot.rotation.y += dt * cloudDrift;
+
+    // Keep orbiting clouds cleanly clear of the active camera view so they frame the
+    // horizon without ever drifting across the island or clipping the camera lens.
+    if (this.cloudMeshes.length > 0) {
+      this.cloudPivot.updateMatrixWorld(false);
+      if (this.cameraMode === 'first-person') {
+        for (let i = 0; i < this.cloudMeshes.length; i++) {
+          this.cloudMeshes[i].visible = true;
+        }
+      } else {
+        const isRtsOverhead = this.rtsMode;
+        const camDir = this._v1.copy(this.camera.position).normalize();
+        const focusDir = this._v2.set(0, 1, 0).applyQuaternion(this.globeQuat).normalize();
+        const camForward = this._v3.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+        const corridorDepth = Math.max(this.camDist * 1.2, 70);
+        const corridorRadiusSq = 50 * 50;
+
+        for (let i = 0; i < this.cloudMeshes.length; i++) {
+          const cl = this.cloudMeshes[i];
+          cl.getWorldPosition(this._v4);
+          const distToCam = this._v4.distanceTo(this.camera.position);
+          if (isRtsOverhead) {
+            if (distToCam < 64) {
+              cl.visible = false;
+              continue;
+            }
+            const cloudDir = this._v5.copy(this._v4).normalize();
+            if (cloudDir.dot(focusDir) > 0.72 || cloudDir.dot(camDir) > 0.78) {
+              cl.visible = false;
+              continue;
+            }
+            const toCloud = this._v6.copy(this._v4).sub(this.camera.position);
+            const proj = toCloud.dot(camForward);
+            if (
+              proj > 0 &&
+              proj < corridorDepth &&
+              toCloud.lengthSq() - proj * proj < corridorRadiusSq
+            ) {
+              cl.visible = false;
+              continue;
+            }
+            cl.visible = true;
+          } else {
+            cl.visible = distToCam > 34;
+          }
+        }
+      }
+    }
 
     for (let i = 0; i < this.bannerCloths.length; i++) {
       this.bannerCloths[i].rotation.x = 0.05 + Math.sin(this.elapsed * 3.2 + i * 1.7) * 0.08;

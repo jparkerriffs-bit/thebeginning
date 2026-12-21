@@ -289,7 +289,7 @@ service cloud.firestore {
     function isValidStagingGenerals(generals) {
       return generals is list
         && generals.size() == 8
-        && generals.hasOnly(['', 'black_wizard', 'red', 'sunlight_wizard', 'green_wizard', 'solar_warlord', 'jade_oracle', 'iron_dreadlord', 'glacier_sovereign']);
+        && generals.hasOnly(['', 'black_wizard', 'red', 'sunlight_wizard', 'green_wizard', 'solar_warlord', 'jade_oracle', 'iron_dreadlord', 'glacier_sovereign', 'arcane_sage', 'thor', 'azure_general', 'void_sovereign']);
     }
 
     function isValidStagingBools(flags) {

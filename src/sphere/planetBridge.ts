@@ -152,17 +152,15 @@ function calibrateEntityMapping(level: LevelHeightmap): {
 function buildSphereSource(level: LevelHeightmap): ImportedHeightmapSource {
   const filename = level.filename || 'Custom Level';
   const lower = filename.toLowerCase();
-  const mapStyle = lower.includes('pressured')
-    ? ('pressured-point' as const)
-    : lower.includes('twin')
-      ? ('twin-spines' as const)
-      : lower.includes('crossroad')
-        ? ('crossroads' as const)
-        : lower.includes('atoll')
-          ? ('atoll-rings' as const)
-          : lower.includes('tactical') || lower.includes('minimap')
-            ? ('tactical-minimap' as const)
-            : ('generic' as const);
+  const mapStyle = lower.includes('twin')
+    ? ('twin-spines' as const)
+    : lower.includes('crossroad')
+      ? ('crossroads' as const)
+      : lower.includes('atoll')
+        ? ('atoll-rings' as const)
+        : lower.includes('tactical') || lower.includes('minimap')
+          ? ('tactical-minimap' as const)
+          : ('generic' as const);
 
   const { scale, zOffset } = calibrateEntityMapping(level);
   const bastionLevel: BastionLevelData = {
@@ -321,7 +319,10 @@ export function createPlanetBridge(
     x: number,
     z: number,
   ) => {
-    const aura = root.children.find((child) => child.name === 'SpellRangeAura');
+    const aura =
+      root.name === 'SpellRangeAura'
+        ? root
+        : root.children.find((child) => child.name === 'SpellRangeAura');
     if (!aura) return;
 
     const minX = -WORLD_HALF;

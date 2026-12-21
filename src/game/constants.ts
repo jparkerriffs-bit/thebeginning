@@ -416,7 +416,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     manaCost: 500,
     displayManaCost: 50000,
     durationDisplay: '5s',
-    maxCharges: 3,
+    maxCharges: 4,
     startingCharges: 0,
     rangeDisplay: 10,
     range: 14.5,
@@ -425,7 +425,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0xd4a838,
     accentColor: '#e8c456',
     summary:
-      'Unleashes a stinging insect swarm ("Vunaga") that flushes hidden enemies out of Huts and panics defenders.',
+      'Unleashes a stinging insect swarm ("Vunaga") lasting 5s that flushes occupants out of Huts & Towers and panics nearby followers without lethal damage.',
   },
   {
     id: 'landbridge',
@@ -463,7 +463,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0x74d8ff,
     accentColor: '#9cecff',
     summary:
-      'Long-range sky bolt ("Shoka") — 1-shots enemies & Generals on direct hit, splashes foes away, and ignites buildings.',
+      'Long-range sky bolt ("Shoka") — 1-shots enemies & Generals on direct hit, splashes foes away, burns trees, and ignites buildings.',
   },
   {
     id: 'tornado',
@@ -482,26 +482,26 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0x8cd8ff,
     accentColor: '#a6e4ff',
     summary:
-      'Conjures a roaming cyclone ("Joo-wai") lasting 7s that hurls enemies skyward and tears through rival huts.',
+      'Conjures a roaming cyclone ("Joo-wai") lasting 7s that hurls any units skyward, uproots trees, and tears through huts in its path.',
   },
   {
     id: 'flatten',
     name: 'Flatten',
-    incantation: 'Tusa',
+    incantation: 'Panheathu',
     hotkey: '0',
-    manaCost: 220,
-    displayManaCost: 22000,
+    manaCost: 1250,
+    displayManaCost: 125000,
     durationDisplay: 'Instant',
-    maxCharges: 4,
-    startingCharges: 1,
-    rangeDisplay: 13,
-    range: 17.5,
+    maxCharges: 3,
+    startingCharges: 0,
+    rangeDisplay: 8,
+    range: 12.0,
     effectRadius: 7.4,
     cooldown: 0.25,
     colorHex: 0xd8c37a,
     accentColor: '#e8d48c',
     summary:
-      'Instant Counter-Sculpt ("Tusa") — collapses narrow bridges right under enemy Shamans, or rapidly levels slopes & coastal sand.',
+      'Levels rugged hills & coastal shorelines ("Panheathu") into flat buildable land, or collapses narrow landbridges into the sea.',
   },
   {
     id: 'earthquake',
@@ -520,7 +520,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0xff5a26,
     accentColor: '#ff7d3b',
     summary:
-      'Land-only cataclysm ("Lakaii") — tears faults & leaves molten lava that kills buildability until the land cools and heals.',
+      'Land-only cataclysm ("Lakaii") — tears faults, collapses buildings, and leaves molten lava that kills buildability until cooled.',
   },
   {
     id: 'erode',
@@ -558,12 +558,12 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0xff6a2b,
     accentColor: '#ff8a4c',
     summary:
-      'Unleashes a 6s barrage of blazing meteors ("Firo") over a wide zone, knocking buildings down to building stage and scorching foes.',
+      'Unleashes a 6s barrage of blazing meteors ("Firo") over a wide zone — scorching units, burning trees, and knocking buildings down.',
   },
   {
     id: 'volcano',
     name: 'Volcano',
-    incantation: 'Vol-ka',
+    incantation: 'Paarataankaa',
     hotkey: '9',
     manaCost: 3500,
     displayManaCost: 350000,
@@ -577,7 +577,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0xff3b26,
     accentColor: '#ff6647',
     summary:
-      'Raises a volcanic hill ("Vol-ka") shooting fireballs, then pours molten lava ~4 planes all around — burning & destroying huts and leaving land unusable until cooled.',
+      'Land-only eruption ("Paarataankaa") — raises a volcanic peak shooting fireballs, then pours molten lava all around, destroying huts and leaving land unusable until cooled.',
   },
 ];
 

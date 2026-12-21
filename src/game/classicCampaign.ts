@@ -1,4 +1,4 @@
-import { LevelHeightmap } from './levelData';
+import { createDefaultLevelHeightmap, LevelHeightmap } from './levelData';
 import { CLASSIC_LEVEL_B64 } from './classicLevelData';
 import { CLASSIC_LEVEL_ENTITIES } from './classicLevelEntities';
 import {
@@ -75,5 +75,11 @@ const generateClassic = createCampaignHeightmapGenerator(CLASSIC_CONFIG);
  * only if bundled data is missing.
  */
 export function generateClassicWorldHeightmap(worldIndex: number): LevelHeightmap {
+  // World 17 ("Middle Ground", 0-based index 16) is synced 1:1 with Pressured Point
+  // on Bastions Ridge — exact same land, trees, and basic sprites with no premade
+  // buildings or scripts.
+  if (worldIndex === 16) {
+    return createDefaultLevelHeightmap('Middle Ground');
+  }
   return generateClassic(worldIndex);
 }

@@ -69,6 +69,7 @@ export interface WoodResourceSystem {
   getPileById: (pileId: string) => WoodPileNode | null;
   findNearestWoodSource: (
     from: THREE.Vector3,
+    opts?: { sustainable?: boolean; homePos?: THREE.Vector3 },
   ) => { kind: 'tree'; node: TreeNode } | { kind: 'pile'; node: WoodPileNode } | null;
   findNearestStandingTree: (
     from: THREE.Vector3,
@@ -738,22 +739,69 @@ export function createWoodResourceSystem(
   const getPileById = (pileId: string): WoodPileNode | null =>
     piles.get(pileId) ?? null;
 
-  const findNearestWoodSource = (from: THREE.Vector3) => {
+  const findNearestWoodSource = (
+    from: THREE.Vector3,
+    opts?: { sustainable?: boolean; homePos?: THREE.Vector3 },
+  ) => {
     let bestDist = Infinity;
     let best:
       | { kind: 'tree'; node: TreeNode }
       | { kind: 'pile'; node: WoodPileNode }
       | null = null;
 
-    // Slightly prioritize loose wood piles before they decay
+    // Prioritize loose wood piles before they decay
     for (const p of piles.values()) {
       if (p.woodCount <= 0) continue;
-      const d = from.distanceTo(p.position) * 0.72;
+      const d = from.distanceTo(p.position) * 0.68;
       if (d < bestDist) {
         bestDist = d;
         best = { kind: 'pile', node: p };
       }
     }
+
+    if (opts?.sustainable) {
+      // Human-like Populous tree farming: harvest standing trees with >= 2 logs so
+      // trees stay standing at 1 log and regrow +1 log every 68s instead of turning
+      // into 330s stumps!
+      for (const t of trees.values()) {
+        if (t.woodRemaining < 2) continue;
+        // Favor fuller 3-4 log trees slightly so the whole forest regrows in parallel
+        const weight = t.woodRemaining >= 3 ? 0.92 : 1.08;
+        const d = from.distanceTo(t.position) * weight;
+        if (d < bestDist) {
+          bestDist = d;
+          best = { kind: 'tree', node: t };
+        }
+      }
+      if (best && bestDist <= 82) {
+        return best;
+      }
+
+      // Emergency fallback: only chop a 1-log tree if zero 2+ log trees exist nearby,
+      // and always preserve at least 8 living standing trees near home as a permanent timber farm!
+      const anchor = opts.homePos ?? from;
+      let localLivingCount = 0;
+      for (const t of trees.values()) {
+        if (t.woodRemaining > 0 && anchor.distanceTo(t.position) <= 68) {
+          localLivingCount++;
+        }
+      }
+      if (localLivingCount > 8) {
+        for (const t of trees.values()) {
+          if (t.woodRemaining <= 0) continue;
+          // Prefer farther 1-log trees before touching the innermost grove
+          const homeDist = anchor.distanceTo(t.position);
+          const penalty = t.woodRemaining === 1 ? (homeDist < 22 ? 2.4 : 1.55) : 1.0;
+          const d = from.distanceTo(t.position) * penalty;
+          if (d < bestDist) {
+            bestDist = d;
+            best = { kind: 'tree', node: t };
+          }
+        }
+      }
+      return best;
+    }
+
     for (const t of trees.values()) {
       if (t.woodRemaining <= 0) continue;
       // Slightly prefer trees with > 1 log so auto-harvesters naturally avoid clear-cutting when fuller trees are nearby

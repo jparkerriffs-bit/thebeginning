@@ -126,6 +126,10 @@ const VALID_STAGING_GENERALS = new Set<string>([
   'jade_oracle',
   'iron_dreadlord',
   'glacier_sovereign',
+  'arcane_sage',
+  'thor',
+  'azure_general',
+  'void_sovereign',
 ]);
 
 export function generalVariantToTribeColor(
@@ -135,6 +139,7 @@ export function generalVariantToTribeColor(
     case 'red':
       return 'red';
     case 'sunlight_wizard':
+    case 'arcane_sage':
       return 'yellow';
     case 'green_wizard':
       return 'green';
@@ -143,9 +148,12 @@ export function generalVariantToTribeColor(
     case 'jade_oracle':
       return 'jade';
     case 'iron_dreadlord':
+    case 'void_sovereign':
       return 'dread';
     case 'glacier_sovereign':
+    case 'azure_general':
       return 'glacier';
+    case 'thor':
     case 'black_wizard':
     case 'blue':
     default:

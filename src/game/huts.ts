@@ -515,7 +515,7 @@ export interface HutSystem {
     elapsed: number,
     totalPopulation: number,
     onBreedKnight: (hut: HutEntity) => void,
-    onBreedEnemyKnight?: (hut: HutEntity) => void,
+    onBreedEnemyKnight?: (hut: HutEntity) => boolean | void,
     teamPopulations?: Partial<Record<BuildingTeam, number>>,
   ) => void;
   getActiveTrainingHutIds: () => string[];
@@ -4923,7 +4923,7 @@ export function createHutSystem(
     elapsed: number,
     totalPopulation: number,
     onBreedKnight: (hut: HutEntity) => void,
-    onBreedEnemyKnight?: (hut: HutEntity) => void,
+    onBreedEnemyKnight?: (hut: HutEntity) => boolean | void,
     teamPopulations?: Partial<Record<BuildingTeam, number>>,
   ) => {
     const dt = Math.min(delta, 0.08);
@@ -5164,7 +5164,8 @@ export function createHutSystem(
         const aiPop = liveTeamPop[hut.team];
         const aiPopCap = getTeamPopulationCap(hut.team);
         const maxEnemyCap = HUT_MAX_OCCUPANTS_BY_LEVEL[hut.stage];
-        const aiMult = getHutOccupantMultiplier(hut.enemyOccupants);
+        const maxPopHousingCap = HUT_POP_CAP_BONUS_BY_LEVEL[hut.stage];
+        const aiMult = getHutOccupantMultiplier(Math.min(maxEnemyCap, hut.enemyOccupants));
         const enemySprogReq = getSprogRequired(hut.stage, aiPop);
         if (aiPop < aiPopCap) {
           hut.sprogProgress += SPROG_UNITS_PER_SECOND * aiMult * dt;
@@ -5174,8 +5175,45 @@ export function createHutSystem(
               hut.enemyOccupants += 1;
               liveTeamPop[hut.team] += 1;
             } else {
-              liveTeamPop[hut.team] += 1;
-              onBreedEnemyKnight?.(hut);
+              const spawnedOutdoor = onBreedEnemyKnight?.(hut) === true;
+              if (spawnedOutdoor) {
+                liveTeamPop[hut.team] += 1;
+              } else {
+                // Outdoor follower cap full — house newly bred follower in another friendly hut or reserve up to full hut pop bonus (+3/+5/+7) so AI cleanly reaches 199 pop!
+                let housed = false;
+                for (const other of huts.values()) {
+                  if (
+                    other.team === hut.team &&
+                    other.kind === 'hut' &&
+                    other.stage !== 0 &&
+                    other.enemyOccupants < HUT_MAX_OCCUPANTS_BY_LEVEL[other.stage]
+                  ) {
+                    other.enemyOccupants += 1;
+                    liveTeamPop[hut.team] += 1;
+                    housed = true;
+                    break;
+                  }
+                }
+                if (!housed && hut.enemyOccupants < maxPopHousingCap) {
+                  hut.enemyOccupants += 1;
+                  liveTeamPop[hut.team] += 1;
+                  housed = true;
+                }
+                if (!housed) {
+                  for (const other of huts.values()) {
+                    if (
+                      other.team === hut.team &&
+                      other.kind === 'hut' &&
+                      other.stage !== 0 &&
+                      other.enemyOccupants < HUT_POP_CAP_BONUS_BY_LEVEL[other.stage]
+                    ) {
+                      other.enemyOccupants += 1;
+                      liveTeamPop[hut.team] += 1;
+                      break;
+                    }
+                  }
+                }
+              }
             }
           }
         }

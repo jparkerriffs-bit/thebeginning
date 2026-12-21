@@ -302,7 +302,11 @@ type SpriteKind =
   | 'solar_warlord'
   | 'jade_oracle'
   | 'iron_dreadlord'
-  | 'glacier_sovereign';
+  | 'glacier_sovereign'
+  | 'arcane_sage'
+  | 'thor'
+  | 'azure_general'
+  | 'void_sovereign';
 
 function playerToSpriteKind(player: LobbyPlayer): SpriteKind {
   if (player.iconId === 'creator') return 'creator'; // Black General
@@ -346,6 +350,7 @@ function rankToHutTeam(iconId: RankIconId): BuildingTeam {
     case 'warrior':
     case 'preacher':
       return 4;
+    case 'tribal_admin':
     default:
       return 1;
   }
@@ -518,7 +523,11 @@ function createUnifiedAtlasMap(): Map<SpriteKind, UnifiedAtlasEntry> {
       | 'solar_warlord'
       | 'jade_oracle'
       | 'iron_dreadlord'
-      | 'glacier_sovereign',
+      | 'glacier_sovereign'
+      | 'arcane_sage'
+      | 'thor'
+      | 'azure_general'
+      | 'void_sovereign',
     atlas: GeneralSpriteAtlas,
   ) => {
     const mat = new THREE.SpriteMaterial({
@@ -563,6 +572,10 @@ function createUnifiedAtlasMap(): Map<SpriteKind, UnifiedAtlasEntry> {
   registerGeneral('jade_oracle', createGeneralSpriteAtlas('jade_oracle', 'geometry'));
   registerGeneral('iron_dreadlord', createGeneralSpriteAtlas('iron_dreadlord', 'geometry'));
   registerGeneral('glacier_sovereign', createGeneralSpriteAtlas('glacier_sovereign', 'geometry'));
+  registerGeneral('arcane_sage', createGeneralSpriteAtlas('arcane_sage', 'geometry'));
+  registerGeneral('thor', createGeneralSpriteAtlas('thor', 'geometry'));
+  registerGeneral('azure_general', createGeneralSpriteAtlas('azure_general', 'geometry'));
+  registerGeneral('void_sovereign', createGeneralSpriteAtlas('void_sovereign', 'geometry'));
 
   return map;
 }
@@ -2625,34 +2638,21 @@ export function MatchMakerVillageCanvas({
                       const hostStaffRole = onlinePlayers.find(
                         (p) => p.uid === hut.slot1.uid,
                       )?.staffRole;
-                      const isStaffHost =
-                        hut.slot1.iconId === 'creator' ||
-                        hostStaffRole === 'admin' ||
-                        hostStaffRole === 'map_pack_admin' ||
-                        hostStaffRole === 'moderator';
-                      const hostIconId = isStaffHost
-                        ? 'admin'
-                        : resolveDisplayIconId(hut.slot1.iconId, hostStaffRole);
+                      const hostIconId = resolveDisplayIconId(
+                        hut.slot1.iconId,
+                        hostStaffRole,
+                      );
                       return (
                         <>
                           <RankIcon
                             iconId={hostIconId}
                             rankLabel={resolveDisplayRankLabel(
                               hut.slot1.rank,
-                              resolveDisplayIconId(
-                                hut.slot1.iconId,
-                                hostStaffRole,
-                              ),
+                              hostIconId,
                             )}
-                            size={13}
+                            size={15}
                           />
-                          <span
-                            className={
-                              isStaffHost
-                                ? RANK_TEXT_COLOR.admin
-                                : RANK_TEXT_COLOR[hostIconId]
-                            }
-                          >
+                          <span className={RANK_TEXT_COLOR[hostIconId]}>
                             {hut.slot1.displayName.slice(0, 14)}
                           </span>
                         </>
@@ -2695,14 +2695,9 @@ export function MatchMakerVillageCanvas({
             >
               <span
                 className={
-                  player.iconId === 'creator' ||
-                  player.staffRole === 'admin' ||
-                  player.staffRole === 'map_pack_admin' ||
-                  player.staffRole === 'moderator'
-                    ? RANK_TEXT_COLOR.admin
-                    : RANK_TEXT_COLOR[
-                        resolveDisplayIconId(player.iconId, player.staffRole)
-                      ]
+                  RANK_TEXT_COLOR[
+                    resolveDisplayIconId(player.iconId, player.staffRole)
+                  ]
                 }
               >
                 {player.displayName}

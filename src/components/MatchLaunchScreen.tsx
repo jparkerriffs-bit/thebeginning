@@ -16,6 +16,7 @@ import {
   GENERAL_ROSTER,
   GeneralSpriteVariant,
   getGeneralMeta,
+  saveSelectedGeneralVariant,
 } from '../game/generalSprites';
 import { containsBadWords } from '../services/chatModeration';
 import {
@@ -282,6 +283,7 @@ export function MatchLaunchScreen({
       setBusyAction(true);
       try {
         await selectStagingGeneral(hut.id, profile.uid, variant);
+        saveSelectedGeneralVariant(variant);
       } catch (err) {
         setErrorBanner(
           err instanceof Error ? err.message : 'Unable to select General.',
@@ -540,12 +542,12 @@ export function MatchLaunchScreen({
           </div>
         </section>
 
-        {/* CENTER SECTION: Exclusive 8-General Selector (matches uploaded selector style) */}
+        {/* CENTER SECTION: Exclusive 12-General Selector (4x3 grid) */}
         <section
           aria-label="Select Your General"
           className="flex shrink-0 flex-col justify-center rounded-lg border border-white/12 bg-[#070d17]/90 p-4 shadow-2xl backdrop-blur-md"
         >
-          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
             <div>
               <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#f4f7fb]">
                 SELECT YOUR GENERAL
@@ -573,7 +575,7 @@ export function MatchLaunchScreen({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {GENERAL_ROSTER.map((gen) => {
               const owner = ownerByVariant.get(gen.variant);
               const isMine = owner?.uid === profile.uid;
@@ -587,7 +589,7 @@ export function MatchLaunchScreen({
                   onClick={() => void handleSelectGeneral(gen.variant)}
                   aria-pressed={isMine}
                   aria-disabled={isTakenByOther}
-                  className={`relative flex flex-col items-center justify-center rounded-lg border-2 px-3 py-4 text-center transition-all ${
+                  className={`relative flex flex-col items-center justify-center rounded-lg border-2 px-2.5 py-3 text-center transition-all ${
                     isMine
                       ? 'border-[#33a8ff] bg-[#0c2440]/95 shadow-[0_0_18px_rgba(51,168,255,0.42)] cursor-pointer'
                       : isTakenByOther
@@ -613,7 +615,7 @@ export function MatchLaunchScreen({
                     src={gen.portraitUrl}
                     alt={gen.name}
                     draggable={false}
-                    className={`h-16 w-16 object-contain ${
+                    className={`h-14 w-14 object-contain ${
                       isTakenByOther ? 'grayscale' : ''
                     }`}
                     style={{ imageRendering: 'pixelated' }}

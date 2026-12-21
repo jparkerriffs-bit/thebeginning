@@ -215,17 +215,15 @@ function buildSpherePreviewSource(
 ): ImportedHeightmapSource {
   const filename = level.filename || fallbackName || 'Custom Level';
   const lower = filename.toLowerCase();
-  const mapStyle = lower.includes('pressured')
-    ? ('pressured-point' as const)
-    : lower.includes('twin')
-      ? ('twin-spines' as const)
-      : lower.includes('crossroad')
-        ? ('crossroads' as const)
-        : lower.includes('atoll')
-          ? ('atoll-rings' as const)
-          : lower.includes('tactical') || lower.includes('minimap')
-            ? ('tactical-minimap' as const)
-            : ('generic' as const);
+  const mapStyle = lower.includes('twin')
+    ? ('twin-spines' as const)
+    : lower.includes('crossroad')
+      ? ('crossroads' as const)
+      : lower.includes('atoll')
+        ? ('atoll-rings' as const)
+        : lower.includes('tactical') || lower.includes('minimap')
+          ? ('tactical-minimap' as const)
+          : ('generic' as const);
 
   const customTrees =
     level.entities?.trees && level.entities.trees.length > 0

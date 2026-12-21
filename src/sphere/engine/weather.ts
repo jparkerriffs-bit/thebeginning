@@ -79,14 +79,14 @@ export class SphericalWeatherSystem {
   private _tanB = new THREE.Vector3();
   private _up = new THREE.Vector3(0, 1, 0);
   private _fallbackAxis = new THREE.Vector3(1, 0, 0);
-  private readonly _rainBaseColor = new THREE.Color('#c8e6ff');
-  private readonly _snowBaseColor = new THREE.Color('#ffffff');
+  private readonly _rainBaseColor = new THREE.Color('#b6cce0');
+  private readonly _snowBaseColor = new THREE.Color('#f4f8ff');
 
   constructor(planetRadius: number, isSoftwareGl: boolean) {
     this.planetRadius = planetRadius;
     this.group.name = 'SphericalWeatherSystem';
 
-    // 1. Rain Streak Geometry & Shader
+    // 1. Rain Streak Geometry & Shader (realistic soft mist drops, varied length & opacity)
     const rainCount = isSoftwareGl ? 650 : 1700;
     const rainGeo = this.createRainGeometry(rainCount);
     this.rainMat = new THREE.ShaderMaterial({
@@ -101,17 +101,19 @@ export class SphericalWeatherSystem {
         uPlayerUp: { value: new THREE.Vector3(0, 1, 0) },
         uPlayerRight: { value: new THREE.Vector3(1, 0, 0) },
         uPlayerFwd: { value: new THREE.Vector3(0, 0, -1) },
-        uColor: { value: new THREE.Color('#c8e4ff') },
+        uColor: { value: new THREE.Color('#b6cce0') },
       },
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       vertexShader: /* glsl */ `
         attribute vec3 aDir;
         attribute vec3 aLocalOff;
         attribute float aPhase;
         attribute float aSpeed;
         attribute float aEnd;
+        attribute float aAlpha;
+        attribute float aLen;
 
         uniform float uTime;
         uniform float uRadius;
@@ -127,29 +129,36 @@ export class SphericalWeatherSystem {
 
         void main() {
           float fall = fract(aPhase + uTime * aSpeed);
-          float edgeFade = smoothstep(0.0, 0.14, fall) * smoothstep(1.0, 0.84, fall);
-          vAlpha = edgeFade * mix(0.88, 0.25, aEnd);
+          float edgeFade = smoothstep(0.0, 0.16, fall) * smoothstep(1.0, 0.80, fall);
+          float windGust = 0.14 + sin(uTime * 0.38 + aPhase * 6.2831) * 0.06;
 
           vec3 wp;
           if (uLocalMode < 0.5) {
             // Global orbital shell falling radially onto the sphere
             float bandH = max(24.0, uRadius * 0.21);
-            float streakLen = max(2.2, uRadius * 0.017);
+            float streakLen = max(1.15, uRadius * 0.0092) * aLen;
             float alt = (1.0 - fall) * bandH + 1.2 + aEnd * streakLen;
             vec3 tanWind = normalize(cross(abs(aDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), aDir));
-            wp = aDir * (uRadius + alt) + tanWind * (aEnd * streakLen * 0.22);
+            wp = aDir * (uRadius + alt) + tanWind * ((aEnd * streakLen + fall * 1.4) * windGust);
           } else {
-            // Dense local rain curtain aligned with planet-normal gravity
-            float streakLen = mix(1.65, 2.75, clamp((uLocalSpan - 46.0) / 70.0, 0.0, 1.0));
-            float h = (1.0 - fall) * uLocalHeight - 3.0 + aEnd * streakLen;
-            vec3 off = uPlayerRight * (aLocalOff.x * uLocalSpan)
-                     + uPlayerFwd * (aLocalOff.z * uLocalSpan)
+            // Calm, atmospheric local rain curtain aligned with planet-normal gravity
+            float streakLen = mix(0.76, 1.34, clamp((uLocalSpan - 46.0) / 70.0, 0.0, 1.0)) * aLen;
+            float h = (1.0 - fall) * uLocalHeight - 2.6 + aEnd * streakLen;
+            float drift = fall * uLocalHeight * windGust * 0.12;
+            vec3 off = uPlayerRight * (aLocalOff.x * uLocalSpan + drift)
+                     + uPlayerFwd * (aLocalOff.z * uLocalSpan + drift * 0.35)
                      + uPlayerUp * h
-                     + uPlayerRight * (aEnd * streakLen * 0.22);
+                     + uPlayerRight * (aEnd * streakLen * windGust);
             wp = uPlayerPos + off;
           }
 
-          gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+          vec4 mv = viewMatrix * vec4(wp, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float dist = max(1.0, -mv.z);
+          // Smooth near-camera and far-horizon attenuation so drops never pop or flash white
+          float distFade = smoothstep(5.5, 16.5, dist) * smoothstep(150.0, 38.0, dist);
+          // Crisp bright raindrop head tapering smoothly into a faint translucent trail
+          vAlpha = edgeFade * distFade * aAlpha * mix(0.86, 0.04, aEnd);
         }
       `,
       fragmentShader: /* glsl */ `
@@ -159,7 +168,7 @@ export class SphericalWeatherSystem {
 
         void main() {
           float a = vAlpha * uOpacity;
-          if (a < 0.01) discard;
+          if (a < 0.008) discard;
           gl_FragColor = vec4(uColor, a);
         }
       `,
@@ -170,7 +179,7 @@ export class SphericalWeatherSystem {
     this.rainLines.renderOrder = 10;
     this.group.add(this.rainLines);
 
-    // 2. Snowfall Points Geometry & Shader
+    // 2. Snowfall Points Geometry & Shader (gentle slow drift, natural size & opacity variety)
     const snowCount = isSoftwareGl ? 750 : 2200;
     const snowGeo = this.createSnowGeometry(snowCount);
     this.snowMat = new THREE.ShaderMaterial({
@@ -186,7 +195,7 @@ export class SphericalWeatherSystem {
         uPlayerUp: { value: new THREE.Vector3(0, 1, 0) },
         uPlayerRight: { value: new THREE.Vector3(1, 0, 0) },
         uPlayerFwd: { value: new THREE.Vector3(0, 0, -1) },
-        uColor: { value: new THREE.Color('#b8c8d8') },
+        uColor: { value: new THREE.Color('#eef5fc') },
       },
       transparent: true,
       depthWrite: false,
@@ -196,6 +205,8 @@ export class SphericalWeatherSystem {
         attribute float aPhase;
         attribute float aSpeed;
         attribute float aSize;
+        attribute float aAlpha;
+        attribute float aSpin;
 
         uniform float uTime;
         uniform float uRadius;
@@ -209,13 +220,19 @@ export class SphericalWeatherSystem {
         uniform vec3 uPlayerFwd;
 
         varying float vAlpha;
+        varying float vAngle;
+        varying float vDepthTint;
 
         void main() {
           float fall = fract(aPhase + uTime * aSpeed);
-          vAlpha = smoothstep(0.0, 0.16, fall) * smoothstep(1.0, 0.80, fall);
+          float edgeFade = smoothstep(0.0, 0.18, fall) * smoothstep(1.0, 0.78, fall);
 
-          float flutterA = sin(uTime * 1.65 + aPhase * 38.0);
-          float flutterB = cos(uTime * 1.25 + aPhase * 27.0);
+          // Lazy multi-frequency winter breeze sway
+          float flutterA = sin(uTime * 0.52 + aPhase * 34.0) * 0.72
+                         + sin(uTime * 0.24 + aPhase * 15.0) * 0.45;
+          float flutterB = cos(uTime * 0.41 + aPhase * 25.0) * 0.72
+                         + cos(uTime * 0.19 + aPhase * 11.0) * 0.40;
+          float windCarry = (fall - 0.5) * 3.4;
 
           vec3 wp;
           float basePtSize;
@@ -224,37 +241,52 @@ export class SphericalWeatherSystem {
             float alt = (1.0 - fall) * bandH + 1.5;
             vec3 t1 = normalize(cross(abs(aDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), aDir));
             vec3 t2 = cross(aDir, t1);
-            wp = aDir * (uRadius + alt) + (t1 * flutterA + t2 * flutterB) * (uRadius * 0.015);
-            basePtSize = aSize * 3.6;
+            wp = aDir * (uRadius + alt) + (t1 * flutterA + t2 * flutterB) * (uRadius * 0.011);
+            basePtSize = aSize * 2.1;
           } else {
-            float h = (1.0 - fall) * uLocalHeight - 2.5;
-            float drift = mix(1.45, 2.55, clamp((uLocalSpan - 42.0) / 70.0, 0.0, 1.0));
-            vec3 off = uPlayerRight * (aLocalOff.x * uLocalSpan + flutterA * drift)
-                     + uPlayerFwd * (aLocalOff.z * uLocalSpan + flutterB * drift)
+            float h = (1.0 - fall) * uLocalHeight - 2.4;
+            float drift = mix(1.35, 2.35, clamp((uLocalSpan - 42.0) / 70.0, 0.0, 1.0));
+            vec3 off = uPlayerRight * (aLocalOff.x * uLocalSpan + flutterA * drift + windCarry)
+                     + uPlayerFwd * (aLocalOff.z * uLocalSpan + flutterB * drift + windCarry * 0.35)
                      + uPlayerUp * h;
             wp = uPlayerPos + off;
-            basePtSize = aSize * mix(4.4, 5.4, clamp((uLocalSpan - 42.0) / 70.0, 0.0, 1.0));
+            basePtSize = aSize * mix(2.25, 2.95, clamp((uLocalSpan - 42.0) / 70.0, 0.0, 1.0));
           }
 
           vec4 mv = viewMatrix * vec4(wp, 1.0);
           gl_Position = projectionMatrix * mv;
-          float dist = max(6.0, -mv.z);
-          gl_PointSize = clamp((basePtSize * uPixelRatio * 140.0) / dist, 1.8, 9.5);
+          float dist = max(2.5, -mv.z);
+          float distFade = smoothstep(5.0, 14.5, dist) * smoothstep(140.0, 34.0, dist);
+          vAlpha = edgeFade * distFade * aAlpha;
+          vAngle = aPhase * 6.2831 + uTime * aSpin;
+          vDepthTint = clamp((dist - 14.0) / 75.0, 0.0, 1.0);
+          gl_PointSize = clamp((basePtSize * uPixelRatio * 96.0) / dist, 1.2, 5.6);
         }
       `,
       fragmentShader: /* glsl */ `
         uniform float uOpacity;
         uniform vec3 uColor;
         varying float vAlpha;
+        varying float vAngle;
+        varying float vDepthTint;
 
         void main() {
           vec2 c = gl_PointCoord - vec2(0.5);
           float r = length(c);
           if (r > 0.5) discard;
-          float soft = smoothstep(0.5, 0.10, r);
-          float a = soft * vAlpha * uOpacity;
-          if (a < 0.01) discard;
-          gl_FragColor = vec4(uColor, a);
+          // Soft rotating snowflake silhouette with Gaussian feathery halo (no hard white balls)
+          float s = sin(vAngle);
+          float cs = cos(vAngle);
+          vec2 rc = vec2(c.x * cs - c.y * s, c.x * s + c.y * cs);
+          float ang = atan(rc.y, rc.x);
+          float crystal = 0.84 + 0.16 * cos(ang * 6.0);
+          float gauss = exp(-r * r * 11.5);
+          float edge = smoothstep(0.5, 0.08, r);
+          float shape = mix(gauss, edge * crystal, 0.35) * edge;
+          float a = shape * vAlpha * uOpacity;
+          if (a < 0.008) discard;
+          vec3 col = mix(uColor, uColor * vec3(0.86, 0.92, 1.0), vDepthTint * 0.45);
+          gl_FragColor = vec4(col, a);
         }
       `,
     });
@@ -404,8 +436,8 @@ export class SphericalWeatherSystem {
           // haze reads as scattered mist, not a solid ring around the planet
           float n1 = vnoise(vDir * 2.6 + vec3(0.0, uTime * 0.02, 0.0));
           float n2 = vnoise(vDir * 6.5 + vec3(uTime * 0.012, 0.0, 0.0));
-          float patch = smoothstep(0.30, 0.78, n1 * 0.72 + n2 * 0.28);
-          float a = uOpacity * (0.05 + fres * 0.42) * patch;
+          float mistPatch = smoothstep(0.30, 0.78, n1 * 0.72 + n2 * 0.28);
+          float a = uOpacity * (0.05 + fres * 0.42) * mistPatch;
           if (a < 0.004) discard;
           gl_FragColor = vec4(uColor, a);
         }
@@ -428,6 +460,8 @@ export class SphericalWeatherSystem {
     const phases = new Float32Array(verts);
     const speeds = new Float32Array(verts);
     const ends = new Float32Array(verts);
+    const alphas = new Float32Array(verts);
+    const lens = new Float32Array(verts);
 
     let s = 1337;
     const rand = () => {
@@ -444,14 +478,16 @@ export class SphericalWeatherSystem {
       const dy = u;
       const dz = rHoriz * Math.sin(theta);
 
-      // Random disc point for local first-person rain curtain
+      // Random disc point for local rain curtain
       const lRad = Math.sqrt(rand());
       const lAng = rand() * Math.PI * 2;
       const lx = Math.cos(lAng) * lRad;
       const lz = Math.sin(lAng) * lRad;
 
       const phase = rand();
-      const speed = 0.95 + rand() * 0.65;
+      const speed = 0.36 + rand() * 0.24;
+      const alpha = 0.14 + Math.pow(rand(), 1.35) * 0.56;
+      const len = 0.55 + rand() * 0.65;
 
       for (let e = 0; e < 2; e++) {
         const vi = i * 2 + e;
@@ -466,6 +502,8 @@ export class SphericalWeatherSystem {
         phases[vi] = phase;
         speeds[vi] = speed;
         ends[vi] = e;
+        alphas[vi] = alpha;
+        lens[vi] = len;
       }
     }
 
@@ -476,6 +514,8 @@ export class SphericalWeatherSystem {
     geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
     geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
     geo.setAttribute('aEnd', new THREE.BufferAttribute(ends, 1));
+    geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
+    geo.setAttribute('aLen', new THREE.BufferAttribute(lens, 1));
     return geo;
   }
 
@@ -486,6 +526,8 @@ export class SphericalWeatherSystem {
     const phases = new Float32Array(count);
     const speeds = new Float32Array(count);
     const sizes = new Float32Array(count);
+    const alphas = new Float32Array(count);
+    const spins = new Float32Array(count);
 
     let s = 90210;
     const rand = () => {
@@ -508,8 +550,12 @@ export class SphericalWeatherSystem {
       localOffs[i * 3 + 2] = Math.sin(lAng) * lRad;
 
       phases[i] = rand();
-      speeds[i] = 0.14 + rand() * 0.16;
-      sizes[i] = 0.75 + rand() * 0.95;
+      speeds[i] = 0.042 + rand() * 0.056;
+      // Skewed natural distribution: mostly fine delicate flakes, only rare slightly larger soft flakes
+      sizes[i] = 0.36 + Math.pow(rand(), 2.2) * 0.84;
+      // Wide per-flake opacity range so flakes read with atmospheric depth instead of uniform white dots
+      alphas[i] = 0.14 + Math.pow(rand(), 1.55) * 0.68;
+      spins[i] = (rand() - 0.5) * 2.2;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -519,6 +565,8 @@ export class SphericalWeatherSystem {
     geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
     geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
     geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
+    geo.setAttribute('aSpin', new THREE.BufferAttribute(spins, 1));
     return geo;
   }
 
@@ -779,10 +827,10 @@ export class SphericalWeatherSystem {
     // Rain fade & uniform updates
     const targetRain = this.config.rain
       ? isFpLocal
-        ? 0.62
+        ? 0.42
         : isRtsLocal
-          ? 0.54
-          : 0.44
+          ? 0.36
+          : 0.3
       : 0;
     this.rainOpacity = THREE.MathUtils.damp(this.rainOpacity, targetRain, 2.2, dt);
     this.rainLines.visible = this.rainOpacity > 0.01;
@@ -803,10 +851,10 @@ export class SphericalWeatherSystem {
     // Snow fade & uniform updates
     const targetSnow = this.config.snow
       ? isFpLocal
-        ? 0.88
+        ? 0.72
         : isRtsLocal
-          ? 0.84
-          : 0.78
+          ? 0.66
+          : 0.58
       : 0;
     this.snowOpacity = THREE.MathUtils.damp(this.snowOpacity, targetSnow, 1.8, dt);
     this.snowPoints.visible = this.snowOpacity > 0.01;
@@ -863,41 +911,51 @@ export class SphericalWeatherSystem {
       this.boltLines.visible = false;
     }
 
-    // Storm cloud decks + ground haze: hover just above the top of the rain
-    // band over the storm focus so precipitation visibly falls out of cloud.
+    // Storm cloud decks + ground haze: only render overhead decks when viewing from
+    // first-person (looking up at the sky) or distant non-RTS orbit. In RTS overhead
+    // view the camera sits at cloud altitude looking down at the battlefield, so solid
+    // storm clouds and low haze shells directly above focusDir would obstruct the view.
     const stormAmount = this.rainOpacity;
-    if (stormAmount > 0.015 && (this.config.rain || this.config.thunder)) {
+    if (stormAmount > 0.015 && (this.config.rain || this.config.thunder) && !isRtsLocal) {
       const R = ctx.planetRadius;
-      const isLocalFocus = isLocal > 0.5;
-      // Storm center: the local rain anchor (player/RTS focus), or the
-      // camera-facing hemisphere for the global rain band.
+      const isLocalFocus = isFpLocal;
+      const camDir = this._v3.copy(ctx.cameraPos).normalize();
+      const camR = ctx.cameraPos.length();
       const focusDir = this._v1
-        .copy(isLocalFocus ? localUp : ctx.cameraPos)
+        .copy(isLocalFocus ? localUp : camDir)
         .normalize();
-      // Rain tops out ~uLocalHeight above the local anchor (plus streak
-      // length), and ~bandH + streakLen in the global shell — park the cloud
-      // deck just above that so streaks visibly fall out of the cloud base.
+      // Park storm deck cleanly above the precipitation band and away from camera radius.
       const cloudAlt = isLocalFocus
-        ? R + localHeightRain * 1.22 + 5
+        ? Math.max(R + localHeightRain * 1.45 + 14, camR + 24)
         : R + (Math.max(24, R * 0.21) + Math.max(2.2, R * 0.017) + 1.2) * 1.28;
-      const hazeAlt = isLocalFocus ? R + localHeightRain * 0.32 : R + 6 + R * 0.05;
+      const hazeAlt = isLocalFocus ? R + localHeightRain * 0.42 : R + 6 + R * 0.05;
 
       this.stormCloudGroup.visible = true;
-      this.stormCloudMat.opacity = Math.min(0.9, stormAmount * 1.9);
+      this.stormCloudMat.opacity = isLocalFocus
+        ? Math.min(0.62, stormAmount * 1.35)
+        : Math.min(0.55, stormAmount * 1.2);
       this.stormCloudMat.emissiveIntensity = 0.12 + this.lightningFlash * 1.2;
 
-      this.hazeMesh.visible = true;
-      this.hazeMesh.scale.setScalar(hazeAlt);
-      this.hazeMat.uniforms.uOpacity.value = stormAmount * 0.45;
-      this.hazeMat.uniforms.uTime.value = elapsed;
+      const showHaze = !isLocalFocus ? camR > hazeAlt + 22 : true;
+      this.hazeMesh.visible = showHaze;
+      if (showHaze) {
+        this.hazeMesh.scale.setScalar(hazeAlt);
+        this.hazeMat.uniforms.uOpacity.value = stormAmount * (isLocalFocus ? 0.22 : 0.26);
+        this.hazeMat.uniforms.uTime.value = elapsed;
+      }
 
-      const cloudUp = this._v3.copy(focusDir);
       for (const cl of this.stormClusters) {
-        this._q.setFromAxisAngle(cloudUp, elapsed * cl.drift + cl.phase);
+        this._q.setFromAxisAngle(focusDir, elapsed * cl.drift + cl.phase);
         const off = this._v4.copy(cl.offset).applyQuaternion(this._q).multiplyScalar(cl.spread);
         const dir = this._v2.copy(focusDir).add(off).normalize();
         cl.group.position.copy(dir).multiplyScalar(cloudAlt);
         cl.group.quaternion.setFromUnitVectors(this._up, dir);
+        if (!isLocalFocus) {
+          const distToCam = cl.group.position.distanceTo(ctx.cameraPos);
+          cl.group.visible = distToCam > 44 && dir.dot(camDir) < 0.88;
+        } else {
+          cl.group.visible = true;
+        }
       }
     } else {
       this.stormCloudGroup.visible = false;
