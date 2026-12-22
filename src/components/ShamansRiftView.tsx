@@ -10,13 +10,20 @@ import {
   Waves,
   Wind,
 } from 'lucide-react';
+import type { GeneralSpriteVariant } from '../game/generalSprites';
 import { ShamansRiftEngine } from '../game/shamansRift/engine';
-import { LANE_WAYPOINTS, RIFT_HALF_WORLD, RIFT_WORLD_SIZE } from '../game/shamansRift/terrain';
 import {
+  BLUE_BASE_POS,
+  JUNGLE_RIDGES,
+  LANE_WAYPOINTS,
+  OBJECTIVE_COORDS,
+  RED_BASE_POS,
+  RIFT_MAP_BOUNDS,
+} from '../game/shamansRift/terrain';
+import {
+  RIFT_SHAMAN_OPTIONS,
   RiftSpellId,
-  SHAMAN_STYLES,
   ShamansRiftHudSnapshot,
-  ShamanStyleId,
 } from '../game/shamansRift/types';
 
 interface ShamansRiftViewProps {
@@ -59,7 +66,7 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
     }
   }, []);
 
-  // Draw crisp 2D Tactical Minimap whenever HUD snapshot refreshes
+  // Draw crisp 2D Tactical Minimap using canonical RIFT_MAP_BOUNDS
   useEffect(() => {
     const canvas = minimapCanvasRef.current;
     if (!canvas || !hud) return;
@@ -68,18 +75,60 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
 
     const w = canvas.width;
     const h = canvas.height;
-    const toX = (wx: number) => ((wx + RIFT_HALF_WORLD) / RIFT_WORLD_SIZE) * w;
-    const toY = (wz: number) => ((wz + RIFT_HALF_WORLD) / RIFT_WORLD_SIZE) * h;
+    const spanX = RIFT_MAP_BOUNDS.maxX - RIFT_MAP_BOUNDS.minX;
+    const spanZ = RIFT_MAP_BOUNDS.maxZ - RIFT_MAP_BOUNDS.minZ;
+    const toX = (wx: number) => ((wx - RIFT_MAP_BOUNDS.minX) / spanX) * w;
+    const toY = (wz: number) => ((wz - RIFT_MAP_BOUNDS.minZ) / spanZ) * h;
 
-    // Ocean backdrop (deepens visually slightly on Tidal Surge)
-    ctx.fillStyle = hud.seaLevel >= 0.45 ? '#07243b' : '#0a2d47';
+    // Deep sky/ocean backdrop outside the floating Rift continent
+    ctx.fillStyle = '#0c2438';
     ctx.fillRect(0, 0, w, h);
 
-    // Draw the 3 narrow land lanes
+    // Lush Summoner's Rift rounded-square continent landmass
+    const landX = toX(-91);
+    const landY = toY(RIFT_MAP_BOUNDS.minZ + 11);
+    const landW = toX(91) - landX;
+    const landH = toY(RIFT_MAP_BOUNDS.maxZ - 11) - landY;
+    ctx.fillStyle = '#1f422b';
+    ctx.beginPath();
+    ctx.roundRect(landX, landY, landW, landH, 12);
+    ctx.fill();
+    ctx.strokeStyle = '#12281a';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Sculpted dark-green jungle ridges
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#142c1d';
+    ctx.lineWidth = 5;
+    for (const r of JUNGLE_RIDGES) {
+      ctx.beginPath();
+      ctx.moveTo(toX(r.ax), toY(r.az));
+      ctx.lineTo(toX(r.bx), toY(r.bz));
+      ctx.stroke();
+    }
+
+    // Iconic diagonal river (NW -> SE) & C-shaped Baron/Dragon Pits
+    ctx.strokeStyle = hud.seaLevelDelta >= 0.45 ? '#0e6996' : '#1b72a1';
+    ctx.lineWidth = 10.5;
+    ctx.beginPath();
+    ctx.moveTo(toX(-60), toY(OBJECTIVE_COORDS.swampAltar.z - 31));
+    ctx.lineTo(toX(60), toY(OBJECTIVE_COORDS.vault.z + 31));
+    ctx.stroke();
+
+    ctx.fillStyle = '#165f87';
+    ctx.beginPath();
+    ctx.arc(toX(OBJECTIVE_COORDS.swampAltar.x), toY(OBJECTIVE_COORDS.swampAltar.z), 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(toX(OBJECTIVE_COORDS.vault.x), toY(OBJECTIVE_COORDS.vault.z), 7.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Three Summoner's Rift dirt/stone lanes
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#335c3e';
-    ctx.lineWidth = 8.5;
+    ctx.strokeStyle = '#5f5b3f';
+    ctx.lineWidth = 6.2;
     (['top', 'mid', 'bot'] as const).forEach((lane) => {
       const pts = LANE_WAYPOINTS[lane];
       ctx.beginPath();
@@ -90,18 +139,17 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
       ctx.stroke();
     });
 
-    // Base islands
-    ctx.fillStyle = '#244b66';
+    // Stone Blue (SW) & Red (NE) Base Terraces
+    ctx.fillStyle = '#334d5c';
     ctx.beginPath();
-    ctx.arc(toX(-74), toY(74), 13, 0, Math.PI * 2);
+    ctx.arc(toX(BLUE_BASE_POS.x), toY(BLUE_BASE_POS.z), 17, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#632934';
+    ctx.fillStyle = '#5c333c';
     ctx.beginPath();
-    ctx.arc(toX(74), toY(-74), 13, 0, Math.PI * 2);
+    ctx.arc(toX(RED_BASE_POS.x), toY(RED_BASE_POS.z), 17, 0, Math.PI * 2);
     ctx.fill();
 
-    // Entities & Objectives
     for (const dot of hud.minimapDots) {
       const px = toX(dot.x);
       const py = toY(dot.z);
@@ -137,8 +185,8 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const u = (e.clientX - rect.left) / rect.width;
     const v = (e.clientY - rect.top) / rect.height;
-    const wx = u * RIFT_WORLD_SIZE - RIFT_HALF_WORLD;
-    const wz = v * RIFT_WORLD_SIZE - RIFT_HALF_WORLD;
+    const wx = RIFT_MAP_BOUNDS.minX + u * (RIFT_MAP_BOUNDS.maxX - RIFT_MAP_BOUNDS.minX);
+    const wz = RIFT_MAP_BOUNDS.minZ + v * (RIFT_MAP_BOUNDS.maxZ - RIFT_MAP_BOUNDS.minZ);
     engineRef.current?.panCameraTo(wx, wz);
   };
 
@@ -146,12 +194,12 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
     engineRef.current?.selectSpell(id);
   };
 
-  const handleStyleSelect = (styleId: ShamanStyleId) => {
-    engineRef.current?.setShamanStyle(styleId);
+  const handleShamanSelect = (variant: GeneralSpriteVariant) => {
+    engineRef.current?.setShamanVariant(variant);
   };
 
   return (
-    <div className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#081522] text-slate-100 select-none">
+    <div className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#3a6fa8] text-slate-100 select-none">
       {/* Full-Viewport Three.js Canvas */}
       <div
         ref={mountRef}
@@ -164,7 +212,7 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/90 p-6">
           <div className="max-w-md rounded-xl border border-red-400/30 bg-slate-900 p-6 text-center">
             <h2 className="font-display text-lg font-bold text-red-300">
-              WebGL Unavailable
+              Unable to Launch Shamans Rift
             </h2>
             <p className="mt-2 text-sm text-slate-300">{webglError}</p>
             <button
@@ -180,7 +228,7 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
 
       {hud && (
         <>
-          {/* TOP BAR: Mode Title, Scoreboard, Sea Level, Shaman Style, Reset Map & Exit */}
+          {/* TOP BAR */}
           <header className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3">
             <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-slate-950/75 px-3 py-2 backdrop-blur-md shadow-lg">
               <button
@@ -205,32 +253,32 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
 
               <div className="h-4 w-px bg-white/10" />
 
-              {/* Shaman Style Switcher */}
-              <div className="flex items-center gap-1.5" title="Customize Shaman Aspect">
+              {/* Authentic Shaman Sprite Picker */}
+              <div className="flex items-center gap-1.5" title="Switch Shaman Sprite">
                 <span className="text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
                   Shaman
                 </span>
-                {SHAMAN_STYLES.map((st) => {
-                  const active = hud.shamanStyle === st.id;
+                {RIFT_SHAMAN_OPTIONS.map((opt) => {
+                  const active = hud.shamanVariant === opt.variant;
                   return (
                     <button
-                      key={st.id}
+                      key={opt.variant}
                       type="button"
-                      onClick={() => handleStyleSelect(st.id)}
-                      title={`${st.name} — ${st.title}`}
+                      onClick={() => handleShamanSelect(opt.variant)}
+                      title={opt.name}
                       className={`h-4 w-4 rounded-sm border transition-transform cursor-pointer ${
                         active
-                          ? 'scale-110 border-white shadow-[0_0_8px_rgba(255,255,255,0.6)]'
+                          ? 'scale-110 border-white shadow-[0_0_8px_rgba(255,255,255,0.65)]'
                           : 'border-white/25 opacity-75 hover:opacity-100'
                       }`}
-                      style={{ backgroundColor: st.swatchCss }}
+                      style={{ backgroundColor: opt.swatchCss }}
                     />
                   );
                 })}
               </div>
             </div>
 
-            {/* Center Match Score & Sea Level */}
+            {/* Center Score & Sea Level */}
             <div className="pointer-events-auto flex items-center gap-4 rounded-lg border border-white/10 bg-slate-950/75 px-4 py-2 backdrop-blur-md shadow-lg">
               <div className="text-right">
                 <div className="text-[10px] font-semibold tracking-wider text-sky-400 uppercase">
@@ -247,11 +295,11 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                 </span>
                 <span
                   className={`flex items-center gap-1 font-mono-data tabular-nums text-[10px] font-semibold ${
-                    hud.seaLevel > 0.05 ? 'text-teal-300' : 'text-slate-400'
+                    hud.seaLevelDelta > 0.05 ? 'text-teal-300' : 'text-slate-400'
                   }`}
                 >
                   <Waves className="h-3 w-3" />
-                  Sea +{hud.seaLevel.toFixed(1)}m
+                  Sea +{hud.seaLevelDelta.toFixed(1)}m
                 </span>
               </div>
 
@@ -265,7 +313,7 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
               </div>
             </div>
 
-            {/* Top-Right Reset Map & Center Camera */}
+            {/* Top-Right Controls */}
             <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-white/10 bg-slate-950/75 p-1.5 backdrop-blur-md shadow-lg">
               <button
                 type="button"
@@ -307,7 +355,7 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
             </div>
           )}
 
-          {/* RIGHT SIDE: OBJECTIVE TIMERS (Click any row to pan camera) */}
+          {/* RIGHT SIDE: OBJECTIVE TIMERS */}
           <aside className="pointer-events-auto absolute right-3 top-20 w-[236px] rounded-lg border border-white/10 bg-slate-950/75 p-2.5 backdrop-blur-md shadow-xl">
             <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
               <span className="font-display text-[11px] font-bold tracking-wider text-slate-200 uppercase">
@@ -319,7 +367,6 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
             </div>
 
             <div className="mt-2 space-y-1.5 text-[11px]">
-              {/* Worship Stone Head */}
               <button
                 type="button"
                 onClick={() =>
@@ -341,7 +388,6 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                 </span>
               </button>
 
-              {/* Vault of Knowledge */}
               <button
                 type="button"
                 onClick={() =>
@@ -363,7 +409,6 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                 </span>
               </button>
 
-              {/* Swamp Altar */}
               <button
                 type="button"
                 onClick={() =>
@@ -385,7 +430,6 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                 </span>
               </button>
 
-              {/* Minor Buff Shrines */}
               <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                 <button
                   type="button"
@@ -441,16 +485,15 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                 </span>
               </div>
 
-              {/* Nexus Integrity */}
               <div className="space-y-1 border-t border-white/10 pt-1.5 text-[10px]">
                 <div className="flex justify-between">
-                  <span className="text-sky-300">Blue Reincarnation Site</span>
+                  <span className="text-sky-300">Blue General Spawn</span>
                   <span className="font-mono-data tabular-nums text-slate-200">
                     {hud.blueNexusHp}/{hud.blueNexusMaxHp}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-rose-300">Red Reincarnation Site</span>
+                  <span className="text-rose-300">Red General Spawn</span>
                   <span className="font-mono-data tabular-nums text-slate-200">
                     {hud.redNexusHp}/{hud.redNexusMaxHp}
                   </span>
@@ -477,9 +520,8 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
             </div>
           </div>
 
-          {/* BOTTOM-CENTER: SHAMAN MANA, HP & SPELL BAR (1-5) */}
+          {/* BOTTOM-CENTER: SHAMAN VITALS & SPELL BAR */}
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-col items-center gap-2 px-4">
-            {/* Active Jungle Buffs Strip */}
             {(hud.player.windBuffSec > 0 ||
               hud.player.earthBuffSec > 0 ||
               hud.player.tidalWavesLeft > 0 ||
@@ -512,7 +554,6 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
             )}
 
             <div className="pointer-events-auto w-full max-w-[600px] rounded-lg border border-white/12 bg-slate-950/82 p-2.5 backdrop-blur-md shadow-2xl">
-              {/* Vitals & Elevation Advantage Bar */}
               <div className="mb-2 grid grid-cols-12 items-center gap-2">
                 <div className="col-span-5">
                   <div className="mb-0.5 flex justify-between text-[10.5px] font-semibold">
@@ -553,7 +594,7 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                   title="High Ground Advantage: higher elevation increases attack range"
                 >
                   <div className="font-mono-data tabular-nums text-[10px] font-bold text-amber-300">
-                    Y {hud.player.elevation >= 0 ? `+${hud.player.elevation}` : hud.player.elevation}
+                    Elev {hud.player.elevation >= 0 ? `+${hud.player.elevation}` : hud.player.elevation}
                   </div>
                   <div className="font-mono-data tabular-nums text-[10px] text-slate-400">
                     Rng {hud.player.attackRange}
@@ -561,7 +602,6 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                 </div>
               </div>
 
-              {/* Spells 1-4 + Cataclysm Relic 5 */}
               <div className="grid grid-cols-5 gap-1.5">
                 {hud.spells.map((sp) => {
                   const isSelected = hud.activeSpell === sp.id;
@@ -616,14 +656,14 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
           {/* BOTTOM-RIGHT: COMPACT CONTROLS HINT */}
           <div className="pointer-events-none absolute bottom-3 right-3 hidden xl:block rounded-lg border border-white/10 bg-slate-950/72 px-3 py-2 text-[10.5px] leading-relaxed text-slate-300 backdrop-blur-md">
             <div>
-              <span className="font-semibold text-white">LMB</span> Move / Cast Spell
+              <span className="font-semibold text-white">LMB / RMB</span> Move · Cast Spell
             </div>
             <div>
-              <span className="font-semibold text-white">RMB Drag</span> Orbit Camera ·{' '}
+              <span className="font-semibold text-white">MMB Drag / Q-E</span> Orbit ·{' '}
               <span className="font-semibold text-white">Scroll</span> Zoom
             </div>
             <div>
-              <span className="font-semibold text-white">WASD</span> Pan ·{' '}
+              <span className="font-semibold text-white">WASD / Edge</span> Pan ·{' '}
               <span className="font-semibold text-white">1–5</span> Spells ·{' '}
               <span className="font-semibold text-white">Space</span> Center
             </div>
@@ -649,8 +689,8 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                 </h2>
                 <p className="mt-1.5 text-xs text-slate-300">
                   {hud.matchResult === 'victory'
-                    ? 'You shattered the Red Reincarnation Site and claimed the archipelago.'
-                    : 'Your Reincarnation Site fell to the Red Tribe.'}
+                    ? 'You shattered the Red General Spawn Reincarnation Site!'
+                    : 'Your General Spawn Reincarnation Site fell to the Red Tribe.'}
                 </p>
 
                 <div className="mt-4 grid grid-cols-3 gap-2 rounded-lg border border-white/10 bg-slate-950/60 p-3 font-mono-data tabular-nums text-xs">

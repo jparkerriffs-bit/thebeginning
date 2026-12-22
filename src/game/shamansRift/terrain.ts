@@ -1,25 +1,56 @@
 import * as THREE from 'three';
+import {
+  CELL_WORLD_SIZE_X,
+  CELL_WORLD_SIZE_Z,
+  createEmptyLevelEntities,
+  DEFAULT_SEA_LEVEL_WORD,
+  GRID_POINTS,
+  GRID_SIZE,
+  HEIGHTMAP_BYTE_LENGTH,
+  LEVEL1_CENTER_Z,
+  LevelHeightmap,
+  LevelTreePlacement,
+  WORLD_HALF,
+  WORLD_MIN_Z,
+  WORLD_NORTH_SHIFT,
+  WORLD_SPAN_X,
+  WORLD_SPAN_Z,
+} from '../levelData';
+import { createTerrainSystem, TerrainSystem } from '../terrain';
+import { createWaterTexture } from '../textures';
 import { RiftLane, RiftTeam } from './types';
 
-export const RIFT_WORLD_SIZE = 200;
-export const RIFT_HALF_WORLD = RIFT_WORLD_SIZE * 0.5;
-export const RIFT_GRID_SEGMENTS = 128;
-export const RIFT_GRID_VERTS = RIFT_GRID_SEGMENTS + 1;
 export const RIFT_EROSION_SECONDS = 45.0;
+export const RIFT_HEIGHT_SCALE = 0.0175;
+export const RIFT_BASE_SEA_WORD = DEFAULT_SEA_LEVEL_WORD; // 120 -> waterY = 2.1
+export const RIFT_BASE_WATER_Y = RIFT_BASE_SEA_WORD * RIFT_HEIGHT_SCALE;
 
-export const BLUE_BASE_POS = { x: -74, z: 74 } as const;
-export const RED_BASE_POS = { x: 74, z: -74 } as const;
+// All coordinates centered around (0, LEVEL1_CENTER_Z = -38) inside the real game world
+const CZ = LEVEL1_CENTER_Z;
 
+export const RIFT_MAP_BOUNDS = {
+  minX: -102,
+  maxX: 102,
+  minZ: CZ - 102,
+  maxZ: CZ + 102,
+} as const;
+
+// Classic diagonal Summoner's Rift base corners (Blue SW, Red NE)
+export const BLUE_BASE_POS = { x: -67, z: CZ + 67 } as const;
+export const RED_BASE_POS = { x: 67, z: CZ - 67 } as const;
+
+// Classic River Pits (NW Baron-style Swamp Altar, SE Dragon-style Vault) & 4-Quadrant Jungle Objectives
 export const OBJECTIVE_COORDS = {
-  stoneHead: { x: -20, z: -20 },
-  vault: { x: 20, z: 20 },
-  swampAltar: { x: -46, z: -12 },
-  windTotem: { x: 46, z: 12 },
-  earthShrine: { x: -8, z: -50 },
+  swampAltar: { x: -29, z: CZ - 29 }, // NW C-shaped River Pit
+  vault: { x: 29, z: CZ + 29 }, // SE C-shaped River Pit
+  stoneHead: { x: -14, z: CZ - 14 }, // Mid-NW River Shrine
+  windTotem: { x: -45, z: CZ + 10 }, // Blue Top-Jungle Buff Clearing
+  earthShrine: { x: 10, z: CZ + 45 }, // Blue Bot-Jungle Buff Clearing
   wildmenCamps: [
-    { x: -44, z: 22 },
-    { x: 44, z: -22 },
-    { x: 10, z: 50 },
+    { x: -45, z: CZ - 14 }, // West Jungle Camp
+    { x: -16, z: CZ + 45 }, // South Jungle Camp
+    { x: 16, z: CZ - 45 }, // North Jungle Camp
+    { x: 45, z: CZ + 14 }, // East Jungle Camp
   ],
 } as const;
 
@@ -27,67 +58,121 @@ export interface TowerSiteSpec {
   id: string;
   team: RiftTeam;
   lane: RiftLane;
-  tier: 1 | 2;
+  tier: 1 | 2 | 3;
   x: number;
   z: number;
 }
 
+// 9 Blue + 9 Red Guard Towers: Tier 1 (Outer), Tier 2 (Inner), Tier 3 (Base Gate)
 export const TOWER_SITES: readonly TowerSiteSpec[] = [
-  // Blue Top
-  { id: 'blue_top_2', team: 'blue', lane: 'top', tier: 2, x: -75, z: 22 },
-  { id: 'blue_top_1', team: 'blue', lane: 'top', tier: 1, x: -73, z: -28 },
-  // Red Top
-  { id: 'red_top_1', team: 'red', lane: 'top', tier: 1, x: -24, z: -72 },
-  { id: 'red_top_2', team: 'red', lane: 'top', tier: 2, x: 24, z: -74 },
+  // Blue Top (West edge going North)
+  { id: 'blue_top_3', team: 'blue', lane: 'top', tier: 3, x: -75, z: CZ + 38 },
+  { id: 'blue_top_2', team: 'blue', lane: 'top', tier: 2, x: -77, z: CZ + 6 },
+  { id: 'blue_top_1', team: 'blue', lane: 'top', tier: 1, x: -76, z: CZ - 34 },
+  // Red Top (North edge going West)
+  { id: 'red_top_1', team: 'red', lane: 'top', tier: 1, x: -34, z: CZ - 76 },
+  { id: 'red_top_2', team: 'red', lane: 'top', tier: 2, x: 6, z: CZ - 77 },
+  { id: 'red_top_3', team: 'red', lane: 'top', tier: 3, x: 38, z: CZ - 75 },
 
-  // Blue Mid
-  { id: 'blue_mid_2', team: 'blue', lane: 'mid', tier: 2, x: -45, z: 45 },
-  { id: 'blue_mid_1', team: 'blue', lane: 'mid', tier: 1, x: -21, z: 21 },
-  // Red Mid
-  { id: 'red_mid_1', team: 'red', lane: 'mid', tier: 1, x: 21, z: -21 },
-  { id: 'red_mid_2', team: 'red', lane: 'mid', tier: 2, x: 45, z: -45 },
+  // Blue Mid (SW -> NE diagonal)
+  { id: 'blue_mid_3', team: 'blue', lane: 'mid', tier: 3, x: -46, z: CZ + 46 },
+  { id: 'blue_mid_2', team: 'blue', lane: 'mid', tier: 2, x: -32, z: CZ + 32 },
+  { id: 'blue_mid_1', team: 'blue', lane: 'mid', tier: 1, x: -17, z: CZ + 17 },
+  // Red Mid (NE -> SW diagonal)
+  { id: 'red_mid_1', team: 'red', lane: 'mid', tier: 1, x: 17, z: CZ - 17 },
+  { id: 'red_mid_2', team: 'red', lane: 'mid', tier: 2, x: 32, z: CZ - 32 },
+  { id: 'red_mid_3', team: 'red', lane: 'mid', tier: 3, x: 46, z: CZ - 46 },
 
-  // Blue Bot
-  { id: 'blue_bot_2', team: 'blue', lane: 'bot', tier: 2, x: -24, z: 74 },
-  { id: 'blue_bot_1', team: 'blue', lane: 'bot', tier: 1, x: 24, z: 72 },
-  // Red Bot
-  { id: 'red_bot_1', team: 'red', lane: 'bot', tier: 1, x: 73, z: 28 },
-  { id: 'red_bot_2', team: 'red', lane: 'bot', tier: 2, x: 75, z: -22 },
+  // Blue Bot (South edge going East)
+  { id: 'blue_bot_3', team: 'blue', lane: 'bot', tier: 3, x: -38, z: CZ + 75 },
+  { id: 'blue_bot_2', team: 'blue', lane: 'bot', tier: 2, x: -6, z: CZ + 77 },
+  { id: 'blue_bot_1', team: 'blue', lane: 'bot', tier: 1, x: 34, z: CZ + 76 },
+  // Red Bot (East edge going South)
+  { id: 'red_bot_1', team: 'red', lane: 'bot', tier: 1, x: 76, z: CZ + 34 },
+  { id: 'red_bot_2', team: 'red', lane: 'bot', tier: 2, x: 77, z: CZ - 6 },
+  { id: 'red_bot_3', team: 'red', lane: 'bot', tier: 3, x: 75, z: CZ - 38 },
 ];
 
 export const LANE_WAYPOINTS: Record<RiftLane, ReadonlyArray<{ x: number; z: number }>> = {
   top: [
-    { x: -74, z: 74 },
-    { x: -76, z: 38 },
-    { x: -75, z: 0 },
-    { x: -74, z: -46 },
-    { x: -64, z: -66 },
-    { x: -44, z: -74 },
-    { x: 0, z: -74 },
-    { x: 42, z: -75 },
-    { x: 74, z: -74 },
+    { x: -67, z: CZ + 67 },
+    { x: -75, z: CZ + 42 },
+    { x: -77, z: CZ + 0 },
+    { x: -76, z: CZ - 48 },
+    { x: -69, z: CZ - 69 },
+    { x: -48, z: CZ - 76 },
+    { x: 0, z: CZ - 77 },
+    { x: 42, z: CZ - 75 },
+    { x: 67, z: CZ - 67 },
   ],
   mid: [
-    { x: -74, z: 74 },
-    { x: -50, z: 50 },
-    { x: -24, z: 24 },
-    { x: 0, z: 0 },
-    { x: 24, z: -24 },
-    { x: 50, z: -50 },
-    { x: 74, z: -74 },
+    { x: -67, z: CZ + 67 },
+    { x: -46, z: CZ + 46 },
+    { x: -24, z: CZ + 24 },
+    { x: 0, z: CZ + 0 },
+    { x: 24, z: CZ - 24 },
+    { x: 46, z: CZ - 46 },
+    { x: 67, z: CZ - 67 },
   ],
   bot: [
-    { x: -74, z: 74 },
-    { x: -42, z: 75 },
-    { x: 0, z: 74 },
-    { x: 44, z: 74 },
-    { x: 64, z: 66 },
-    { x: 74, z: 46 },
-    { x: 75, z: 0 },
-    { x: 76, z: -38 },
-    { x: 74, z: -74 },
+    { x: -67, z: CZ + 67 },
+    { x: -42, z: CZ + 75 },
+    { x: 0, z: CZ + 77 },
+    { x: 48, z: CZ + 76 },
+    { x: 69, z: CZ + 69 },
+    { x: 76, z: CZ + 48 },
+    { x: 77, z: CZ + 0 },
+    { x: 75, z: CZ - 42 },
+    { x: 67, z: CZ - 67 },
   ],
 };
+
+// Sculpted Summoner's Rift Jungle Terrain Ridge Walls (capsule segments raising rocky forest dividers)
+export interface RiftRidgeSegment {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  width: number;
+  heightWord: number;
+}
+
+export const JUNGLE_RIDGES: readonly RiftRidgeSegment[] = [
+  // Blue Top-Jungle dividers (around Wind Totem & West Wildmen Camp)
+  { ax: -61, az: CZ + 18, bx: -54, bz: CZ - 6, width: 4.0, heightWord: 318 },
+  { ax: -35, az: CZ + 20, bx: -28, bz: CZ + 5, width: 3.8, heightWord: 315 },
+  { ax: -60, az: CZ - 28, bx: -45, bz: CZ - 38, width: 3.8, heightWord: 312 },
+  { ax: -36, az: CZ - 4, bx: -24, bz: CZ - 10, width: 3.4, heightWord: 300 },
+
+  // Blue Bot-Jungle dividers (around Earth Spirit Shrine & South Wildmen Camp)
+  { ax: -18, az: CZ + 61, bx: 6, bz: CZ + 54, width: 4.0, heightWord: 318 },
+  { ax: -20, az: CZ + 35, bx: -5, bz: CZ + 28, width: 3.8, heightWord: 315 },
+  { ax: 28, az: CZ + 60, bx: 38, bz: CZ + 45, width: 3.8, heightWord: 312 },
+  { ax: 4, az: CZ + 36, bx: 10, bz: CZ + 24, width: 3.4, heightWord: 300 },
+
+  // Red Top-Jungle dividers (mirror of Blue Bot-Jungle)
+  { ax: 18, az: CZ - 61, bx: -6, bz: CZ - 54, width: 4.0, heightWord: 318 },
+  { ax: 20, az: CZ - 35, bx: 5, bz: CZ - 28, width: 3.8, heightWord: 315 },
+  { ax: -28, az: CZ - 60, bx: -38, bz: CZ - 45, width: 3.8, heightWord: 312 },
+  { ax: -4, az: CZ - 36, bx: -10, bz: CZ - 24, width: 3.4, heightWord: 300 },
+
+  // Red Bot-Jungle dividers (mirror of Blue Top-Jungle)
+  { ax: 61, az: CZ - 18, bx: 54, bz: CZ + 6, width: 4.0, heightWord: 318 },
+  { ax: 35, az: CZ - 20, bx: 28, bz: CZ - 5, width: 3.8, heightWord: 315 },
+  { ax: 60, az: CZ + 28, bx: 45, bz: CZ + 38, width: 3.8, heightWord: 312 },
+  { ax: 36, az: CZ + 4, bx: 24, bz: CZ + 10, width: 3.4, heightWord: 300 },
+];
+
+// Elevation word constants (relative to seaLevelWord = 120, 1m = ~57.14 words)
+const WORD_DEEP_ABYSS = 6; // Outer sky-island ocean abyss
+const WORD_RIVER_BED = 98; // Shallow glistening diagonal river (-0.38m below waterY)
+const WORD_LANE = 192; // Smooth grassy/earthen lane & jungle floor (+1.26m above waterY)
+const WORD_JUNGLE_FLOOR = 198; // Slightly undulating lush forest floor
+const WORD_BASE_TERRACE = 236; // Elevated Blue & Red base plateaus (+2.03m above waterY)
+const WORD_BASE_WALL = 330; // Sculpted base rampart walls separating base & jungle
+const WORD_RIM_CLIFF = 326; // Forested outer rim cliffs bordering Top & Bot lanes
+const WORD_PIT_WALL = 342; // Iconic C-shaped Baron & Dragon pit cliff walls
+const WORD_TOWER_MOUND = 296; // Subtle High-Ground Drum Tower plinths (+3.1m above waterY, +1.8m above lane)
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -127,284 +212,425 @@ function distToPolyline(
   return minD;
 }
 
-// Deterministic lightweight organic noise for coastal contours
-function hashNoise(x: number, z: number): number {
+function organicNoise(x: number, z: number): number {
   return (
-    Math.sin(x * 0.085 + z * 0.04) * 0.45 +
-    Math.cos(x * 0.045 - z * 0.092) * 0.35 +
-    Math.sin((x + z) * 0.14) * 0.2
+    Math.sin(x * 0.075 + z * 0.045) * 0.45 +
+    Math.cos(x * 0.05 - z * 0.085) * 0.35 +
+    Math.sin((x - z) * 0.13) * 0.2
   );
 }
 
-// Shallow river fords (y = -0.3) linking the three narrow lanes & neutral islands
-const SHALLOW_FORDS: ReadonlyArray<readonly [{ x: number; z: number }, { x: number; z: number }]> = [
-  // Stone Head island fords (connects Top <-> Stone Head <-> Mid)
-  [{ x: -74, z: -24 }, { x: -46, z: -12 }],
-  [{ x: -46, z: -12 }, { x: -20, z: -20 }],
-  [{ x: -20, z: -20 }, { x: 0, z: 0 }],
-  [{ x: -20, z: -20 }, { x: -8, z: -50 }],
-  [{ x: -8, z: -50 }, { x: -16, z: -74 }],
-  // Vault of Knowledge & Wind Totem fords (connects Mid <-> Vault <-> Bot)
-  [{ x: 0, z: 0 }, { x: 20, z: 20 }],
-  [{ x: 20, z: 20 }, { x: 46, z: 12 }],
-  [{ x: 46, z: 12 }, { x: 74, z: 24 }],
-  [{ x: 20, z: 20 }, { x: 10, z: 50 }],
-  [{ x: 10, z: 50 }, { x: 18, z: 74 }],
-  // Wildmen camp connectors
-  [{ x: -44, z: 22 }, { x: -74, z: 16 }],
-  [{ x: -44, z: 22 }, { x: -34, z: 34 }],
-  [{ x: -44, z: 22 }, { x: -46, z: -12 }],
-  [{ x: 44, z: -22 }, { x: 74, z: -16 }],
-  [{ x: 44, z: -22 }, { x: 34, z: -34 }],
-  [{ x: 44, z: -22 }, { x: 46, z: 12 }],
-];
-
-interface IslandSpec {
-  x: number;
-  z: number;
-  radius: number;
-  height: number;
-  swamp?: boolean;
+/** Signed distance to a rounded square centered at (0, CZ) with half-size H and corner radius R. */
+function sdRoundedSquare(wx: number, wz: number, halfSize: number, cornerRadius: number): number {
+  const qx = Math.abs(wx) - (halfSize - cornerRadius);
+  const qz = Math.abs(wz - CZ) - (halfSize - cornerRadius);
+  const out = Math.hypot(Math.max(qx, 0), Math.max(qz, 0));
+  const inn = Math.min(Math.max(qx, qz), 0);
+  return out + inn - cornerRadius;
 }
 
-const NEUTRAL_ISLANDS: readonly IslandSpec[] = [
-  { x: OBJECTIVE_COORDS.stoneHead.x, z: OBJECTIVE_COORDS.stoneHead.z, radius: 10.5, height: 1.35 },
-  { x: OBJECTIVE_COORDS.vault.x, z: OBJECTIVE_COORDS.vault.z, radius: 10.2, height: 1.25 },
-  { x: OBJECTIVE_COORDS.swampAltar.x, z: OBJECTIVE_COORDS.swampAltar.z, radius: 12.2, height: 0.95, swamp: true },
-  { x: OBJECTIVE_COORDS.windTotem.x, z: OBJECTIVE_COORDS.windTotem.z, radius: 9.2, height: 1.15 },
-  { x: OBJECTIVE_COORDS.earthShrine.x, z: OBJECTIVE_COORDS.earthShrine.z, radius: 9.2, height: 1.2 },
-  ...OBJECTIVE_COORDS.wildmenCamps.map((c) => ({ x: c.x, z: c.z, radius: 8.6, height: 0.95 })),
-];
+/**
+ * Generates an authentic Summoner's Rift 256x256 Populous LevelHeightmap:
+ * - Solid lush rounded-square floating continent framed by steep sky-island cliffs
+ * - Single iconic diagonal river (NW -> SE) with shallow water & Mid crossing
+ * - Two C-shaped carved river pits (NW Swamp Altar / Baron Pit, SE Vault / Dragon Pit)
+ * - Raised SW Blue & NE Red base plateaus bordered by gated rampart walls
+ * - Sculpted 4-quadrant jungle ridges separating clearings & winding paths
+ */
+export function createShamansRiftLevelMap(): LevelHeightmap {
+  const buffer = new ArrayBuffer(HEIGHTMAP_BYTE_LENGTH);
+  const words = new Uint16Array(buffer);
+  const view = new DataView(buffer);
+  let maxWord = RIFT_BASE_SEA_WORD + 120;
 
-export class ShamansRiftTerrain {
-  readonly mesh: THREE.Mesh;
-  readonly waterMesh: THREE.Mesh;
-  readonly geometry: THREE.PlaneGeometry;
-  readonly waterGeometry: THREE.PlaneGeometry;
+  const baseGates = [
+    // Blue Base 3 Gates (Top, Mid, Bot)
+    { x: -75, z: CZ + 40 },
+    { x: -46, z: CZ + 46 },
+    { x: -40, z: CZ + 75 },
+    // Red Base 3 Gates (Top, Mid, Bot)
+    { x: 40, z: CZ - 75 },
+    { x: 46, z: CZ - 46 },
+    { x: 75, z: CZ - 40 },
+  ];
 
-  readonly baseHeights: Float32Array;
-  readonly heights: Float32Array;
-  readonly modifiedAt: Float32Array;
-  readonly modifiedFrom: Float32Array;
-  readonly scorchMask: Float32Array;
+  const clearings = [
+    OBJECTIVE_COORDS.windTotem,
+    OBJECTIVE_COORDS.earthShrine,
+    ...OBJECTIVE_COORDS.wildmenCamps,
+    { x: 45, z: CZ - 10 }, // Mirror Red Bot-Jungle clearing
+    { x: -10, z: CZ - 45 }, // Mirror Red Top-Jungle clearing
+  ];
 
-  waterLevel = 0;
-  private targetWaterLevel = 0;
-  private dirty = false;
-  private waterBaseY: Float32Array;
-  private waterAnimAccum = 0;
+  for (let gz = 0; gz < GRID_SIZE; gz++) {
+    const wz = gz * CELL_WORLD_SIZE_Z + WORLD_MIN_Z;
+    const row = gz * GRID_SIZE;
+    for (let gx = 0; gx < GRID_SIZE; gx++) {
+      const wx = gx * CELL_WORLD_SIZE_X - WORLD_HALF;
+      const n = organicNoise(wx, wz);
 
-  constructor() {
-    this.geometry = new THREE.PlaneGeometry(
-      RIFT_WORLD_SIZE,
-      RIFT_WORLD_SIZE,
-      RIFT_GRID_SEGMENTS,
-      RIFT_GRID_SEGMENTS,
-    );
-    this.geometry.rotateX(-Math.PI / 2);
+      // 1. Rounded-Square Floating Rift Continent Mask
+      const sdMap = sdRoundedSquare(wx, wz, 92, 16) + n * 1.3;
+      const continentMask = 1 - smoothstep(-1.5, 7.5, sdMap);
 
-    const count = RIFT_GRID_VERTS * RIFT_GRID_VERTS;
-    this.baseHeights = new Float32Array(count);
-    this.heights = new Float32Array(count);
-    this.modifiedAt = new Float32Array(count);
-    this.modifiedFrom = new Float32Array(count);
-    this.scorchMask = new Float32Array(count);
-    this.modifiedAt.fill(-9999);
+      if (continentMask <= 0.001) {
+        const idx = row + gx;
+        words[idx] = WORD_DEEP_ABYSS;
+        view.setUint16(idx * 2, WORD_DEEP_ABYSS, true);
+        continue;
+      }
 
-    const colors = new Float32Array(count * 3);
-    this.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      // Base lush continent elevation
+      let w = WORD_JUNGLE_FLOOR + n * 6;
 
-    this.generateBaseArchipelago();
+      // 2. Outer Forested Perimeter Rim Cliffs (between lanes and floating drop-off)
+      const rimBand = smoothstep(-10.5, -5.5, sdMap) * (1 - smoothstep(-1.0, 3.0, sdMap));
+      if (rimBand > 0.001) {
+        w = Math.max(w, w + (WORD_RIM_CLIFF + n * 16 - w) * rimBand);
+      }
 
-    const terrainMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.88,
-      metalness: 0.04,
-      flatShading: false,
-    });
-    this.mesh = new THREE.Mesh(this.geometry, terrainMat);
-    this.mesh.receiveShadow = true;
-    this.mesh.castShadow = true;
-    this.mesh.name = 'shamans_rift_terrain';
+      // 3. Elevated Blue (SW) & Red (NE) Base Terraces + Curved Rampart Walls with 3 Gates
+      const dBlue = Math.hypot(wx - BLUE_BASE_POS.x, wz - BLUE_BASE_POS.z);
+      const dRed = Math.hypot(wx - RED_BASE_POS.x, wz - RED_BASE_POS.z);
 
-    // Animated translucent ocean plane at y = 0
-    this.waterGeometry = new THREE.PlaneGeometry(280, 280, 56, 56);
-    this.waterGeometry.rotateX(-Math.PI / 2);
-    const waterPos = this.waterGeometry.attributes.position as THREE.BufferAttribute;
-    this.waterBaseY = new Float32Array(waterPos.count);
-    for (let i = 0; i < waterPos.count; i++) {
-      this.waterBaseY[i] = waterPos.getY(i);
+      const blueBaseMask = 1 - smoothstep(26.5, 32.5, dBlue);
+      const redBaseMask = 1 - smoothstep(26.5, 32.5, dRed);
+      const anyBaseMask = Math.max(blueBaseMask, redBaseMask);
+      if (anyBaseMask > 0.001) {
+        w = w * (1 - anyBaseMask) + WORD_BASE_TERRACE * anyBaseMask;
+      }
+
+      // Curved rampart wall ring around each base (at radius ~30..34)
+      const blueWallRing = Math.exp(-Math.pow((dBlue - 31.0) / 2.6, 2));
+      const redWallRing = Math.exp(-Math.pow((dRed - 31.0) / 2.6, 2));
+      let wallRing = Math.max(blueWallRing, redWallRing);
+      if (wallRing > 0.02) {
+        // Carve clean wide gate openings for Top, Mid, Bot lanes
+        for (const g of baseGates) {
+          const dg = Math.hypot(wx - g.x, wz - g.z);
+          wallRing *= smoothstep(5.8, 9.6, dg);
+        }
+        w = Math.max(w, w + (WORD_BASE_WALL - w) * wallRing);
+      }
+
+      // 4. Sculpted 4-Quadrant Jungle Ridge Walls
+      for (const r of JUNGLE_RIDGES) {
+        const dr = distToSegment(wx, wz, r.ax, r.az, r.bx, r.bz);
+        const ridgeMask = 1 - smoothstep(r.width * 0.48, r.width * 1.32, dr + n * 0.55);
+        if (ridgeMask > 0.001) {
+          w = Math.max(w, w + (r.heightWord + n * 12 - w) * ridgeMask);
+        }
+      }
+
+      // 5. Diagonal River (NW -> SE) with Shallow Walkable Riverbed
+      const dRiver = distToSegment(wx, wz, -60, CZ - 60, 60, CZ + 60);
+      const riverHalfWidth = 7.4 + Math.sin((wx - (wz - CZ)) * 0.06) * 1.1;
+      const riverMask = 1 - smoothstep(riverHalfWidth * 0.65, riverHalfWidth + 4.4, dRiver + n * 0.8);
+      if (riverMask > 0.001) {
+        // Slight shallow ford lift right at Mid Lane crossing (0, CZ)
+        const dMidCross = Math.hypot(wx, wz - CZ);
+        const fordBoost = (1 - smoothstep(6.0, 12.0, dMidCross)) * 14;
+        const riverTarget = WORD_RIVER_BED + fordBoost;
+        w = w * (1 - riverMask) + riverTarget * riverMask;
+      }
+
+      // 6. Iconic C-Shaped Baron (NW Swamp Altar) & Dragon (SE Vault) River Pits
+      const pits = [
+        { cx: OBJECTIVE_COORDS.swampAltar.x, cz: OBJECTIVE_COORDS.swampAltar.z, openAng: Math.PI * 0.25 }, // Open SE toward river
+        { cx: OBJECTIVE_COORDS.vault.x, cz: OBJECTIVE_COORDS.vault.z, openAng: -Math.PI * 0.75 }, // Open NW toward river
+      ];
+      for (const pit of pits) {
+        const dx = wx - pit.cx;
+        const dz = wz - pit.cz;
+        const dp = Math.hypot(dx, dz);
+
+        // Pit interior basin (slightly below water/damp stone floor, walkable)
+        const basinMask = 1 - smoothstep(7.2, 10.6, dp);
+        if (basinMask > 0.001) {
+          const pitFloor = WORD_RIVER_BED + 26; // Shallow wet stone pit floor
+          w = w * (1 - basinMask) + pitFloor * basinMask;
+        }
+
+        // Curved C-shaped outer pit cliff wall (radius ~10.8..14.8, open toward river)
+        const wallArc = Math.exp(-Math.pow((dp - 12.2) / 2.5, 2));
+        if (wallArc > 0.02) {
+          const ang = Math.atan2(dz, dx);
+          let diff = Math.abs(ang - pit.openAng);
+          if (diff > Math.PI) diff = Math.PI * 2 - diff;
+          const mouthOpen = smoothstep(0.68, 1.18, diff);
+          const pitWallStrength = wallArc * mouthOpen;
+          if (pitWallStrength > 0.01) {
+            w = Math.max(w, w + (WORD_PIT_WALL + n * 10 - w) * pitWallStrength);
+          }
+        }
+      }
+
+      // 7. Carve & Smooth the Three Summoner's Rift Lanes (Top, Mid, Bot)
+      const dTop = distToPolyline(wx, wz, LANE_WAYPOINTS.top);
+      const dMid = distToPolyline(wx, wz, LANE_WAYPOINTS.mid);
+      const dBot = distToPolyline(wx, wz, LANE_WAYPOINTS.bot);
+      const minLaneD = Math.min(dTop, dMid, dBot);
+      const laneMask = 1 - smoothstep(5.4, 9.2, minLaneD);
+      if (laneMask > 0.001) {
+        // Don't overwrite base terraces or the shallow mid river crossing
+        const basePreserve = anyBaseMask;
+        const riverPreserve = riverMask * 0.78;
+        const laneBlend = laneMask * (1 - basePreserve) * (1 - riverPreserve);
+        w = w * (1 - laneBlend) + WORD_LANE * laneBlend;
+      }
+
+      // 8. Smooth Jungle Camp Clearings so camps & shrines sit on clean flat glades
+      for (const c of clearings) {
+        const dc = Math.hypot(wx - c.x, wz - c.z);
+        const clearMask = 1 - smoothstep(5.5, 9.2, dc);
+        if (clearMask > 0.001) {
+          w = w * (1 - clearMask) + WORD_LANE * clearMask;
+        }
+      }
+
+      // Small Stone Head River Shrine Dais
+      {
+        const ds = Math.hypot(wx - OBJECTIVE_COORDS.stoneHead.x, wz - OBJECTIVE_COORDS.stoneHead.z);
+        const daisMask = 1 - smoothstep(3.8, 7.2, ds);
+        if (daisMask > 0.001) {
+          w = Math.max(w, w + (WORD_LANE - 12 - w) * daisMask);
+        }
+      }
+
+      // 9. Elevated Drum Tower Mounds (High Ground Advantage)
+      for (const tower of TOWER_SITES) {
+        const dt = Math.hypot(wx - tower.x, wz - tower.z);
+        const moundMask = 1 - smoothstep(2.4, 6.6, dt);
+        if (moundMask > 0.001) {
+          const targetMound = tower.tier === 3 ? WORD_TOWER_MOUND + 16 : WORD_TOWER_MOUND;
+          w = Math.max(w, w + (targetMound - w) * moundMask);
+        }
+      }
+
+      // 10. Blend Continent Edge cleanly into Floating Sky-Island Abyss
+      w = WORD_DEEP_ABYSS + (w - WORD_DEEP_ABYSS) * continentMask;
+
+      const wordVal = Math.max(0, Math.min(1023, Math.round(w)));
+      const idx = row + gx;
+      words[idx] = wordVal;
+      view.setUint16(idx * 2, wordVal, true);
+      if (wordVal > maxWord) maxWord = wordVal;
     }
-
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x0b5d85,
-      emissive: 0x062336,
-      emissiveIntensity: 0.35,
-      roughness: 0.22,
-      metalness: 0.18,
-      transparent: true,
-      opacity: 0.78,
-    });
-    this.waterMesh = new THREE.Mesh(this.waterGeometry, waterMat);
-    this.waterMesh.position.y = 0;
-    this.waterMesh.receiveShadow = true;
-
-    this.resetToBase();
   }
 
-  private generateBaseArchipelago(): void {
-    const pos = this.geometry.attributes.position as THREE.BufferAttribute;
+  const entities = createEmptyLevelEntities();
+  entities.team1Spawn = { x: BLUE_BASE_POS.x, z: BLUE_BASE_POS.z };
+  entities.team2Spawn = { x: RED_BASE_POS.x, z: RED_BASE_POS.z };
 
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const n = hashNoise(x, z);
+  return {
+    filename: 'Shamans Rift',
+    isDefaultSixPlane: false,
+    buffer,
+    words,
+    heightScale: RIFT_HEIGHT_SCALE,
+    seaLevelWord: RIFT_BASE_SEA_WORD,
+    waterY: RIFT_BASE_WATER_Y,
+    maxWord,
+    entities,
+  };
+}
 
-      // Start with deep ocean floor (y < -2)
-      let h = -3.4 + n * 0.25;
+/**
+ * Generates authentic Populous forest tree placements lining the outer Summoner's Rift
+ * rim cliffs, sculpted jungle ridges, and curved Baron/Dragon pit walls.
+ */
+export function createShamansRiftTrees(): LevelTreePlacement[] {
+  const trees: LevelTreePlacement[] = [];
+  const used: Array<{ x: number; z: number }> = [];
 
-      // 1. Shallow river fords (y = -0.3)
-      let minFordD = Infinity;
-      for (const [a, b] of SHALLOW_FORDS) {
-        const d = distToSegment(x, z, a.x, a.z, b.x, b.z);
-        if (d < minFordD) minFordD = d;
-      }
-      const fordFactor = 1 - smoothstep(2.9, 6.2, minFordD + n * 0.65);
-      if (fordFactor > 0.001) {
-        const fordH = -0.3 + n * 0.08;
-        h = Math.max(h, -3.2 + (fordH + 3.2) * fordFactor);
-      }
-
-      // 2. Three distinct narrow land lanes (Top, Mid, Bot)
-      const dTop = distToPolyline(x, z, LANE_WAYPOINTS.top);
-      const dMid = distToPolyline(x, z, LANE_WAYPOINTS.mid);
-      const dBot = distToPolyline(x, z, LANE_WAYPOINTS.bot);
-      const minLaneD = Math.min(dTop, dMid, dBot);
-      const laneMask = 1 - smoothstep(5.4, 10.6, minLaneD + n * 0.85);
-      if (laneMask > 0.001) {
-        const laneH = 1.1 + n * 0.14;
-        h = Math.max(h, -3.2 + (laneH + 3.2) * laneMask);
-      }
-
-      // 3. Blue & Red Base Archipelago Plateaus
-      const dBlue = Math.hypot(x - BLUE_BASE_POS.x, z - BLUE_BASE_POS.z);
-      const dRed = Math.hypot(x - RED_BASE_POS.x, z - RED_BASE_POS.z);
-      const blueMask = 1 - smoothstep(18.0, 26.0, dBlue + n * 1.1);
-      const redMask = 1 - smoothstep(18.0, 26.0, dRed + n * 1.1);
-      const baseMask = Math.max(blueMask, redMask);
-      if (baseMask > 0.001) {
-        const baseH = 1.65 + n * 0.1;
-        h = Math.max(h, -3.2 + (baseH + 3.2) * baseMask);
-      }
-
-      // 4. Contested Neutral River Islands
-      for (const isl of NEUTRAL_ISLANDS) {
-        const d = Math.hypot(x - isl.x, z - isl.z);
-        const mask = 1 - smoothstep(isl.radius * 0.68, isl.radius * 1.18, d + n * 0.85);
-        if (mask > 0.001) {
-          const islH = isl.height + n * 0.12;
-          h = Math.max(h, -3.2 + (islH + 3.2) * mask);
-        }
-      }
-
-      // 5. Elevated Drum Tower Mounds (y = +4.0)
-      for (const tower of TOWER_SITES) {
-        const d = Math.hypot(x - tower.x, z - tower.z);
-        const moundMask = 1 - smoothstep(3.0, 8.8, d);
-        if (moundMask > 0.001) {
-          const moundH = 4.0;
-          h = Math.max(h, h + (moundH - h) * moundMask);
-        }
-      }
-
-      // Soft outer ocean dropoff near map borders
-      const edgeDist = Math.max(Math.abs(x), Math.abs(z));
-      if (edgeDist > 92) {
-        const drop = smoothstep(92, 99.5, edgeDist);
-        h = h * (1 - drop) + -3.8 * drop;
-      }
-
-      this.baseHeights[i] = h;
+  const isClearForTree = (x: number, z: number): boolean => {
+    // Never inside lanes
+    if (distToPolyline(x, z, LANE_WAYPOINTS.top) < 8.8) return false;
+    if (distToPolyline(x, z, LANE_WAYPOINTS.mid) < 8.8) return false;
+    if (distToPolyline(x, z, LANE_WAYPOINTS.bot) < 8.8) return false;
+    // Never inside river
+    if (distToSegment(x, z, -60, CZ - 60, 60, CZ + 60) < 9.5) return false;
+    // Never inside base plateaus
+    if (Math.hypot(x - BLUE_BASE_POS.x, z - BLUE_BASE_POS.z) < 28) return false;
+    if (Math.hypot(x - RED_BASE_POS.x, z - RED_BASE_POS.z) < 28) return false;
+    // Never inside pit interiors
+    if (Math.hypot(x - OBJECTIVE_COORDS.swampAltar.x, z - OBJECTIVE_COORDS.swampAltar.z) < 10.5) {
+      return false;
     }
+    if (Math.hypot(x - OBJECTIVE_COORDS.vault.x, z - OBJECTIVE_COORDS.vault.z) < 10.5) return false;
+    // Never too close to towers
+    for (const t of TOWER_SITES) {
+      if (Math.hypot(x - t.x, z - t.z) < 7.0) return false;
+    }
+    // Keep nice spacing between trees
+    for (const u of used) {
+      if (Math.hypot(x - u.x, z - u.z) < 4.6) return false;
+    }
+    return true;
+  };
+
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const tryAdd = (x: number, z: number, tier: LevelTreePlacement['sizeTier']) => {
+    if (!isClearForTree(x, z)) return;
+    if (sdRoundedSquare(x, z, 90, 16) > 0) return;
+    used.push({ x, z });
+    trees.push({ x, z, sizeTier: tier, rotY: rand() * Math.PI * 2 });
+  };
+
+  // 1. Dense Lush Forest Rim around all 4 edges of the Rift continent
+  for (let t = -84; t <= 84; t += 6.2) {
+    const j1 = (rand() - 0.5) * 2.4;
+    const j2 = (rand() - 0.5) * 2.4;
+    const tier = rand() > 0.45 ? 'large' : 'medium';
+    tryAdd(-86 + j1, CZ + t + j2, tier); // West forest wall
+    tryAdd(86 + j2, CZ + t + j1, tier); // East forest wall
+    tryAdd(t + j1, CZ - 86 + j2, tier); // North forest wall
+    tryAdd(t + j2, CZ + 86 + j1, tier); // South forest wall
+  }
+
+  // 2. Sculpted Jungle Ridge Forests (defining the 4 iconic jungle quadrants)
+  for (const r of JUNGLE_RIDGES) {
+    const len = Math.hypot(r.bx - r.ax, r.bz - r.az);
+    const steps = Math.max(2, Math.round(len / 5.4));
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const x = r.ax + (r.bx - r.ax) * f + (rand() - 0.5) * 2.2;
+      const z = r.az + (r.bz - r.az) * f + (rand() - 0.5) * 2.2;
+      const tier = rand() > 0.6 ? 'large' : rand() > 0.25 ? 'medium' : 'small';
+      tryAdd(x, z, tier);
+    }
+  }
+
+  // 3. Curved Baron (NW) & Dragon (SE) Pit Rim Trees
+  const pitSpecs = [
+    { cx: OBJECTIVE_COORDS.swampAltar.x, cz: OBJECTIVE_COORDS.swampAltar.z, openAng: Math.PI * 0.25 },
+    { cx: OBJECTIVE_COORDS.vault.x, cz: OBJECTIVE_COORDS.vault.z, openAng: -Math.PI * 0.75 },
+  ];
+  for (const p of pitSpecs) {
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      let diff = Math.abs(ang - p.openAng);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff < 1.05) continue;
+      const rad = 12.6 + (rand() - 0.5) * 1.5;
+      tryAdd(p.cx + Math.cos(ang) * rad, p.cz + Math.sin(ang) * rad, rand() > 0.5 ? 'medium' : 'large');
+    }
+  }
+
+  return trees;
+}
+
+/**
+ * Wraps the game's real TerrainSystem with Shamans Rift mechanics:
+ * - Animated Populous water surface filling the diagonal river & pits (rises +0.5m per Tidal Surge)
+ * - 45-second natural terrain erosion interpolating modified heightmap words back to base
+ * - Landbridge, Erode, Earthwalker, Shockwave, Volcano, Earthquake
+ */
+export class ShamansRiftTerrainController {
+  readonly system: TerrainSystem;
+  readonly waterPlane: THREE.Mesh;
+  readonly waterTex: THREE.CanvasTexture;
+
+  readonly baseWords: Uint16Array;
+  private workWords: Uint16Array;
+  private modifiedAt: Float32Array;
+  private modifiedFrom: Float32Array;
+  private dirty = false;
+  private erosionSyncAccum = 0;
+
+  waterY: number = RIFT_BASE_WATER_Y;
+  private targetWaterY: number = RIFT_BASE_WATER_Y;
+  seaLevelDelta = 0;
+
+  constructor(maxAnisotropy: number) {
+    const initialMap = createShamansRiftLevelMap();
+    this.system = createTerrainSystem(maxAnisotropy, initialMap);
+
+    this.baseWords = new Uint16Array(initialMap.words);
+    this.workWords = new Uint16Array(initialMap.words);
+    this.modifiedAt = new Float32Array(GRID_POINTS);
+    this.modifiedFrom = new Float32Array(GRID_POINTS);
+    this.modifiedAt.fill(-9999);
+
+    // Animated glistening river & surrounding floating-realm water surface
+    this.waterTex = createWaterTexture(maxAnisotropy);
+    this.waterTex.repeat.set(14, 14);
+    const riverGeo = new THREE.PlaneGeometry(WORLD_SPAN_X * 0.56, WORLD_SPAN_Z * 0.64, 1, 1);
+    riverGeo.rotateX(-Math.PI / 2);
+    const riverMat = new THREE.MeshStandardMaterial({
+      map: this.waterTex,
+      color: 0x2b8ec4,
+      emissive: 0x082a45,
+      emissiveIntensity: 0.34,
+      roughness: 0.22,
+      metalness: 0.16,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    this.waterPlane = new THREE.Mesh(riverGeo, riverMat);
+    this.waterPlane.position.set(0, this.waterY, -WORLD_NORTH_SHIFT);
+    this.waterPlane.receiveShadow = true;
+    this.waterPlane.renderOrder = 2;
+    this.system.group.add(this.waterPlane);
   }
 
   resetToBase(): void {
-    this.waterLevel = 0;
-    this.targetWaterLevel = 0;
-    if (this.waterMesh) {
-      this.waterMesh.position.y = 0;
-    }
-    this.heights.set(this.baseHeights);
-    this.modifiedFrom.set(this.baseHeights);
+    this.waterY = RIFT_BASE_WATER_Y;
+    this.targetWaterY = RIFT_BASE_WATER_Y;
+    this.seaLevelDelta = 0;
+    const map = this.system.getLevelMap();
+    map.seaLevelWord = RIFT_BASE_SEA_WORD;
+    map.waterY = RIFT_BASE_WATER_Y;
+    this.waterPlane.position.y = this.waterY;
+
+    this.workWords.set(this.baseWords);
+    this.modifiedFrom.set(this.baseWords);
     this.modifiedAt.fill(-9999);
-    this.scorchMask.fill(0);
-    this.syncGeometry(true);
+    this.system.setHeightmapWords(this.workWords, false);
+    this.dirty = false;
   }
 
   raiseSeaLevel(delta = 0.5): void {
-    this.targetWaterLevel += delta;
-  }
-
-  getTargetSeaLevel(): number {
-    return this.targetWaterLevel;
-  }
-
-  worldToGrid(wx: number, wz: number): { gx: number; gz: number } {
-    const gx = ((wx + RIFT_HALF_WORLD) / RIFT_WORLD_SIZE) * RIFT_GRID_SEGMENTS;
-    const gz = ((wz + RIFT_HALF_WORLD) / RIFT_WORLD_SIZE) * RIFT_GRID_SEGMENTS;
-    return {
-      gx: clamp(gx, 0, RIFT_GRID_SEGMENTS),
-      gz: clamp(gz, 0, RIFT_GRID_SEGMENTS),
-    };
+    this.targetWaterY += delta;
   }
 
   getHeight(wx: number, wz: number): number {
-    const { gx, gz } = this.worldToGrid(wx, wz);
-    const x0 = Math.floor(gx);
-    const z0 = Math.floor(gz);
-    const x1 = Math.min(x0 + 1, RIFT_GRID_SEGMENTS);
-    const z1 = Math.min(z0 + 1, RIFT_GRID_SEGMENTS);
-    const fx = gx - x0;
-    const fz = gz - z0;
-
-    const h00 = this.heights[z0 * RIFT_GRID_VERTS + x0];
-    const h10 = this.heights[z0 * RIFT_GRID_VERTS + x1];
-    const h01 = this.heights[z1 * RIFT_GRID_VERTS + x0];
-    const h11 = this.heights[z1 * RIFT_GRID_VERTS + x1];
-
-    const hx0 = h00 + (h10 - h00) * fx;
-    const hx1 = h01 + (h11 - h01) * fx;
-    return hx0 + (hx1 - hx0) * fz;
-  }
-
-  getSlope(wx: number, wz: number): number {
-    const step = 1.6;
-    const hx = this.getHeight(wx + step, wz) - this.getHeight(wx - step, wz);
-    const hz = this.getHeight(wx, wz + step) - this.getHeight(wx, wz - step);
-    return Math.hypot(hx, hz) / (step * 2);
+    const sample = this.system.sampleHeight(wx, wz);
+    if (sample) return sample.y;
+    return WORD_DEEP_ABYSS * RIFT_HEIGHT_SCALE;
   }
 
   isDeepWater(wx: number, wz: number): boolean {
-    return this.getHeight(wx, wz) < this.waterLevel - 1.5;
+    return this.getHeight(wx, wz) < this.waterY - 1.5;
   }
 
   isShallowWater(wx: number, wz: number): boolean {
     const h = this.getHeight(wx, wz);
-    return h < this.waterLevel + 0.08 && h >= this.waterLevel - 1.5;
+    return h < this.waterY + 0.08 && h >= this.waterY - 1.5;
   }
 
-  private modifyVertex(idx: number, nextHeight: number, simTime: number, scorch = 0): void {
-    const clamped = clamp(nextHeight, -4.4, 7.2);
-    this.heights[idx] = clamped;
+  private worldToGrid(wx: number, wz: number): { gx: number; gz: number } {
+    return {
+      gx: clamp((wx + WORLD_HALF) / CELL_WORLD_SIZE_X, 0, GRID_SIZE - 1),
+      gz: clamp((wz - WORLD_MIN_Z) / CELL_WORLD_SIZE_Z, 0, GRID_SIZE - 1),
+    };
+  }
+
+  private modifyWord(idx: number, nextWord: number, simTime: number): void {
+    const clamped = Math.max(0, Math.min(720, Math.round(nextWord)));
+    this.workWords[idx] = clamped;
     this.modifiedFrom[idx] = clamped;
     this.modifiedAt[idx] = simTime;
-    if (scorch > 0) {
-      this.scorchMask[idx] = Math.max(this.scorchMask[idx], scorch);
-    }
     this.dirty = true;
   }
 
-  private forEachVertexInBounds(
+  private forEachGridInBounds(
     minX: number,
     maxX: number,
     minZ: number,
@@ -414,299 +640,222 @@ export class ShamansRiftTerrain {
     const gMin = this.worldToGrid(minX, minZ);
     const gMax = this.worldToGrid(maxX, maxZ);
     const ix0 = Math.max(0, Math.floor(gMin.gx));
-    const ix1 = Math.min(RIFT_GRID_SEGMENTS, Math.ceil(gMax.gx));
+    const ix1 = Math.min(GRID_SIZE - 1, Math.ceil(gMax.gx));
     const iz0 = Math.max(0, Math.floor(gMin.gz));
-    const iz1 = Math.min(RIFT_GRID_SEGMENTS, Math.ceil(gMax.gz));
-    const cell = RIFT_WORLD_SIZE / RIFT_GRID_SEGMENTS;
+    const iz1 = Math.min(GRID_SIZE - 1, Math.ceil(gMax.gz));
 
     for (let iz = iz0; iz <= iz1; iz++) {
-      const wz = -RIFT_HALF_WORLD + iz * cell;
-      const row = iz * RIFT_GRID_VERTS;
+      const wz = iz * CELL_WORLD_SIZE_Z + WORLD_MIN_Z;
+      const row = iz * GRID_SIZE;
       for (let ix = ix0; ix <= ix1; ix++) {
-        const wx = -RIFT_HALF_WORLD + ix * cell;
+        const wx = ix * CELL_WORLD_SIZE_X - WORLD_HALF;
         fn(row + ix, wx, wz);
       }
     }
   }
 
-  /** [1] Raise Land — Raises a circular dirt mound for wave stacking & blockades */
-  castRaiseLand(cx: number, cz: number, simTime: number, radius = 9.5, delta = 3.6): void {
-    this.forEachVertexInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
-      const d = Math.hypot(wx - cx, wz - cz);
-      if (d >= radius) return;
-      const falloff = Math.cos((d / radius) * Math.PI * 0.5);
-      const strength = falloff * falloff;
-      const target = Math.max(this.heights[idx] + delta * strength, 1.0 + delta * 0.72 * strength);
-      this.modifyVertex(idx, Math.min(5.2, target), simTime);
-    });
+  private getCurrentSeaWord(): number {
+    return this.waterY / RIFT_HEIGHT_SCALE;
   }
 
-  /** [2] Sink Land / Moat — Carves a deep water trench (y < -2) across a lane */
-  castSinkLand(cx: number, cz: number, simTime: number, radius = 8.6): void {
-    const trenchFloor = this.waterLevel - 2.65;
-    this.forEachVertexInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
-      const d = Math.hypot(wx - cx, wz - cz);
-      if (d >= radius) return;
-      const t = 1 - smoothstep(radius * 0.45, radius, d);
-      const nextH = this.heights[idx] + (trenchFloor - this.heights[idx]) * t;
-      this.modifyVertex(idx, nextH, simTime);
-    });
+  /** Syncs any heightmap changes made directly by TerrainSystem.castLandbridge / castErode into our 45s erosion tracker */
+  private recordExternalChanges(simTime: number): void {
+    const liveWords = this.system.getLevelMap().words;
+    for (let i = 0; i < GRID_POINTS; i++) {
+      const w = liveWords[i];
+      if (w !== this.workWords[i]) {
+        this.workWords[i] = w;
+        this.modifiedFrom[i] = w;
+        this.modifiedAt[i] = simTime;
+      }
+    }
   }
 
-  /** [3] Landbridge — Raises a narrow walkable dirt strip across deep water */
+  /** [3] Authentic Populous point-to-point Landbridge (smooth ramps, hill connections, water causeways) */
   castLandbridge(
     ax: number,
     az: number,
     bx: number,
     bz: number,
     simTime: number,
-    halfWidth = 4.2,
-  ): void {
-    const minX = Math.min(ax, bx) - halfWidth - 2;
-    const maxX = Math.max(ax, bx) + halfWidth + 2;
-    const minZ = Math.min(az, bz) - halfWidth - 2;
-    const maxZ = Math.max(az, bz) + halfWidth + 2;
-    const bridgeH = Math.max(1.05, this.waterLevel + 0.95);
+  ): { modified: boolean; bridgePoints: THREE.Vector3[] } {
+    const res = this.system.castLandbridge(ax, az, bx, bz);
+    if (res.modified) {
+      this.recordExternalChanges(simTime);
+    }
+    return res;
+  }
 
-    this.forEachVertexInBounds(minX, maxX, minZ, maxZ, (idx, wx, wz) => {
-      const d = distToSegment(wx, wz, ax, az, bx, bz);
-      if (d >= halfWidth + 1.8) return;
-      const t = 1 - smoothstep(halfWidth * 0.52, halfWidth + 1.8, d);
-      if (this.heights[idx] < bridgeH) {
-        const nextH = this.heights[idx] + (bridgeH - this.heights[idx]) * t;
-        this.modifyVertex(idx, nextH, simTime);
+  /** [4] Authentic Populous progressive Erode weathering pulse (crumbles mounds & floods low land into ocean) */
+  castErodePulse(
+    cx: number,
+    cz: number,
+    radius: number,
+    simTime: number,
+    options: { stepStrength?: number; pulseIndex: number; seed: number; comboMult?: number },
+  ): {
+    modified: boolean;
+    sunkToWater: boolean;
+    submergedPoints: Array<{ x: number; z: number }>;
+  } {
+    const res = this.system.castErode(cx, cz, radius, options);
+    // Allow repeated ocean-flooding pulses to carve submerged spots slightly deeper into drowning water
+    const map = this.system.getLevelMap();
+    const seaW = map.seaLevelWord;
+    const deepFloor = Math.max(8, seaW - 105);
+    const liveWords = map.words;
+    let deepened = false;
+    this.forEachGridInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
+      const d = Math.hypot(wx - cx, wz - cz);
+      if (d >= radius * 0.78) return;
+      const cur = liveWords[idx];
+      if (cur <= seaW - 10 && cur > deepFloor) {
+        const f = 1 - smoothstep(radius * 0.25, radius * 0.78, d);
+        const next = Math.max(deepFloor, Math.round(cur - 22 * f));
+        if (next < cur) {
+          liveWords[idx] = next;
+          deepened = true;
+        }
       }
     });
+    if (deepened) {
+      this.system.setHeightmapWords(liveWords, false);
+    }
+    if (res.modified || deepened) {
+      this.recordExternalChanges(simTime);
+    }
+    return {
+      modified: res.modified || deepened,
+      sunkToWater: res.sunkToWater || deepened,
+      submergedPoints: res.submergedPoints,
+    };
   }
 
-  /** [4] Flatten / Erode — Levels high ground (e.g. enemy Drum Tower mounds) */
-  castFlattenErode(cx: number, cz: number, simTime: number, radius = 11.5): void {
-    const targetH = Math.max(0.75, this.waterLevel + 0.65);
-    this.forEachVertexInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
-      const d = Math.hypot(wx - cx, wz - cz);
-      if (d >= radius) return;
-      const t = (1 - smoothstep(radius * 0.35, radius, d)) * 0.88;
-      const nextH = this.heights[idx] + (targetH - this.heights[idx]) * t;
-      this.modifyVertex(idx, nextH, simTime);
-    });
-  }
-
-  /** Earth Spirit Shrine passive buff — gently lifts a walkable earthen pad underfoot */
+  /** Earth Spirit Shrine passive buff — lifts walkable earth underfoot */
   raiseEarthwalkerStep(cx: number, cz: number, simTime: number): void {
-    const radius = 5.4;
-    const padH = Math.max(0.9, this.waterLevel + 0.85);
-    this.forEachVertexInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
+    const radius = 5.2;
+    const padW = Math.max(WORD_LANE, this.getCurrentSeaWord() + 70);
+    this.forEachGridInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
       const d = Math.hypot(wx - cx, wz - cz);
       if (d >= radius) return;
-      if (this.heights[idx] >= padH) return;
+      const cur = this.workWords[idx];
+      if (cur >= padW) return;
       const t = 1 - smoothstep(radius * 0.4, radius, d);
-      const nextH = this.heights[idx] + (padH - this.heights[idx]) * t;
-      this.modifyVertex(idx, nextH, simTime);
+      this.modifyWord(idx, cur + (padW - cur) * t, simTime);
     });
   }
 
-  /** Worship Stone Head Tectonic Shockwave — flattens hills & fills moats along its wave front */
-  applyShockwavePulse(cx: number, cz: number, simTime: number, radius = 11.5): void {
-    const levelH = Math.max(1.05, this.waterLevel + 0.95);
-    this.forEachVertexInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
+  /** Worship Stone Head Tectonic Shockwave — levels enemy mounds & fills moats */
+  applyShockwavePulse(cx: number, cz: number, simTime: number, radius = 12.0): void {
+    const levelW = Math.max(WORD_LANE, this.getCurrentSeaWord() + 68);
+    this.forEachGridInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
       const d = Math.hypot(wx - cx, wz - cz);
       if (d >= radius) return;
       const t = 1 - smoothstep(radius * 0.3, radius, d);
-      const nextH = this.heights[idx] + (levelH - this.heights[idx]) * t * 0.92;
-      this.modifyVertex(idx, nextH, simTime);
+      const cur = this.workWords[idx];
+      this.modifyWord(idx, cur + (levelW - cur) * t * 0.92, simTime);
     });
+    this.flushNow();
   }
 
-  /** Vault Relic: Volcano — raises a scorched volcanic crater */
+  /** Vault Relic: Volcano — raises a tall volcanic crater cone */
   castVolcano(cx: number, cz: number, simTime: number): void {
-    const radius = 16.5;
-    this.forEachVertexInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
+    const radius = 17.0;
+    const seaW = this.getCurrentSeaWord();
+    this.forEachGridInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
       const d = Math.hypot(wx - cx, wz - cz);
       if (d >= radius) return;
       const u = d / radius;
-      // Volcanic rim peak around u=0.34, crater dip in center
       const cone = Math.max(0, 1 - u);
-      const craterDip = u < 0.28 ? (0.28 - u) * 5.2 : 0;
-      const volcanoH = 1.0 + cone * 5.8 - craterDip;
+      const craterDip = u < 0.28 ? (0.28 - u) * 320 : 0;
+      const volcanoW = seaW + 70 + cone * 360 - craterDip;
       const t = 1 - smoothstep(radius * 0.55, radius, d);
-      const nextH = this.heights[idx] + (volcanoH - this.heights[idx]) * t;
-      this.modifyVertex(idx, nextH, simTime, Math.min(1, cone * 1.4));
+      const cur = this.workWords[idx];
+      this.modifyWord(idx, cur + (volcanoW - cur) * t, simTime);
     });
+    this.flushNow();
   }
 
-  /** Vault Relic: Earthquake — tears a jagged trench & flattens nearby hills */
+  /** Vault Relic: Earthquake — tears a jagged tectonic chasm & shatters mounds */
   castEarthquake(cx: number, cz: number, simTime: number): void {
-    const radius = 19.0;
-    this.forEachVertexInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
+    const radius = 19.5;
+    const seaW = this.getCurrentSeaWord();
+    const trenchW = Math.max(0, seaW - 150);
+    this.forEachGridInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
       const d = Math.hypot(wx - cx, wz - cz);
       if (d >= radius) return;
       const dx = wx - cx;
       const dz = wz - cz;
-      // Diagonal tectonic fissure
       const fissureD = Math.abs(dx * 0.72 + dz * 0.69 + Math.sin(dx * 0.28) * 1.8);
       const t = 1 - smoothstep(radius * 0.5, radius, d);
-      if (fissureD < 4.2) {
-        const trench = this.waterLevel - 2.6;
-        const nextH = this.heights[idx] + (trench - this.heights[idx]) * t;
-        this.modifyVertex(idx, nextH, simTime, 0.55 * t);
+      const cur = this.workWords[idx];
+      if (fissureD < 4.4) {
+        this.modifyWord(idx, cur + (trenchW - cur) * t, simTime);
       } else {
-        const rumble = Math.sin(wx * 0.45) * Math.cos(wz * 0.45) * 0.55;
-        const nextH = Math.min(this.heights[idx], 0.9) + rumble * t;
-        this.modifyVertex(idx, nextH, simTime, 0.25 * t);
+        const rumble = Math.sin(wx * 0.45) * Math.cos(wz * 0.45) * 36;
+        const target = Math.min(cur, WORD_LANE - 12) + rumble * t;
+        this.modifyWord(idx, target, simTime);
       }
     });
+    this.flushNow();
+  }
+
+  private flushNow(): void {
+    if (!this.dirty) return;
+    this.system.setHeightmapWords(this.workWords, false);
+    this.dirty = false;
   }
 
   update(dt: number, simTime: number): void {
-    // Smoothly rise ocean level on Tidal Surge
-    if (Math.abs(this.targetWaterLevel - this.waterLevel) > 0.001) {
-      const step = Math.min(dt * 0.45, Math.abs(this.targetWaterLevel - this.waterLevel));
-      this.waterLevel += Math.sign(this.targetWaterLevel - this.waterLevel) * step;
-      this.waterMesh.position.y = this.waterLevel;
+    this.system.update(simTime);
+    this.waterTex.offset.x = (simTime * 0.016) % 1;
+    this.waterTex.offset.y = (simTime * 0.016) % 1;
+
+    if (Math.abs(this.targetWaterY - this.waterY) > 0.001) {
+      const step = Math.min(dt * 0.45, Math.abs(this.targetWaterY - this.waterY));
+      this.waterY += Math.sign(this.targetWaterY - this.waterY) * step;
+      this.seaLevelDelta = Math.max(0, this.waterY - RIFT_BASE_WATER_Y);
+      this.waterPlane.position.y = this.waterY;
+      const map = this.system.getLevelMap();
+      map.waterY = this.waterY;
+      map.seaLevelWord = Math.round(this.waterY / RIFT_HEIGHT_SCALE);
       this.dirty = true;
     }
 
-    // Animate ocean wave ripples at ~30Hz equivalent smoothly
-    this.waterAnimAccum += dt;
-    if (this.waterAnimAccum >= 0.033) {
-      this.waterAnimAccum = 0;
-      const wPos = this.waterGeometry.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < wPos.count; i++) {
-        const wx = wPos.getX(i);
-        const wz = wPos.getZ(i);
-        const wave =
-          Math.sin(wx * 0.09 + simTime * 1.65) * 0.11 +
-          Math.cos(wz * 0.11 - simTime * 1.35) * 0.09;
-        wPos.setY(i, this.waterBaseY[i] + wave);
-      }
-      wPos.needsUpdate = true;
-    }
-
-    // Natural Terrain Erosion — interpolate modified vertices back to base over 45s
-    const count = this.heights.length;
-    for (let i = 0; i < count; i++) {
-      const modTime = this.modifiedAt[i];
-      if (modTime < -1000) continue;
-      const age = simTime - modTime;
-      const base = this.baseHeights[i];
-      if (age >= RIFT_EROSION_SECONDS) {
-        this.heights[i] = base;
-        this.modifiedFrom[i] = base;
-        this.modifiedAt[i] = -9999;
-        this.scorchMask[i] = 0;
-        this.dirty = true;
-      } else if (age > 0) {
-        const frac = age / RIFT_EROSION_SECONDS;
-        const eased = frac * frac * (3 - 2 * frac);
-        const nextH = this.modifiedFrom[i] + (base - this.modifiedFrom[i]) * eased;
-        if (Math.abs(nextH - this.heights[i]) > 0.004) {
-          this.heights[i] = nextH;
+    // Natural 45-second terrain erosion back to base Summoner's Rift shape
+    this.erosionSyncAccum += dt;
+    if (this.erosionSyncAccum >= 0.16) {
+      this.erosionSyncAccum = 0;
+      for (let i = 0; i < GRID_POINTS; i++) {
+        const modTime = this.modifiedAt[i];
+        if (modTime < -1000) continue;
+        const age = simTime - modTime;
+        const base = this.baseWords[i];
+        if (age >= RIFT_EROSION_SECONDS) {
+          this.workWords[i] = base;
+          this.modifiedFrom[i] = base;
+          this.modifiedAt[i] = -9999;
           this.dirty = true;
+        } else if (age > 0) {
+          const frac = age / RIFT_EROSION_SECONDS;
+          const eased = frac * frac * (3 - 2 * frac);
+          const next = Math.round(this.modifiedFrom[i] + (base - this.modifiedFrom[i]) * eased);
+          if (next !== this.workWords[i]) {
+            this.workWords[i] = next;
+            this.dirty = true;
+          }
         }
-        if (this.scorchMask[i] > 0) {
-          this.scorchMask[i] = Math.max(0, this.scorchMask[i] * (1 - dt * 0.04));
-        }
+      }
+      if (this.dirty) {
+        this.flushNow();
       }
     }
-
-    if (this.dirty) {
-      this.syncGeometry(false);
-      this.dirty = false;
-    }
-  }
-
-  private syncGeometry(forceAll: boolean): void {
-    const pos = this.geometry.attributes.position as THREE.BufferAttribute;
-    const col = this.geometry.attributes.color as THREE.BufferAttribute;
-    const count = this.heights.length;
-    const wLevel = this.waterLevel;
-    const swampX = OBJECTIVE_COORDS.swampAltar.x;
-    const swampZ = OBJECTIVE_COORDS.swampAltar.z;
-
-    for (let i = 0; i < count; i++) {
-      const h = this.heights[i];
-      if (forceAll || Math.abs(pos.getY(i) - h) > 0.0005) {
-        pos.setY(i, h);
-      }
-
-      const wx = pos.getX(i);
-      const wz = pos.getZ(i);
-      const rel = h - wLevel;
-      const scorch = this.scorchMask[i];
-
-      let r = 0;
-      let g = 0;
-      let b = 0;
-
-      if (rel < -1.5) {
-        // Deep ocean seabed
-        const t = clamp((-rel - 1.5) / 2.2, 0, 1);
-        r = 0.05 * (1 - t) + 0.02 * t;
-        g = 0.16 * (1 - t) + 0.07 * t;
-        b = 0.28 * (1 - t) + 0.16 * t;
-      } else if (rel < 0.05) {
-        // Shallow river ford sandbar
-        const t = clamp((rel + 1.5) / 1.55, 0, 1);
-        r = 0.14 + 0.44 * t;
-        g = 0.34 + 0.34 * t;
-        b = 0.38 + 0.18 * t;
-      } else if (rel < 0.55) {
-        // Wet coastal sand
-        const t = clamp((rel - 0.05) / 0.5, 0, 1);
-        r = 0.64 - 0.22 * t;
-        g = 0.62 - 0.06 * t;
-        b = 0.45 - 0.18 * t;
-      } else if (rel < 2.25) {
-        // Lush archipelago grass / lane terrain (murkier near Swamp Altar)
-        const swampD = Math.hypot(wx - swampX, wz - swampZ);
-        const swampT = 1 - smoothstep(6, 15, swampD);
-        const t = clamp((rel - 0.55) / 1.7, 0, 1);
-        r = (0.26 + 0.16 * t) * (1 - swampT) + 0.18 * swampT;
-        g = (0.51 - 0.04 * t) * (1 - swampT) + 0.34 * swampT;
-        b = (0.22 + 0.04 * t) * (1 - swampT) + 0.19 * swampT;
-      } else {
-        // Elevated Drum Tower dirt mounds & rocky high ground (y >= +2.25 up to +4+)
-        const t = clamp((rel - 2.25) / 2.2, 0, 1);
-        r = 0.46 + 0.14 * t;
-        g = 0.38 + 0.08 * t;
-        b = 0.25 + 0.07 * t;
-      }
-
-      // Subtle tint near Blue/Red bases
-      const dBlue = Math.hypot(wx - BLUE_BASE_POS.x, wz - BLUE_BASE_POS.z);
-      if (dBlue < 20 && rel > 0.4) {
-        const bt = (1 - dBlue / 20) * 0.24;
-        r = r * (1 - bt) + 0.22 * bt;
-        g = g * (1 - bt) + 0.45 * bt;
-        b = b * (1 - bt) + 0.68 * bt;
-      }
-      const dRed = Math.hypot(wx - RED_BASE_POS.x, wz - RED_BASE_POS.z);
-      if (dRed < 20 && rel > 0.4) {
-        const rt = (1 - dRed / 20) * 0.24;
-        r = r * (1 - rt) + 0.66 * rt;
-        g = g * (1 - rt) + 0.26 * rt;
-        b = b * (1 - rt) + 0.22 * rt;
-      }
-
-      if (scorch > 0.01) {
-        const st = clamp(scorch, 0, 1);
-        r = r * (1 - st) + (rel > 3.2 ? 0.92 : 0.22) * st;
-        g = g * (1 - st) + (rel > 3.2 ? 0.32 : 0.14) * st;
-        b = b * (1 - st) + (rel > 3.2 ? 0.08 : 0.12) * st;
-      }
-
-      col.setXYZ(i, r, g, b);
-    }
-
-    pos.needsUpdate = true;
-    col.needsUpdate = true;
-    this.geometry.computeVertexNormals();
   }
 
   dispose(): void {
-    this.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
-    this.waterGeometry.dispose();
-    (this.waterMesh.material as THREE.Material).dispose();
+    this.waterPlane.geometry.dispose();
+    (this.waterPlane.material as THREE.Material).dispose();
+    this.waterTex.dispose();
+    this.system.dispose();
   }
 }
