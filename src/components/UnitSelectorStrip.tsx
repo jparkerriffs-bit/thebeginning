@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import {
   MANA_DISPLAY_MULTIPLIER,
   MAX_TRIBE_POPULATION,
@@ -8,7 +8,7 @@ import { FollowerCategory, TribeSnapshot } from '../game/knight';
 
 const SHEET_W = 206;
 export const UNIT_STRIP_BASE_H = 66;
-const SEGMENT_COUNT = 34;
+const SEGMENT_COUNT = 18;
 
 type UnitColumnKey =
   | 'all'
@@ -67,6 +67,16 @@ export const UNIT_COLUMNS: UnitColumnDef[] = [
   },
 ];
 
+// Deterministic weathering cracks per tablet: [left%, top%, rotationDeg]
+const CRACK_PATTERNS: Array<[number, number, number]> = [
+  [12, 14, 38],
+  [55, 8, -24],
+  [20, 38, 62],
+  [48, 30, -48],
+  [8, 58, 18],
+  [60, 52, -35],
+];
+
 function formatUnitCount(count: number, totalColumn = false): string {
   if (totalColumn) return String(count);
   return count < 10 ? `0${count}` : String(count);
@@ -90,15 +100,16 @@ function UnitGlyphIcon({
   width: number;
   height: number;
 }) {
-  const lockedFill = '#6b6050';
-  const lockedStroke = '#94836b';
-  const lockedDark = '#27231e';
-
+  // Stone-carved palette: dull gray-brown figures normally, glowing gold
+  // when this follower type is selected (matching the tablet HUD artwork).
   const activeMode = unlocked && hasUnits;
-  const gold = selected ? '#ffe47e' : activeMode ? '#e2b352' : '#807058';
-  const blueGlow = selected ? '#9ef0ff' : activeMode ? '#58bfff' : '#4a647a';
-  const blueDeep = activeMode ? '#173a61' : '#181e28';
-  const obsidian = '#111016';
+  const gold = selected ? '#f0bc5e' : activeMode ? '#a89371' : '#77694f';
+  const blueGlow = selected ? '#ffe08a' : activeMode ? '#c9b48a' : '#8d7c5e';
+  const blueDeep = selected ? '#7a5210' : activeMode ? '#6e5a3c' : '#54452f';
+  const obsidian = '#3a2f1c';
+  const lockedFill = gold;
+  const lockedStroke = blueGlow;
+  const lockedDark = blueDeep;
 
   return (
     <svg
@@ -107,39 +118,47 @@ function UnitGlyphIcon({
       height={height}
       viewBox="0 0 28 30"
       className="pointer-events-none block shrink-0"
+      style={
+        selected
+          ? { filter: 'drop-shadow(0 0 3.5px rgba(255, 190, 80, 0.85))' }
+          : undefined
+      }
     >
-      {/* Brave / Knight: tribal shield-bearer silhouette */}
+      {/* Brave / Knight: plain carved follower figure in a loincloth */}
       {unitKey === 'knight' && (
         <g strokeLinejoin="round" strokeLinecap="round">
           <circle
-            cx="14.5"
-            cy="6.5"
+            cx="14"
+            cy="6.2"
             r="3.1"
             fill={gold}
             stroke={obsidian}
             strokeWidth="0.9"
           />
+          {/* Torso */}
           <path
-            d="M11 11.2 L18 11.2 L17.2 19.2 L11.8 19.2 Z"
+            d="M11 10.2 L17 10.2 L16.6 17.5 L11.4 17.5 Z"
+            fill={gold}
+            stroke={obsidian}
+            strokeWidth="0.9"
+          />
+          {/* Arms hanging at sides */}
+          <path
+            d="M11 11 L8.6 17.2 M17 11 L19.4 17.2"
+            fill="none"
+            stroke={gold}
+            strokeWidth="2"
+          />
+          {/* Loincloth */}
+          <path
+            d="M11.2 17.4 L16.8 17.4 L16.2 21.5 L11.8 21.5 Z"
             fill={blueDeep}
-            stroke={blueGlow}
-            strokeWidth="1.2"
+            stroke={obsidian}
+            strokeWidth="0.8"
           />
-          {/* Tribal axe / pack & stance */}
+          {/* Legs */}
           <path
-            d="M11 12.2 L7.2 16.5 L9.5 19"
-            fill="none"
-            stroke={gold}
-            strokeWidth="1.8"
-          />
-          <path
-            d="M18 12.2 L21.5 16.2"
-            fill="none"
-            stroke={gold}
-            strokeWidth="1.8"
-          />
-          <path
-            d="M12.5 19.5 L10.2 27.2 M16.5 19.5 L18.8 27.2"
+            d="M12.4 21.5 L11.8 27.4 M15.6 21.5 L16.2 27.4"
             fill="none"
             stroke={gold}
             strokeWidth="2.1"
@@ -187,37 +206,38 @@ function UnitGlyphIcon({
         </g>
       )}
 
-      {/* Preacher (Locked): conical hood & staff */}
+      {/* Preacher (Locked): hooded robed figure holding a sun staff */}
       {unitKey === 'preacher' && (
         <g strokeLinejoin="round" strokeLinecap="round">
+          {/* Robe */}
           <path
-            d="M14 2.8 L17.5 8.5 L10.5 8.5 Z"
+            d="M10.5 8.5 L17.5 8.5 L18.6 23 L9.4 23 Z"
             fill={lockedFill}
             stroke={lockedStroke}
             strokeWidth="1.1"
           />
-          <circle
-            cx="14"
-            cy="8.5"
-            r="2.2"
+          {/* Hood + shadowed face */}
+          <path
+            d="M9.8 8.8 C9.8 4.8 11.4 2.8 14 2.8 C16.6 2.8 18.2 4.8 18.2 8.8 L17 9.6 L11 9.6 Z"
             fill={lockedDark}
             stroke={lockedStroke}
             strokeWidth="1"
           />
+          <circle cx="14" cy="7" r="1.9" fill="#241d12" stroke="none" />
+          {/* Collar */}
+          <path d="M11 11.5 L17 11.5 L16.4 13.4 L11.6 13.4 Z" fill={lockedDark} />
+          {/* Staff with sun emblem */}
+          <path d="M21.5 6.5 L21.5 23.5" fill="none" stroke={lockedStroke} strokeWidth="1.6" />
+          <circle cx="21.5" cy="5.2" r="2.1" fill="none" stroke={lockedStroke} strokeWidth="1.2" />
           <path
-            d="M6.5 12.8 L21.5 12.8"
+            d="M21.5 1.8 L21.5 3 M21.5 7.4 L21.5 8.6 M18.2 5.2 L19.4 5.2 M23.6 5.2 L24.8 5.2"
             fill="none"
-            stroke={lockedStroke}
-            strokeWidth="1.9"
-          />
-          <path
-            d="M11 13 L17 13 L18 22.5 L10 22.5 Z"
-            fill={lockedFill}
             stroke={lockedStroke}
             strokeWidth="1.1"
           />
+          {/* Robe hem feet */}
           <path
-            d="M12 22.8 L11.2 27.2 M16 22.8 L16.8 27.2"
+            d="M11.5 23 L11 27 M16.5 23 L17 27"
             fill="none"
             stroke={lockedStroke}
             strokeWidth="1.7"
@@ -264,28 +284,34 @@ function UnitGlyphIcon({
         </g>
       )}
 
-      {/* Spy (Locked): crouched hooded mask */}
+      {/* Spy (Locked): crouched hooded figure with a dagger */}
       {unitKey === 'spy' && (
         <g strokeLinejoin="round" strokeLinecap="round">
+          {/* Hooded head (peak leaning forward) */}
           <path
-            d="M14 4 L21.2 15.8 L14 14.5 L6.8 15.8 Z"
+            d="M12.5 2.8 L19.5 8.5 C18 9.8 15.5 10.2 13.5 9.8 L10 11 C10 7 10.8 4.2 12.5 2.8 Z"
             fill={lockedFill}
-            stroke={lockedStroke}
-            strokeWidth="1.2"
-          />
-          <circle cx="12" cy="12" r="1" fill={lockedDark} />
-          <circle cx="16" cy="12" r="1" fill={lockedDark} />
-          <path
-            d="M9.5 16.5 L18.5 16.5 L17.5 22.8 L10.5 22.8 Z"
-            fill={lockedDark}
             stroke={lockedStroke}
             strokeWidth="1.1"
           />
+          <path d="M12.8 7.2 L16.8 8.2 L13.8 9.6 L12 8.6 Z" fill="#1c160e" />
+          {/* Crouching torso leaning forward */}
           <path
-            d="M11.5 23 L9.5 27.2 M16.5 23 L18.5 27.2"
-            fill="none"
+            d="M10.8 10.5 L18.5 11.5 L17.5 18.5 L11.5 18 L9.8 13 Z"
+            fill={lockedFill}
             stroke={lockedStroke}
-            strokeWidth="1.7"
+            strokeWidth="1.1"
+          />
+          {/* Rear arm back, dagger hand forward-low */}
+          <path d="M17.5 13 L21 16.5" fill="none" stroke={lockedStroke} strokeWidth="1.7" />
+          <path d="M21 16.5 L24.5 20.5" fill="none" stroke={lockedStroke} strokeWidth="1.2" />
+          <path d="M11 17.5 L8 21" fill="none" stroke={lockedStroke} strokeWidth="1.7" />
+          {/* Mid-stride legs */}
+          <path
+            d="M12.5 18.5 L10 24 L8.2 26.8 M16.8 18.5 L19.5 23 L21.5 25.5"
+            fill="none"
+            stroke={lockedFill}
+            strokeWidth="2"
           />
         </g>
       )}
@@ -324,10 +350,13 @@ export function UnitSelectorStrip({
   );
 
   const panelW = width ?? Math.round(SHEET_W * scale);
-  const tileH = Math.max(30, Math.round(44 * scale));
-  const meterH = Math.max(8, Math.round(11 * scale));
-  const iconW = Math.max(14, Math.round(22 * scale));
-  const iconH = Math.max(15, Math.round(24 * scale));
+  // Tall stone tablets (as in the supplied artwork): each tile is roughly
+  // 2.85x taller than wide, capped so the dock keeps room for its panels.
+  const tileW = Math.max(30, (panelW - 18) / 6);
+  const tileH = Math.round(Math.min(190, Math.max(92, tileW * 2.85)));
+  const meterH = Math.max(20, Math.round(24 * scale));
+  const iconW = Math.max(16, Math.round(tileW * 0.68));
+  const iconH = Math.max(20, Math.round(tileH * 0.52));
   const numFontSize = Math.max(8, Math.round(10 * scale));
 
   const population = tribe?.population ?? 0;
@@ -424,18 +453,26 @@ export function UnitSelectorStrip({
         }}
       >
         {/* Top Row: 6 Slim Vertical Unit Selector Tiles */}
-        <div className="grid grid-cols-6 gap-[2px]">
-          {UNIT_COLUMNS.map((col) => {
+        <div className="grid grid-cols-6 gap-[5px]">
+          {UNIT_COLUMNS.map((col, colIndex) => {
             const unlocked = Boolean(col.category);
             const stats = getColumnStats(col.key);
             const hasUnits = stats.total > 0;
             const isSelected = stats.selected > 0;
 
+            // Stone tablet frame: dull weathered stone normally, warm gold
+            // stone with a glow when this follower type is selected.
             const tileBg = isSelected
-              ? 'radial-gradient(circle at 50% 45%, rgba(226, 179, 82, 0.28) 0%, rgba(20, 32, 48, 0.94) 68%, rgba(10, 12, 18, 0.98) 100%)'
+              ? 'linear-gradient(165deg, #dcb87e 0%, #b28f4f 42%, #8a6832 100%)'
               : unlocked && hasUnits
-                ? 'radial-gradient(circle at 50% 45%, rgba(44, 66, 98, 0.28) 0%, rgba(16, 20, 29, 0.94) 68%, rgba(9, 11, 16, 0.97) 100%)'
-                : 'linear-gradient(180deg, rgba(20, 23, 31, 0.92) 0%, rgba(12, 14, 20, 0.95) 60%, rgba(8, 10, 14, 0.97) 100%)';
+                ? 'linear-gradient(165deg, #a6916c 0%, #857152 48%, #6d5b41 100%)'
+                : 'linear-gradient(165deg, #7e7059 0%, #645540 55%, #524636 100%)';
+            const innerBg = isSelected
+              ? 'radial-gradient(ellipse at 50% 42%, rgba(255, 214, 120, 0.45) 0%, rgba(214, 178, 106, 0.2) 48%, rgba(0,0,0,0) 80%), linear-gradient(180deg, #a5854f 0%, #86683a 55%, #75582e 100%)'
+              : unlocked && hasUnits
+                ? 'radial-gradient(ellipse at 35% 22%, rgba(255,240,200,0.14) 0%, rgba(0,0,0,0) 55%), radial-gradient(ellipse at 72% 82%, rgba(0,0,0,0.16) 0%, rgba(0,0,0,0) 55%), linear-gradient(180deg, #97835f 0%, #7d6a4c 55%, #6a5940 100%)'
+                : 'linear-gradient(180deg, #77694f 0%, #60513d 55%, #524433 100%)';
+            const slotH = Math.max(15, Math.round(tileH * 0.17));
 
             return (
               <button
@@ -469,87 +506,153 @@ export function UnitSelectorStrip({
                 }}
                 style={{
                   height: `${tileH}px`,
-                  backgroundColor: 'rgba(13, 15, 22, 0.94)',
+                  padding: '5px',
+                  backgroundColor: '#6d5b41',
                   backgroundImage: tileBg,
                   borderStyle: 'solid',
-                  borderWidth: '1.5px',
-                  borderTopColor: isSelected
-                    ? '#f7d26a'
-                    : unlocked && hasUnits
-                      ? '#6b5a3e'
-                      : '#36302a',
-                  borderLeftColor: isSelected
-                    ? '#e6b84c'
-                    : unlocked && hasUnits
-                      ? '#5b4c35'
-                      : '#2d2822',
-                  borderRightColor: isSelected ? '#6d4b18' : '#050609',
-                  borderBottomColor: isSelected ? '#593b12' : '#040508',
+                  borderWidth: '2px',
+                  borderColor: isSelected ? '#7a5210' : '#453826',
+                  borderRadius: '7px',
                   boxShadow: isSelected
-                    ? 'inset 0 0 0 1px rgba(246, 201, 89, 0.72), 0 0 7px rgba(82, 214, 255, 0.42)'
-                    : 'inset 0 1px 0 rgba(255, 224, 152, 0.08)',
+                    ? '0 0 12px rgba(255, 190, 80, 0.55), inset 0 2px 0 rgba(255, 240, 200, 0.65), inset 0 -3px 0 rgba(90, 60, 10, 0.55), inset 2px 0 0 rgba(255, 240, 200, 0.35), inset -2px 0 0 rgba(60, 40, 5, 0.4)'
+                    : 'inset 0 2px 0 rgba(255, 240, 200, 0.28), inset 0 -3px 0 rgba(30, 22, 8, 0.45), inset 2px 0 0 rgba(255, 240, 200, 0.14), inset -2px 0 0 rgba(30, 22, 8, 0.35)',
                   forcedColorAdjust: 'none',
                 }}
-                className={`relative flex flex-col items-center justify-between overflow-hidden px-[1px] py-[2px] transition-[filter,box-shadow] duration-150 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
+                className={`relative flex flex-col items-stretch overflow-hidden transition-[filter,box-shadow] duration-150 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
                   unlocked
-                    ? 'hover:brightness-115 cursor-pointer'
-                    : 'opacity-70 cursor-default'
+                    ? 'hover:brightness-110 cursor-pointer'
+                    : 'opacity-85 cursor-default'
                 }`}
               >
-                {col.key === 'all' ? (
-                  /* Column 1: Vertical Emerald Green Population Fill Bar */
-                  <div
-                    aria-hidden="true"
-                    className="relative mt-[1px] w-[42%] flex-1 overflow-hidden rounded-[1px]"
-                    style={{
-                      backgroundColor: '#0e131b',
-                      border: '1px solid rgba(168, 142, 94, 0.55)',
-                      boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.85)',
-                    }}
-                  >
-                    <div
-                      className="absolute inset-x-0 bottom-0 transition-all duration-200"
-                      style={{
-                        height: `${Math.max(population > 0 ? 8 : 0, Math.round(popRatio * 100))}%`,
-                        backgroundImage:
-                          'linear-gradient(90deg, #279c57 0%, #52eb8f 48%, #228a4c 100%)',
-                        boxShadow: '0 0 5px rgba(72, 220, 132, 0.6)',
-                      }}
-                    />
-                  </div>
-                ) : (
-                  <div className="flex flex-1 items-center justify-center">
-                    <UnitGlyphIcon
-                      unitKey={col.key}
-                      unlocked={unlocked}
-                      hasUnits={hasUnits}
-                      selected={isSelected}
-                      width={iconW}
-                      height={iconH}
-                    />
-                  </div>
-                )}
-
-                <span
-                  className="font-mono-data font-bold leading-none tracking-tight tabular-nums"
+                {/* Recessed stone inner panel with carved figure / mana vial */}
+                <div
+                  aria-hidden="true"
+                  className="relative w-full min-h-0 flex-1 overflow-hidden rounded-[4px]"
                   style={{
-                    fontSize: `${numFontSize}px`,
-                    color: isSelected
-                      ? '#ffe699'
-                      : unlocked && hasUnits
-                        ? '#f2e4c4'
-                        : '#6f6659',
-                    textShadow: '0 1px 2px rgba(0, 0, 0, 0.95)',
+                    backgroundImage: innerBg,
+                    border: `1px solid ${isSelected ? 'rgba(255, 224, 140, 0.75)' : 'rgba(56, 44, 26, 0.9)'}`,
+                    boxShadow: isSelected
+                      ? 'inset 0 4px 10px rgba(50, 35, 5, 0.55), inset 0 0 0 1px rgba(255, 220, 140, 0.45)'
+                      : 'inset 0 4px 10px rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(255, 240, 200, 0.12)',
                   }}
                 >
-                  {formatUnitCount(stats.total, col.key === 'all')}
-                </span>
+                  {/* Weathering cracks */}
+                  <span
+                    className="absolute block h-[1.5px] rounded-full"
+                    style={{
+                      left: `${CRACK_PATTERNS[colIndex % CRACK_PATTERNS.length][0]}%`,
+                      top: `${CRACK_PATTERNS[colIndex % CRACK_PATTERNS.length][1]}%`,
+                      width: '42%',
+                      backgroundColor: 'rgba(38, 30, 18, 0.5)',
+                      transform: `rotate(${CRACK_PATTERNS[colIndex % CRACK_PATTERNS.length][2]}deg)`,
+                      transformOrigin: 'left center',
+                    }}
+                  />
+                  <span
+                    className="absolute block h-[1.5px] rounded-full"
+                    style={{
+                      left: `${CRACK_PATTERNS[(colIndex + 2) % CRACK_PATTERNS.length][0]}%`,
+                      top: `${CRACK_PATTERNS[(colIndex + 2) % CRACK_PATTERNS.length][1]}%`,
+                      width: '30%',
+                      backgroundColor: 'rgba(38, 30, 18, 0.42)',
+                      transform: `rotate(${CRACK_PATTERNS[(colIndex + 2) % CRACK_PATTERNS.length][2]}deg)`,
+                      transformOrigin: 'left center',
+                    }}
+                  />
+                  {col.key === 'all' ? (
+                    /* Column 1: Emerald population vial in a stone frame */
+                    <div className="absolute inset-0 flex flex-col items-center justify-center py-[6%]">
+                      <div
+                        className="w-[48%] shrink-0 rounded-t-[3px]"
+                        style={{
+                          height: '6%',
+                          backgroundImage:
+                            'linear-gradient(180deg, #c9a86a 0%, #7a5f30 100%)',
+                          border: '1px solid #4a3a18',
+                        }}
+                      />
+                      <div
+                        className="relative w-[42%] flex-1 overflow-hidden rounded-b-full rounded-t-[2px]"
+                        style={{
+                          backgroundColor: '#06231a',
+                          border: '1.5px solid #3f3319',
+                          boxShadow: isSelected
+                            ? 'inset 0 2px 6px rgba(0,0,0,0.8), 0 0 8px rgba(72, 220, 132, 0.75)'
+                            : 'inset 0 2px 6px rgba(0,0,0,0.8)',
+                        }}
+                      >
+                        <div
+                          className="absolute inset-x-0 bottom-0 transition-all duration-200"
+                          style={{
+                            height: `${Math.max(population > 0 ? 10 : 0, Math.round(popRatio * 100))}%`,
+                            backgroundImage:
+                              'linear-gradient(90deg, #1d8a46 0%, #5cf59a 48%, #1d7a3e 100%)',
+                            boxShadow: '0 0 6px rgba(72, 220, 132, 0.75)',
+                          }}
+                        />
+                        <div
+                          className="absolute top-[4%] bottom-[8%] left-[18%] w-[16%] rounded-full"
+                          style={{ backgroundColor: 'rgba(255, 255, 255, 0.28)' }}
+                        />
+                      </div>
+                      <div
+                        className="w-[48%] shrink-0 rounded-b-[3px]"
+                        style={{
+                          height: '6%',
+                          backgroundImage:
+                            'linear-gradient(180deg, #7a5f30 0%, #c9a86a 100%)',
+                          border: '1px solid #4a3a18',
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <UnitGlyphIcon
+                        unitKey={col.key}
+                        unlocked={unlocked}
+                        hasUnits={hasUnits}
+                        selected={isSelected}
+                        width={iconW}
+                        height={iconH}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Dark recessed count slot at the tablet's foot */}
+                <div
+                  className="mx-auto flex w-[82%] shrink-0 items-center justify-center rounded-[3px]"
+                  style={{
+                    height: `${slotH}px`,
+                    marginTop: '5px',
+                    backgroundImage:
+                      'linear-gradient(180deg, #453a2a 0%, #332a1e 100%)',
+                    border: '1px solid #241b10',
+                    boxShadow:
+                      'inset 0 2px 5px rgba(0, 0, 0, 0.7), inset 0 -1px 0 rgba(255, 240, 200, 0.12)',
+                  }}
+                >
+                  <span
+                    className="font-mono-data font-bold leading-none tracking-tight tabular-nums"
+                    style={{
+                      fontSize: `${numFontSize}px`,
+                      color: isSelected
+                        ? '#ffdf8e'
+                        : unlocked && hasUnits
+                          ? '#e6d5ae'
+                          : '#8d7c5e',
+                      textShadow: '0 1px 2px rgba(0, 0, 0, 0.95)',
+                    }}
+                  >
+                    {formatUnitCount(stats.total, col.key === 'all')}
+                  </span>
+                </div>
               </button>
             );
           })}
         </div>
 
-        {/* Bottom Row: Iconic Segmented Horizontal Mana Bar (Followers + General Spell Charging) */}
+        {/* Bottom Row: Stone-framed crystal Mana Charge Bar (Followers + General) */}
         <div
           role="img"
           aria-label={
@@ -558,64 +661,61 @@ export function UnitSelectorStrip({
               : `Mana used: ${displayManaUsed} of ${displayManaPerMin} per minute across ${population} followers and General`
           }
           onPointerEnter={() => setHoveredKey('meter')}
-          className="relative flex items-center overflow-hidden rounded-[2px] px-[2px]"
+          className="relative flex items-center overflow-hidden rounded-[6px]"
           style={{
             height: `${meterH}px`,
-            backgroundColor: manaWasted ? '#3a0d12' : '#0b0e15',
-            borderStyle: 'solid',
-            borderWidth: '1px',
-            borderTopColor: manaWasted
-              ? '#ff6b72'
-              : isManaStrained
-                ? '#e6a23c'
-                : '#050609',
-            borderLeftColor: manaWasted
-              ? '#ff6b72'
-              : isManaStrained
-                ? '#d4902c'
-                : '#06080c',
-            borderRightColor: manaWasted
-              ? '#ff6b72'
-              : isManaStrained
-                ? '#a86b1a'
-                : '#65553b',
-            borderBottomColor: manaWasted
-              ? '#ff6b72'
-              : isManaStrained
-                ? '#a86b1a'
-                : '#736043',
+            paddingLeft: `${Math.round(meterH * 0.72)}px`,
+            paddingRight: `${Math.round(meterH * 0.72)}px`,
+            backgroundImage: manaWasted
+              ? 'linear-gradient(180deg, #8a5a44 0%, #6b4034 55%, #4a2c22 100%)'
+              : 'linear-gradient(180deg, #9a8a68 0%, #7d6c4e 48%, #66553c 100%)',
+            border: `1.5px solid ${manaWasted ? '#8a2f36' : '#453826'}`,
             boxShadow: manaWasted
-              ? '0 0 8px rgba(255, 59, 71, 0.7)'
-              : 'inset 0 1px 2px rgba(0, 0, 0, 0.85)',
+              ? '0 0 8px rgba(255, 59, 71, 0.6), inset 0 1px 0 rgba(255, 240, 200, 0.3), inset 0 -2px 0 rgba(30, 10, 8, 0.45)'
+              : 'inset 0 1px 0 rgba(255, 240, 200, 0.35), inset 0 -2px 0 rgba(30, 22, 8, 0.45), inset 0 3px 6px rgba(0, 0, 0, 0.35)',
           }}
         >
-          <div className="flex h-[74%] w-full items-stretch gap-[1.5px]">
+          {/* Diamond end caps */}
+          {[0, 1].map((cap) => (
+            <span
+              key={cap}
+              aria-hidden="true"
+              className="absolute top-1/2 block -translate-y-1/2 rotate-45 rounded-[2px]"
+              style={{
+                [cap === 0 ? 'left' : 'right']: `${Math.round(meterH * 0.28)}px`,
+                width: `${Math.round(meterH * 0.34)}px`,
+                height: `${Math.round(meterH * 0.34)}px`,
+                backgroundImage:
+                  'linear-gradient(135deg, #b3a284 0%, #7d6c4e 100%)',
+                border: '1px solid #3d3020',
+                boxShadow:
+                  'inset 0 1px 0 rgba(255,240,200,0.5), 0 1px 2px rgba(0,0,0,0.5)',
+              } as CSSProperties}
+            />
+          ))}
+          <div className="flex h-[68%] w-full items-stretch gap-[3px]">
             {Array.from({ length: SEGMENT_COUNT }, (_, idx) => {
               const filled = idx < litSegments;
-              const isHighTier = idx >= Math.floor(SEGMENT_COUNT * 0.72);
               return (
                 <span
                   key={idx}
                   aria-hidden="true"
-                  className="block flex-1 rounded-[0.5px]"
+                  className="block flex-1 rounded-[2px]"
                   style={{
-                    backgroundColor: manaWasted
-                      ? '#e62835'
+                    backgroundImage: manaWasted
+                      ? 'linear-gradient(135deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 40%), linear-gradient(180deg, #f87171 0%, #dc2626 55%, #7f1d1d 100%)'
                       : filled
                         ? isManaStrained
-                          ? '#f0a83a'
-                          : isHighTier
-                            ? '#48dc84'
-                            : '#4caee8'
-                        : 'rgba(130, 148, 168, 0.22)',
+                          ? 'linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 40%), linear-gradient(180deg, #fcd34d 0%, #f59e0b 55%, #92400e 100%)'
+                          : 'linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 40%), linear-gradient(180deg, #7dd3fc 0%, #0ea5e9 55%, #0369a1 100%)'
+                        : 'linear-gradient(180deg, #3d4038 0%, #282a24 100%)',
+                    border: `1px solid ${filled ? '#05283d' : '#14130f'}`,
                     boxShadow:
                       filled && !manaWasted
                         ? isManaStrained
-                          ? '0 0 3px rgba(240, 168, 58, 0.55)'
-                          : isHighTier
-                            ? '0 0 3px rgba(72, 220, 132, 0.55)'
-                            : '0 0 3px rgba(76, 174, 232, 0.45)'
-                        : 'none',
+                          ? '0 0 4px rgba(240, 168, 58, 0.65), inset 0 1px 0 rgba(255,255,255,0.45)'
+                          : '0 0 4px rgba(56, 189, 248, 0.65), inset 0 1px 0 rgba(255,255,255,0.45)'
+                        : 'inset 0 1px 2px rgba(0,0,0,0.6)',
                   }}
                 />
               );

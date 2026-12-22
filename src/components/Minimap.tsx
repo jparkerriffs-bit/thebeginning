@@ -27,6 +27,90 @@ const TEAM_COLORS: Record<
   wild: { fill: '#e8d4ad', stroke: 'rgba(20, 16, 10, 0.7)' },
 };
 
+const STONE_BAR_H =
+  'linear-gradient(180deg, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.06) 30%, rgba(0,0,0,0.1) 64%, rgba(0,0,0,0.36) 100%), repeating-linear-gradient(90deg, #94968c 0px, #7f8177 26px, #595b53 29px, #888a81 31px, #6e7067 54px)';
+const STONE_BAR_V =
+  'linear-gradient(90deg, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.06) 30%, rgba(0,0,0,0.1) 64%, rgba(0,0,0,0.36) 100%), repeating-linear-gradient(180deg, #94968c 0px, #7f8177 26px, #595b53 29px, #888a81 31px, #6e7067 54px)';
+const STONE_CORNER =
+  'linear-gradient(160deg, #9a9c92 0%, #7a7c72 45%, #5f6158 100%)';
+
+function CornerMeander({ rotation }: { rotation: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 40 40"
+      className="pointer-events-none block h-full w-full p-[14%]"
+      style={{ transform: `rotate(${rotation}deg)` }}
+    >
+      <path
+        d="M5 35 H35 V5 H12 V27 H28 V15 H20"
+        fill="none"
+        stroke="#43463d"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      <path d="M29 29 h6 v6 h-6 z" fill="none" stroke="#43463d" strokeWidth="2.2" />
+      <path
+        d="M8 32 H32 V8"
+        fill="none"
+        stroke="rgba(255,255,255,0.35)"
+        strokeWidth="1.2"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Stone tablet cover for the minimap: segmented stone bars on all four
+ * sides with carved meander corner blocks, recreated from the supplied
+ * artwork in pure CSS/SVG. Purely decorative and click-transparent.
+ */
+function StoneMinimapFrame() {
+  const barBase: React.CSSProperties = {
+    position: 'absolute',
+    pointerEvents: 'none',
+    boxShadow:
+      'inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -2px 0 rgba(0,0,0,0.4)',
+  };
+  const cornerBase: React.CSSProperties = {
+    position: 'absolute',
+    width: '15%',
+    height: '19%',
+    backgroundImage: STONE_CORNER,
+    border: '1px solid #3d3f38',
+    boxShadow:
+      'inset 0 1px 0 rgba(255,255,255,0.4), inset 0 -2px 0 rgba(0,0,0,0.35)',
+    pointerEvents: 'none',
+  };
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+      {/* Top / bottom stone bars */}
+      <div style={{ ...barBase, top: 0, left: '15%', right: '15%', height: '11%', backgroundImage: STONE_BAR_H }} />
+      <div style={{ ...barBase, bottom: 0, left: '15%', right: '15%', height: '11%', backgroundImage: STONE_BAR_H }} />
+      {/* Left / right stone bars */}
+      <div style={{ ...barBase, left: 0, top: '19%', bottom: '19%', width: '8%', backgroundImage: STONE_BAR_V }} />
+      <div style={{ ...barBase, right: 0, top: '19%', bottom: '19%', width: '8%', backgroundImage: STONE_BAR_V }} />
+      {/* Meander corner blocks */}
+      <div style={{ ...cornerBase, top: 0, left: 0 }}>
+        <CornerMeander rotation={0} />
+      </div>
+      <div style={{ ...cornerBase, top: 0, right: 0 }}>
+        <CornerMeander rotation={90} />
+      </div>
+      <div style={{ ...cornerBase, bottom: 0, right: 0 }}>
+        <CornerMeander rotation={180} />
+      </div>
+      <div style={{ ...cornerBase, bottom: 0, left: 0 }}>
+        <CornerMeander rotation={270} />
+      </div>
+      {/* Moss flecks on the stone */}
+      <span className="absolute block rounded-full" style={{ top: '9%', left: '30%', width: '3%', height: '3%', backgroundColor: 'rgba(90, 122, 58, 0.55)' }} />
+      <span className="absolute block rounded-full" style={{ bottom: '10%', right: '26%', width: '3.5%', height: '3.5%', backgroundColor: 'rgba(90, 122, 58, 0.5)' }} />
+      <span className="absolute block rounded-full" style={{ top: '38%', left: '6.5%', width: '2.5%', height: '2.5%', backgroundColor: 'rgba(90, 122, 58, 0.45)' }} />
+    </div>
+  );
+}
+
 export const Minimap: React.FC<MinimapProps> = ({
   snapshot,
   onFocusWorld,
@@ -290,29 +374,14 @@ export const Minimap: React.FC<MinimapProps> = ({
     <div
       className={
         docked
-          ? 'pointer-events-auto relative select-none overflow-hidden rounded-[3px] opacity-[0.76] transition-opacity duration-150 hover:opacity-[0.92]'
-          : 'pointer-events-auto fixed top-3 right-3 z-20 select-none overflow-hidden rounded-lg border border-white/25 bg-[#07131f]/32 shadow-[0_10px_28px_rgba(0,0,0,0.34)] backdrop-blur-[2px]'
+          ? 'pointer-events-auto relative select-none opacity-[0.9] transition-opacity duration-150 hover:opacity-100'
+          : 'pointer-events-auto fixed top-3 right-3 z-20 select-none shadow-[0_10px_28px_rgba(0,0,0,0.45)]'
       }
-      style={
-        docked
-          ? {
-              width: `${mapWidth}px`,
-              height: `${mapHeight}px`,
-              backgroundColor: 'rgba(6, 9, 15, 0.62)',
-              backgroundImage:
-                'linear-gradient(180deg, rgba(16, 30, 52, 0.38) 0%, rgba(7, 10, 16, 0.68) 42%, rgba(4, 6, 11, 0.78) 100%)',
-              backdropFilter: 'blur(3px)',
-              borderStyle: 'solid',
-              borderWidth: '1.5px',
-              borderTopColor: 'rgba(68, 126, 192, 0.48)',
-              borderLeftColor: 'rgba(54, 102, 160, 0.36)',
-              borderRightColor: 'rgba(3, 5, 10, 0.88)',
-              borderBottomColor: 'rgba(2, 4, 8, 0.94)',
-              boxShadow:
-                'inset 0 0 0 1px rgba(20, 38, 66, 0.42), 0 10px 24px rgba(2, 5, 12, 0.56)',
-            }
-          : undefined
-      }
+      style={{
+        width: `${mapWidth}px`,
+        height: `${mapHeight}px`,
+        backgroundColor: '#0a0f0c',
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <canvas
@@ -325,7 +394,12 @@ export const Minimap: React.FC<MinimapProps> = ({
         style={{ width: `${mapWidth}px`, height: `${mapHeight}px` }}
         className="block cursor-crosshair"
       />
-      <span className="pointer-events-none absolute top-1 left-1.5 text-[9px] font-semibold tracking-wider text-white/60 uppercase">
+      {/* Stone tablet cover frame (segmented stone bars + meander corners) */}
+      <StoneMinimapFrame />
+      <span
+        className="pointer-events-none absolute text-[9px] font-semibold tracking-wider text-white/70 uppercase"
+        style={{ left: '11%', top: '12.5%' }}
+      >
         N
       </span>
     </div>
