@@ -45,7 +45,10 @@ interface SharedFireballAssets {
   shardMatEmber: THREE.MeshBasicMaterial;
 }
 
-let cachedAssets: SharedFireballAssets | null = null;
+export type Fireball3DTheme = 'fire' | 'water';
+
+let cachedFireAssets: SharedFireballAssets | null = null;
+let cachedWaterAssets: SharedFireballAssets | null = null;
 
 function hash3(x: number, y: number, z: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
@@ -110,7 +113,7 @@ function bakeFacetedFlameColors(
   return geo;
 }
 
-function createGlowTexture(): THREE.CanvasTexture {
+function createGlowTexture(theme: Fireball3DTheme = 'fire'): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -118,11 +121,19 @@ function createGlowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   const half = size / 2;
   const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
-  grad.addColorStop(0.0, 'rgba(255, 255, 240, 1.0)');
-  grad.addColorStop(0.24, 'rgba(255, 232, 130, 0.92)');
-  grad.addColorStop(0.52, 'rgba(255, 135, 36, 0.55)');
-  grad.addColorStop(0.78, 'rgba(220, 48, 12, 0.18)');
-  grad.addColorStop(1.0, 'rgba(180, 20, 0, 0.0)');
+  if (theme === 'water') {
+    grad.addColorStop(0.0, 'rgba(240, 255, 255, 1.0)');
+    grad.addColorStop(0.24, 'rgba(130, 244, 255, 0.94)');
+    grad.addColorStop(0.52, 'rgba(32, 184, 255, 0.58)');
+    grad.addColorStop(0.78, 'rgba(10, 96, 196, 0.22)');
+    grad.addColorStop(1.0, 'rgba(6, 48, 130, 0.0)');
+  } else {
+    grad.addColorStop(0.0, 'rgba(255, 255, 240, 1.0)');
+    grad.addColorStop(0.24, 'rgba(255, 232, 130, 0.92)');
+    grad.addColorStop(0.52, 'rgba(255, 135, 36, 0.55)');
+    grad.addColorStop(0.78, 'rgba(220, 48, 12, 0.18)');
+    grad.addColorStop(1.0, 'rgba(180, 20, 0, 0.0)');
+  }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(canvas);
@@ -136,7 +147,9 @@ function createGlowTexture(): THREE.CanvasTexture {
  * glowing core (leaving the blazing nose exposed at +Z while sweeping jagged
  * low-poly flame tongues backward along -Z).
  */
-function buildFacetedFlameCrownGeo(): THREE.BufferGeometry {
+function buildFacetedFlameCrownGeo(
+  palette: [number, number, number] = [0xfff07a, 0xff7e1a, 0xc9260a],
+): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
   // 1. Main faceted flame collar hugging the core (open at front nose +Z)
@@ -203,9 +216,9 @@ function buildFacetedFlameCrownGeo(): THREE.BufferGeometry {
   const merged = mergeBufferGeometriesSimple(parts);
   for (const p of parts) p.dispose();
 
-  const cGold = new THREE.Color(0xfff07a);
-  const cOrange = new THREE.Color(0xff7e1a);
-  const cCrimson = new THREE.Color(0xc9260a);
+  const cGold = new THREE.Color(palette[0]);
+  const cOrange = new THREE.Color(palette[1]);
+  const cCrimson = new THREE.Color(palette[2]);
 
   return bakeFacetedFlameColors(merged, (x, y, z, facetNoise, nx, ny, nz) => {
     // Near +Z core = bright golden yellow; trailing -Z tips = fiery orange/crimson
@@ -302,22 +315,27 @@ function mergeBufferGeometriesSimple(
   return merged;
 }
 
-function getSharedFireballAssets(): SharedFireballAssets {
-  if (cachedAssets) return cachedAssets;
+function getSharedFireballAssets(
+  theme: Fireball3DTheme = 'fire',
+): SharedFireballAssets {
+  if (theme === 'water' && cachedWaterAssets) return cachedWaterAssets;
+  if (theme === 'fire' && cachedFireAssets) return cachedFireAssets;
 
-  // 1. Blazing white-gold inner core
+  const isWater = theme === 'water';
+
+  // 1. Blazing inner core (white-gold for fire, ice-foam aqua for water)
   const coreGeo = new THREE.IcosahedronGeometry(0.66, 2);
   coreGeo.userData.sharedAsset = true;
   const coreMat = new THREE.MeshBasicMaterial({
-    color: 0xfff8c8,
+    color: isWater ? 0xe6fcff : 0xfff8c8,
   });
   coreMat.userData.sharedAsset = true;
 
   // 2. Soft additive core glow halo
-  const glowTex = createGlowTexture();
+  const glowTex = createGlowTexture(theme);
   const haloMat = new THREE.SpriteMaterial({
     map: glowTex,
-    color: 0xffd26b,
+    color: isWater ? 0x5ae2ff : 0xffd26b,
     transparent: true,
     opacity: 0.92,
     blending: THREE.AdditiveBlending,
@@ -325,15 +343,17 @@ function getSharedFireballAssets(): SharedFireballAssets {
   });
   haloMat.userData.sharedAsset = true;
 
-  // 3. Faceted low-poly flame crown & swept claws
-  const crownGeo = buildFacetedFlameCrownGeo();
+  // 3. Faceted low-poly crown & swept splash/flame claws
+  const crownGeo = buildFacetedFlameCrownGeo(
+    isWater ? [0xd0fbff, 0x2ec4ff, 0x0b58b8] : [0xfff07a, 0xff7e1a, 0xc9260a],
+  );
   const crownMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     side: THREE.DoubleSide,
   });
   crownMat.userData.sharedAsset = true;
 
-  // 4. Inner blazing flame tail
+  // 4. Inner blazing/rushing tail
   const innerTailGeo = buildFacetedTailGeo(
     3.7,
     0.72,
@@ -341,7 +361,7 @@ function getSharedFireballAssets(): SharedFireballAssets {
     6,
     0.35,
     0.34,
-    [0xffe86b, 0xff7014, 0xba1c09],
+    isWater ? [0xbcf8ff, 0x22b2ff, 0x094da6] : [0xffe86b, 0xff7014, 0xba1c09],
   );
   const innerTailMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
@@ -349,7 +369,7 @@ function getSharedFireballAssets(): SharedFireballAssets {
   });
   innerTailMat.userData.sharedAsset = true;
 
-  // 5. Outer luminous additive flame mantle
+  // 5. Outer luminous additive mantle
   const outerTailGeo = buildFacetedTailGeo(
     4.6,
     0.96,
@@ -357,7 +377,7 @@ function getSharedFireballAssets(): SharedFireballAssets {
     6,
     -0.4,
     0.42,
-    [0xffbe3b, 0xff540f, 0x8f1206],
+    isWater ? [0x8ef2ff, 0x1c98f2, 0x083882] : [0xffbe3b, 0xff540f, 0x8f1206],
   );
   const outerTailMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
@@ -369,7 +389,7 @@ function getSharedFireballAssets(): SharedFireballAssets {
   });
   outerTailMat.userData.sharedAsset = true;
 
-  // 6. Trailing smoky-crimson low-poly tail wisps
+  // 6. Trailing mist / smoky wake wisps
   const smokeTailGeo = buildFacetedTailGeo(
     5.4,
     1.08,
@@ -377,33 +397,33 @@ function getSharedFireballAssets(): SharedFireballAssets {
     5,
     0.22,
     0.48,
-    [0xd94312, 0x7a1c0e, 0x2c0e0c],
+    isWater ? [0x6ce4ff, 0x1e78c8, 0x0c3468] : [0xd94312, 0x7a1c0e, 0x2c0e0c],
   );
   const smokeTailMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.34,
+    opacity: isWater ? 0.42 : 0.34,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
   smokeTailMat.userData.sharedAsset = true;
 
-  // 7. Detached diamond crystal ember shards
+  // 7. Detached diamond crystal droplets / ember shards
   const shardGeo = new THREE.OctahedronGeometry(0.14, 0);
   shardGeo.scale(0.65, 0.65, 2.2);
   shardGeo.userData.sharedAsset = true;
 
   const shardMatHot = new THREE.MeshBasicMaterial({
-    color: 0xffd24a,
+    color: isWater ? 0xcbfaff : 0xffd24a,
   });
   shardMatHot.userData.sharedAsset = true;
 
   const shardMatEmber = new THREE.MeshBasicMaterial({
-    color: 0xff5a14,
+    color: isWater ? 0x26b6ff : 0xff5a14,
   });
   shardMatEmber.userData.sharedAsset = true;
 
-  cachedAssets = {
+  const built: SharedFireballAssets = {
     coreGeo,
     coreMat,
     haloMat,
@@ -419,15 +439,23 @@ function getSharedFireballAssets(): SharedFireballAssets {
     shardMatHot,
     shardMatEmber,
   };
-  return cachedAssets;
+  if (isWater) {
+    cachedWaterAssets = built;
+  } else {
+    cachedFireAssets = built;
+  }
+  return built;
 }
 
 /**
- * Instantiates a 3D low-poly stylized Firestorm / Volcano fireball model
- * oriented with its glowing core facing +Z and flame tail trailing along -Z.
+ * Instantiates a 3D low-poly stylized Firestorm / Volcano comet model
+ * oriented with its glowing core facing +Z and tail trailing along -Z.
  */
-export function createFireball3DModel(scale = 1.0): Fireball3DVisual {
-  const assets = getSharedFireballAssets();
+export function createFireball3DModel(
+  scale = 1.0,
+  theme: Fireball3DTheme = 'fire',
+): Fireball3DVisual {
+  const assets = getSharedFireballAssets(theme);
   const seed = Math.random() * 100;
 
   const group = new THREE.Group();

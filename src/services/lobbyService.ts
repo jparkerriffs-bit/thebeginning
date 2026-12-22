@@ -578,6 +578,9 @@ export function buildInGameTeamAlliancesForHut(
   hut: HutRoom,
   localUid?: string | null,
 ): Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8, AllianceGroupId> {
+  if (isArmageddonHut(hut)) {
+    return { 1: 1, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1 };
+  }
   const seatAlliances = hut.slotAlliances ?? DEFAULT_SLOT_ALLIANCES;
   const mySeatIdx = Math.max(0, getPlayerSeatIndexInHut(hut, localUid));
   const out: Record<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8, AllianceGroupId> = {

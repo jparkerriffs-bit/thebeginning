@@ -513,8 +513,9 @@ export function createKnightSpriteAtlas(
 
     for (const { slot, rect } of uniqueRects) {
       const [sx, sy, sw, sh] = rect;
-      const drawW = Math.min(cellSize, sw);
-      const drawH = Math.min(cellSize - bottomPad, sh);
+      const fit = Math.min(1, cellSize / sw, (cellSize - bottomPad) / sh);
+      const drawW = Math.max(1, Math.round(sw * fit));
+      const drawH = Math.max(1, Math.round(sh * fit));
       const col = slot % atlasCols;
       const row = Math.floor(slot / atlasCols);
       const cellX = col * cellSize;

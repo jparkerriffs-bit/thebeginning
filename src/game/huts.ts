@@ -312,6 +312,12 @@ export interface HutSystem {
     z: number,
     team?: BuildingTeam,
   ) => HutEntity | null;
+  canPlaceTeamBuildingAt: (
+    x: number,
+    z: number,
+    kind: 'hut' | 'guard_tower' | 'warrior_hut' | 'firewarrior_hut',
+    ignoreTrees?: boolean,
+  ) => boolean;
   placeTeamBuildingPlanAt: (
     x: number,
     z: number,
@@ -890,6 +896,959 @@ export function createGeneralSpawnPointMesh(
   }
 
   return { group: root };
+}
+
+function getTeamBandMat(
+  team: BuildingTeam,
+  mats: SharedHutMaterials,
+): THREE.MeshStandardMaterial {
+  if (team === 8) return mats.glacierBandMat;
+  if (team === 7) return mats.dreadBandMat;
+  if (team === 6) return mats.jadeBandMat;
+  if (team === 5) return mats.solarBandMat;
+  if (team === 4) return mats.greenBandMat;
+  if (team === 3) return mats.sunBandMat;
+  if (team === 2) return mats.redBandMat;
+  return mats.blueBandMat;
+}
+
+function getTeamHutLowerWallMat(
+  team: BuildingTeam,
+  mats: SharedHutMaterials,
+): THREE.MeshStandardMaterial {
+  if (team === 8) return mats.hutLowerWallMat8;
+  if (team === 7) return mats.hutLowerWallMat7;
+  if (team === 6) return mats.hutLowerWallMat6;
+  if (team === 5) return mats.hutLowerWallMat5;
+  if (team === 4) return mats.hutLowerWallMat4;
+  if (team === 3) return mats.hutLowerWallMat3;
+  if (team === 2) return mats.hutLowerWallMat2;
+  return mats.hutLowerWallMat1;
+}
+
+function addYardFenceArc(
+  parent: THREE.Group,
+  mats: SharedHutMaterials,
+  radius: number,
+  startAngle: number,
+  endAngle: number,
+  postCount: number,
+): void {
+  const postGeo = new THREE.CylinderGeometry(0.065, 0.08, 0.86, 6);
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i < postCount; i++) {
+    const t = postCount === 1 ? 0 : i / (postCount - 1);
+    const a = startAngle + (endAngle - startAngle) * t;
+    const px = Math.cos(a) * radius;
+    const pz = Math.sin(a) * radius;
+    pts.push(new THREE.Vector3(px, 0.54, pz));
+
+    const post = new THREE.Mesh(postGeo, mats.fenceWoodMat);
+    post.position.set(px, 0.42, pz);
+    post.castShadow = true;
+    post.receiveShadow = true;
+    parent.add(post);
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const len = a.distanceTo(b);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    const dir = b.clone().sub(a).normalize();
+    for (const ry of [0.34, 0.62]) {
+      const rail = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.035, len, 5),
+        mats.fenceWoodMat,
+      );
+      rail.position.set(mid.x, ry, mid.z);
+      rail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      rail.castShadow = true;
+      parent.add(rail);
+    }
+  }
+}
+
+/**
+ * Restored progressive wooden construction frames (stage 0) for all building
+ * types so huts, firewarrior huts, warrior huts, guard towers, fences, and
+ * gates show authentic stone footings, stakes, team-colored construction ropes,
+ * and log-by-log timber scaffolding while being built.
+ */
+function buildStage0ConstructionFrame(
+  kind: BuildingKind,
+  woodDelivered: number,
+  team: BuildingTeam,
+  orientation: BuildingOrientation,
+  mats: SharedHutMaterials,
+): { group: THREE.Group; animParts: HutAnimatedParts } {
+  const g = new THREE.Group();
+  const animParts: HutAnimatedParts = { smokePuffs: [] };
+  const bandMat = getTeamBandMat(team, mats);
+  const upAxis = new THREE.Vector3(0, 1, 0);
+
+  const addStrut = (
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    rTop: number,
+    rBot: number,
+    mat: THREE.Material = mats.timberMat,
+  ) => {
+    const len = from.distanceTo(to);
+    if (len < 1e-4) return;
+    const dir = to.clone().sub(from).normalize();
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(rTop, rBot, len, 6),
+      mat,
+    );
+    mesh.position.copy(from).add(to).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(upAxis, dir);
+    mesh.castShadow = true;
+    g.add(mesh);
+  };
+
+  const addRing = (
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    tube: number,
+    segments: number,
+    rotZ = 0,
+    mat: THREE.Material = mats.timberMat,
+  ) => {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(radius, tube, 6, segments),
+      mat,
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.rotation.z = rotZ;
+    ring.position.set(x, y, z);
+    g.add(ring);
+  };
+
+  const addFootingStake = (x: number, z: number, h = 1.28) => {
+    const footing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.22, 0.18, 6),
+      mats.stoneMat,
+    );
+    footing.position.set(x, 0.07, z);
+    footing.receiveShadow = true;
+    g.add(footing);
+    const stake = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.068, 0.085, h, 6),
+      mats.timberMat,
+    );
+    stake.position.set(x, h * 0.5, z);
+    stake.castShadow = true;
+    g.add(stake);
+  };
+
+  const addRectFrame = (
+    cx: number,
+    cz: number,
+    w: number,
+    d: number,
+    y: number,
+    thick = 0.095,
+    mat: THREE.Material = mats.timberMat,
+  ) => {
+    for (const sz of [-1, 1]) {
+      const beamX = new THREE.Mesh(
+        new THREE.BoxGeometry(w, thick, thick),
+        mat,
+      );
+      beamX.position.set(cx, y, cz + sz * (d * 0.5));
+      beamX.castShadow = true;
+      g.add(beamX);
+    }
+    for (const sx of [-1, 1]) {
+      const beamZ = new THREE.Mesh(
+        new THREE.BoxGeometry(thick, thick, d),
+        mat,
+      );
+      beamZ.position.set(cx + sx * (w * 0.5), y, cz);
+      beamZ.castShadow = true;
+      g.add(beamZ);
+    }
+  };
+
+  if (kind === 'hut') {
+    const r = 1.65;
+    const stakeCount = 8;
+    const stakeGeo = new THREE.CylinderGeometry(0.075, 0.09, 1.42, 6);
+    for (let i = 0; i < stakeCount; i++) {
+      const a = (i / stakeCount) * Math.PI * 2;
+      const sx = Math.cos(a) * r;
+      const sz = Math.sin(a) * r;
+      const footing = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.24, 0.18, 6),
+        mats.stoneMat,
+      );
+      footing.position.set(sx, 0.07, sz);
+      footing.receiveShadow = true;
+      g.add(footing);
+
+      const stake = new THREE.Mesh(stakeGeo, mats.timberMat);
+      stake.position.set(sx, 0.72, sz);
+      stake.castShadow = true;
+      g.add(stake);
+    }
+
+    // Outer Populous yard fence guide posts & rails
+    addYardFenceArc(g, mats, 2.32, Math.PI * 0.64, Math.PI * 2.36, 9);
+
+    addRing(0, 0.44, 0, r, 0.045, 20, 0, bandMat);
+
+    if (woodDelivered >= 1) {
+      addRing(0, 1.38, 0, r - 0.08, 0.055, 12);
+      const partialWall = new THREE.Mesh(
+        new THREE.CylinderGeometry(r - 0.12, r + 0.04, 0.92, 6),
+        getTeamHutLowerWallMat(team, mats),
+      );
+      partialWall.position.y = 0.46;
+      partialWall.castShadow = true;
+      partialWall.receiveShadow = true;
+      g.add(partialWall);
+    }
+    if (woodDelivered >= 2) {
+      const centerPole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.08, 3.1, 6),
+        mats.timberMat,
+      );
+      centerPole.position.y = 1.55;
+      centerPole.castShadow = true;
+      g.add(centerPole);
+
+      const apex = new THREE.Vector3(0, 3.05, 0);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const base = new THREE.Vector3(
+          Math.cos(a) * (r + 0.24),
+          1.22,
+          Math.sin(a) * (r + 0.24),
+        );
+        addStrut(base, apex, 0.055, 0.065);
+      }
+    }
+    if (woodDelivered >= 3) {
+      addRing(0, 2.18, 0, r * 0.56, 0.05, 12);
+    }
+
+    const step = new THREE.Mesh(
+      new THREE.BoxGeometry(1.16, 0.14, 0.62),
+      mats.stoneMat,
+    );
+    step.position.set(0, 0.07, r + 0.28);
+    g.add(step);
+    return { group: g, animParts };
+  }
+
+  if (kind === 'firewarrior_hut') {
+    const hexOffset = Math.PI / 6;
+    const perimeterStakes: Array<[number, number]> = [
+      [-2.42, -1.86],
+      [0, -1.86],
+      [2.42, -1.86],
+      [2.42, 0.25],
+      [2.42, 1.72],
+      [-2.42, 1.72],
+      [-2.42, 0.25],
+    ];
+    for (const [sx, sz] of perimeterStakes) {
+      addFootingStake(sx, sz, 1.32);
+    }
+    addRectFrame(0, -0.07, 4.84, 3.58, 0.44, 0.075, bandMat);
+
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + hexOffset;
+      addFootingStake(Math.cos(a) * 1.28, -0.25 + Math.sin(a) * 1.28, 1.38);
+    }
+    addRing(0, 0.44, -0.25, 1.28, 0.045, 6, hexOffset, bandMat);
+
+    const entryStep = new THREE.Mesh(
+      new THREE.BoxGeometry(1.18, 0.14, 0.58),
+      mats.stoneMat,
+    );
+    entryStep.position.set(0, 0.07, 1.98);
+    entryStep.receiveShadow = true;
+    g.add(entryStep);
+
+    for (const side of [-1, 1]) {
+      const px = side * 1.12;
+      const pz = 1.65;
+      const pad = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.46, 0.58, 0.24, 7),
+        mats.stoneMat,
+      );
+      pad.position.set(px, 0.12, pz);
+      pad.receiveShadow = true;
+      g.add(pad);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const stakeH = woodDelivered >= 2 ? 1.92 : 0.78;
+        const stake = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.055, 0.068, stakeH, 5),
+          mats.timberMat,
+        );
+        stake.position.set(
+          px + Math.cos(a) * 0.36,
+          stakeH * 0.5 + 0.1,
+          pz + Math.sin(a) * 0.36,
+        );
+        stake.castShadow = true;
+        g.add(stake);
+      }
+    }
+
+    if (woodDelivered >= 1) {
+      addRectFrame(-1.68, 0.25, 1.52, 2.8, 0.32);
+      addRectFrame(-1.68, 0.25, 1.52, 2.8, 1.48);
+      addRectFrame(1.68, 0.25, 1.52, 2.8, 0.32);
+      addRectFrame(1.68, 0.25, 1.52, 2.8, 1.48);
+      addRectFrame(0, -1.28, 3.56, 1.12, 0.32);
+      addRectFrame(0, -1.28, 3.56, 1.12, 1.42);
+      for (const side of [-1, 1]) {
+        const lowWall = new THREE.Mesh(
+          new THREE.BoxGeometry(1.42, 0.72, 2.68),
+          mats.guardTowerRootMat,
+        );
+        lowWall.position.set(side * 1.68, 0.36, 0.25);
+        lowWall.castShadow = true;
+        lowWall.receiveShadow = true;
+        g.add(lowWall);
+      }
+      const lowBack = new THREE.Mesh(
+        new THREE.BoxGeometry(3.46, 0.7, 1.04),
+        mats.guardTowerRootMat,
+      );
+      lowBack.position.set(0, 0.35, -1.28);
+      lowBack.castShadow = true;
+      lowBack.receiveShadow = true;
+      g.add(lowBack);
+      for (const dx of [-0.54, 0.54]) {
+        const dPost = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.075, 0.09, 1.52, 6),
+          mats.timberMat,
+        );
+        dPost.position.set(dx, 0.76, 0.96);
+        dPost.castShadow = true;
+        g.add(dPost);
+      }
+      const dLintel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.22, 0.12, 0.16),
+        mats.timberMat,
+      );
+      dLintel.position.set(0, 1.5, 0.96);
+      dLintel.castShadow = true;
+      g.add(dLintel);
+    }
+
+    if (woodDelivered >= 2) {
+      for (const side of [-1, 1]) {
+        const tx = side * 2.38;
+        const tz = 0.55;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const post = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.055, 0.07, 1.62, 6),
+            mats.timberMat,
+          );
+          post.position.set(tx + Math.cos(a) * 0.62, 0.81, tz + Math.sin(a) * 0.62);
+          post.castShadow = true;
+          g.add(post);
+        }
+        addRing(tx, 0.86, tz, 0.62, 0.045, 6);
+        addRing(tx, 1.6, tz, 0.58, 0.05, 6);
+        const px = side * 1.12;
+        const pz = 1.65;
+        const shaft = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.48, 1.78, 7),
+          mats.guardTowerRootMat,
+        );
+        shaft.position.set(px, 0.95, pz);
+        shaft.castShadow = true;
+        g.add(shaft);
+        addRing(px, 1.88, pz, 0.4, 0.05, 7);
+      }
+      const plinthCore = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.06, 1.24, 1.18, 6),
+        mats.guardTowerRootMat,
+      );
+      plinthCore.position.set(0, 0.59, -0.25);
+      plinthCore.rotation.y = hexOffset;
+      plinthCore.castShadow = true;
+      plinthCore.receiveShadow = true;
+      g.add(plinthCore);
+      addRing(0, 1.54, -0.25, 1.1, 0.055, 6, hexOffset);
+    }
+
+    if (woodDelivered >= 3) {
+      const centerMast = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.095, 4.65, 6),
+        mats.timberMat,
+      );
+      centerMast.position.set(0, 2.33, -0.25);
+      centerMast.castShadow = true;
+      g.add(centerMast);
+      addRing(0, 2.64, -0.25, 1.36, 0.055, 6, hexOffset);
+      addRing(0, 3.74, -0.25, 1.64, 0.06, 6, hexOffset);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + hexOffset;
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+        addStrut(
+          new THREE.Vector3(cosA * 1.08, 1.54, -0.25 + sinA * 1.08),
+          new THREE.Vector3(cosA * 1.62, 3.74, -0.25 + sinA * 1.62),
+          0.065,
+          0.075,
+        );
+      }
+    }
+
+    if (woodDelivered >= 4) {
+      const pavApex = new THREE.Vector3(0, 4.68, -0.25);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + hexOffset;
+        addStrut(
+          new THREE.Vector3(Math.cos(a) * 1.86, 3.72, -0.25 + Math.sin(a) * 1.86),
+          pavApex,
+          0.055,
+          0.065,
+        );
+      }
+      for (const side of [-1, 1]) {
+        const tx = side * 2.38;
+        const tz = 0.55;
+        const tApex = new THREE.Vector3(tx, 2.74, tz);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          addStrut(
+            new THREE.Vector3(tx + Math.cos(a) * 0.82, 1.58, tz + Math.sin(a) * 0.82),
+            tApex,
+            0.045,
+            0.055,
+          );
+        }
+      }
+    }
+
+    if (woodDelivered >= 5) {
+      addRing(0, 4.18, -0.25, 0.96, 0.05, 6, hexOffset);
+      for (const side of [-1, 1]) {
+        addRing(side * 2.38, 2.18, 0.55, 0.42, 0.04, 6);
+        for (const zOff of [-0.72, 0.25, 1.18]) {
+          const beam = new THREE.Mesh(
+            new THREE.BoxGeometry(1.52, 0.09, 0.09),
+            mats.fenceWoodMat,
+          );
+          beam.position.set(side * 1.68, 1.54, zOff);
+          beam.castShadow = true;
+          g.add(beam);
+        }
+        const bowl = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.52, 0.35, 0.36, 7),
+          mats.stoneMat,
+        );
+        bowl.position.set(side * 1.12, 2.04, 1.65);
+        bowl.castShadow = true;
+        g.add(bowl);
+      }
+    }
+
+    return { group: g, animParts };
+  }
+
+  if (kind === 'warrior_hut') {
+    const tx = -1.92;
+    const tz = -0.68;
+    const perimeterStakes: Array<[number, number]> = [
+      [-1.45, -1.55],
+      [0.15, -1.55],
+      [1.75, -1.55],
+      [2.36, -0.35],
+      [2.36, 1.9],
+      [1.0, 1.9],
+      [-1.0, 1.9],
+      [-2.36, 1.9],
+      [-2.36, 0.45],
+    ];
+    for (const [sx, sz] of perimeterStakes) {
+      addFootingStake(sx, sz, 1.32);
+    }
+    addRectFrame(0, 0.16, 4.72, 3.48, 0.44, 0.075, bandMat);
+
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      addFootingStake(tx + Math.cos(a) * 1.0, tz + Math.sin(a) * 1.0, 1.38);
+    }
+    addRing(tx, 0.44, tz, 1.0, 0.045, 8, 0, bandMat);
+
+    const step = new THREE.Mesh(
+      new THREE.BoxGeometry(1.14, 0.14, 0.58),
+      mats.stoneMat,
+    );
+    step.position.set(0.15, 0.07, 1.15);
+    step.receiveShadow = true;
+    g.add(step);
+
+    if (woodDelivered >= 1) {
+      addRectFrame(0.15, -0.35, 3.16, 2.36, 0.3);
+      addRectFrame(0.15, -0.35, 3.16, 2.36, 1.05);
+      for (const side of [-1, 1]) {
+        addRectFrame(side * 1.68, 1.05, 1.36, 1.7, 0.3);
+        addRectFrame(side * 1.68, 1.05, 1.36, 1.7, 0.96);
+      }
+      const lowHall = new THREE.Mesh(
+        new THREE.BoxGeometry(3.04, 0.78, 2.24),
+        mats.guardTowerRootMat,
+      );
+      lowHall.position.set(0.15, 0.39, -0.35);
+      lowHall.castShadow = true;
+      lowHall.receiveShadow = true;
+      g.add(lowHall);
+      const lowTowerBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.9, 1.02, 0.96, 8),
+        mats.guardTowerRootMat,
+      );
+      lowTowerBase.position.set(tx, 0.48, tz);
+      lowTowerBase.castShadow = true;
+      lowTowerBase.receiveShadow = true;
+      g.add(lowTowerBase);
+      for (const dx of [-0.46, 0.46]) {
+        const post = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.07, 0.085, 1.48, 6),
+          mats.timberMat,
+        );
+        post.position.set(0.15 + dx, 0.74, 0.85);
+        post.castShadow = true;
+        g.add(post);
+      }
+      const lintel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.06, 0.12, 0.16),
+        mats.timberMat,
+      );
+      lintel.position.set(0.15, 1.46, 0.85);
+      lintel.castShadow = true;
+      g.add(lintel);
+    }
+
+    if (woodDelivered >= 2) {
+      const towerMast = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.095, 4.95, 6),
+        mats.timberMat,
+      );
+      towerMast.position.set(tx, 2.48, tz);
+      towerMast.castShadow = true;
+      g.add(towerMast);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const upright = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.075, 3.34, 6),
+          mats.timberMat,
+        );
+        upright.position.set(tx + Math.cos(a) * 0.96, 1.67, tz + Math.sin(a) * 0.96);
+        upright.castShadow = true;
+        g.add(upright);
+      }
+      addRing(tx, 1.44, tz, 0.95, 0.055, 8);
+      addRing(tx, 2.38, tz, 0.98, 0.055, 8);
+      addRing(tx, 3.34, tz, 1.02, 0.06, 8);
+      const hallCorners: Array<[number, number]> = [
+        [-1.42, -1.52],
+        [1.72, -1.52],
+        [1.72, 0.82],
+        [-1.42, 0.82],
+      ];
+      for (const [hx, hz] of hallCorners) {
+        const stud = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.07, 0.085, 1.84, 6),
+          mats.timberMat,
+        );
+        stud.position.set(hx, 0.92, hz);
+        stud.castShadow = true;
+        g.add(stud);
+      }
+      addRectFrame(0.15, -0.35, 3.16, 2.36, 1.82);
+    }
+
+    if (woodDelivered >= 3) {
+      for (const side of [-1, 1]) {
+        const wx = side * 1.68;
+        const wz = 1.05;
+        addRectFrame(wx, wz, 1.36, 1.7, 1.62);
+        for (const sx of [-0.66, 0.66]) {
+          for (const sz of [-0.83, 0.83]) {
+            const stud = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.065, 0.08, 1.64, 6),
+              mats.timberMat,
+            );
+            stud.position.set(wx + sx, 0.82, wz + sz);
+            stud.castShadow = true;
+            g.add(stud);
+          }
+        }
+      }
+      const ridge = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.11, 0.11),
+        mats.timberMat,
+      );
+      ridge.position.set(0.15, 2.66, -0.35);
+      ridge.castShadow = true;
+      g.add(ridge);
+      for (const rx of [-1.05, 0.15, 1.35]) {
+        const kingPost = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.055, 0.065, 0.86, 6),
+          mats.timberMat,
+        );
+        kingPost.position.set(rx, 2.24, -0.35);
+        kingPost.castShadow = true;
+        g.add(kingPost);
+      }
+      for (const rx of [-1.15, -0.28, 0.58, 1.45]) {
+        const ridgePt = new THREE.Vector3(rx, 2.66, -0.35);
+        addStrut(new THREE.Vector3(rx, 1.8, -1.68), ridgePt, 0.05, 0.06);
+        addStrut(new THREE.Vector3(rx, 1.8, 0.98), ridgePt, 0.05, 0.06);
+      }
+    }
+
+    if (woodDelivered >= 4) {
+      const towerApex = new THREE.Vector3(tx, 4.95, tz);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        addStrut(
+          new THREE.Vector3(tx + Math.cos(a) * 1.38, 3.3, tz + Math.sin(a) * 1.38),
+          towerApex,
+          0.05,
+          0.065,
+        );
+      }
+      for (const side of [-1, 1]) {
+        const wx = side * 1.68;
+        const wz = 1.05;
+        const wApex = new THREE.Vector3(wx, 2.4, wz);
+        for (const sx of [-0.76, 0.76]) {
+          for (const sz of [-0.94, 0.94]) {
+            addStrut(
+              new THREE.Vector3(wx + sx, 1.62, wz + sz),
+              wApex,
+              0.048,
+              0.058,
+            );
+          }
+        }
+      }
+    }
+
+    if (woodDelivered >= 5) {
+      addRing(tx, 3.88, tz, 0.9, 0.05, 8);
+      addRing(tx, 4.44, tz, 0.46, 0.045, 8);
+      for (const zOff of [-0.98, 0.28]) {
+        const purlin = new THREE.Mesh(
+          new THREE.BoxGeometry(2.96, 0.08, 0.08),
+          mats.fenceWoodMat,
+        );
+        purlin.position.set(0.15, 2.24, zOff);
+        purlin.castShadow = true;
+        g.add(purlin);
+      }
+      const parapetRail = new THREE.Mesh(
+        new THREE.BoxGeometry(2.7, 0.08, 0.09),
+        mats.fenceWoodMat,
+      );
+      parapetRail.position.set(0.2, 2.54, 0.32);
+      parapetRail.castShadow = true;
+      g.add(parapetRail);
+      for (let i = 0; i < 7; i++) {
+        const px = -1.08 + (i / 6) * 2.56;
+        const picket = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.035, 0.048, 0.44, 5),
+          mats.timberMat,
+        );
+        picket.position.set(px, 2.48, 0.32);
+        picket.castShadow = true;
+        g.add(picket);
+      }
+    }
+
+    return { group: g, animParts };
+  }
+
+  if (kind === 'guard_tower') {
+    const hexOffset = Math.PI / 6;
+    const rBase = 1.38;
+    const stakeGeo = new THREE.CylinderGeometry(0.075, 0.095, 1.18, 6);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + hexOffset;
+      const sx = Math.cos(a) * rBase;
+      const sz = Math.sin(a) * rBase;
+      const footing = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.25, 0.2, 6),
+        mats.stoneMat,
+      );
+      footing.position.set(sx, 0.08, sz);
+      footing.receiveShadow = true;
+      g.add(footing);
+      const stake = new THREE.Mesh(stakeGeo, mats.timberMat);
+      stake.position.set(sx, 0.6, sz);
+      stake.castShadow = true;
+      g.add(stake);
+    }
+    addRing(0, 0.44, 0, rBase, 0.045, 6, hexOffset, bandMat);
+
+    const porchPlan = new THREE.Group();
+    porchPlan.position.set(-0.34, 0, 0.96);
+    porchPlan.rotation.y = -0.22;
+    const porchStep = new THREE.Mesh(
+      new THREE.BoxGeometry(0.84, 0.14, 0.56),
+      mats.stoneMat,
+    );
+    porchStep.position.set(0, 0.07, 0.34);
+    porchStep.receiveShadow = true;
+    porchPlan.add(porchStep);
+    for (const px of [-0.36, 0.36]) {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.075, 1.24, 6),
+        mats.timberMat,
+      );
+      post.position.set(px, 0.62, 0.36);
+      post.castShadow = true;
+      porchPlan.add(post);
+    }
+    if (woodDelivered >= 1) {
+      const lintel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.84, 0.11, 0.14),
+        mats.timberMat,
+      );
+      lintel.position.set(0, 1.2, 0.36);
+      lintel.castShadow = true;
+      porchPlan.add(lintel);
+      for (const px of [-0.36, 0.36]) {
+        const tieBeam = new THREE.Mesh(
+          new THREE.BoxGeometry(0.11, 0.11, 0.72),
+          mats.timberMat,
+        );
+        tieBeam.position.set(px, 1.18, 0.0);
+        tieBeam.castShadow = true;
+        porchPlan.add(tieBeam);
+      }
+    }
+    if (woodDelivered >= 4) {
+      for (const px of [-0.32, 0.0, 0.32]) {
+        const porchRafter = new THREE.Mesh(
+          new THREE.BoxGeometry(0.09, 0.09, 0.96),
+          mats.timberMat,
+        );
+        porchRafter.position.set(px, 1.3, 0.04);
+        porchRafter.rotation.x = 0.24;
+        porchRafter.castShadow = true;
+        porchPlan.add(porchRafter);
+      }
+    }
+    g.add(porchPlan);
+
+    if (woodDelivered >= 1) {
+      addRing(0, 0.22, 0, 1.32, 0.055, 6, hexOffset);
+      addRing(0, 1.04, 0, 0.74, 0.055, 6, hexOffset);
+      const partialBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.74, 1.24, 0.78, 6),
+        mats.guardTowerRootMat,
+      );
+      partialBase.position.y = 0.39;
+      partialBase.rotation.y = hexOffset;
+      partialBase.castShadow = true;
+      partialBase.receiveShadow = true;
+      g.add(partialBase);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + hexOffset;
+        addStrut(
+          new THREE.Vector3(Math.cos(a) * 1.32, 0.14, Math.sin(a) * 1.32),
+          new THREE.Vector3(Math.cos(a) * 0.72, 1.04, Math.sin(a) * 0.72),
+          0.06,
+          0.075,
+        );
+      }
+    }
+    if (woodDelivered >= 2) {
+      const centerMast = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.065, 0.095, 5.05, 6),
+        mats.timberMat,
+      );
+      centerMast.position.y = 2.52;
+      centerMast.castShadow = true;
+      g.add(centerMast);
+      addRing(0, 2.08, 0, 0.5, 0.055, 6, hexOffset);
+      addRing(0, 3.12, 0, 0.92, 0.06, 6, hexOffset);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + hexOffset;
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+        const pBot = new THREE.Vector3(cosA * 0.74, 1.02, sinA * 0.74);
+        const pWaist = new THREE.Vector3(cosA * 0.5, 2.08, sinA * 0.5);
+        const pNeck = new THREE.Vector3(cosA * 0.92, 3.12, sinA * 0.92);
+        addStrut(pBot, pWaist, 0.055, 0.065);
+        addStrut(pWaist, pNeck, 0.06, 0.055);
+      }
+    }
+    if (woodDelivered >= 3) {
+      addRing(0, 3.74, 0, 1.46, 0.06, 6, hexOffset);
+      addRing(0, 4.28, 0, 1.49, 0.05, 6, hexOffset);
+      addRing(0, 4.78, 0, 1.52, 0.06, 6, hexOffset);
+      for (let i = 0; i < 3; i++) {
+        const joist = new THREE.Mesh(
+          new THREE.BoxGeometry(2.76, 0.1, 0.14),
+          mats.fenceWoodMat,
+        );
+        joist.position.y = 3.74;
+        joist.rotation.y = (i * Math.PI) / 3 + hexOffset;
+        joist.castShadow = true;
+        g.add(joist);
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + hexOffset;
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+        const pNeck = new THREE.Vector3(cosA * 0.92, 3.12, sinA * 0.92);
+        const pDeck = new THREE.Vector3(cosA * 1.46, 3.74, sinA * 1.46);
+        const pEave = new THREE.Vector3(cosA * 1.5, 4.78, sinA * 1.5);
+        addStrut(pNeck, pDeck, 0.06, 0.065);
+        addStrut(pDeck, pEave, 0.06, 0.065);
+      }
+    }
+    if (woodDelivered >= 4) {
+      const apex = new THREE.Vector3(0, 5.78, 0);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + hexOffset;
+        addStrut(
+          new THREE.Vector3(Math.cos(a) * 2.04, 4.74, Math.sin(a) * 2.04),
+          apex,
+          0.05,
+          0.065,
+        );
+      }
+      addRing(0, 5.26, 0, 1.04, 0.05, 6, hexOffset);
+    }
+    return { group: g, animParts };
+  }
+
+  if (kind === 'fence') {
+    if (orientation === 'vertical') g.rotation.y = Math.PI / 2;
+    const halfSpan = HUT_FOOTPRINT_WORLD / 2;
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(HUT_FOOTPRINT_WORLD, 0.08, 1.35),
+      mats.dirtPadMat,
+    );
+    strip.position.y = 0.04;
+    strip.receiveShadow = true;
+    g.add(strip);
+
+    const postCount = 7;
+    const postGeo = new THREE.CylinderGeometry(0.14, 0.17, 1.05, 7);
+    for (let i = 0; i < postCount; i++) {
+      const px = -halfSpan + (i / (postCount - 1)) * HUT_FOOTPRINT_WORLD;
+      const post = new THREE.Mesh(postGeo, mats.fenceWoodMat);
+      post.position.set(px, 0.54, 0);
+      post.castShadow = true;
+      post.receiveShadow = true;
+      g.add(post);
+    }
+    const rope = new THREE.Mesh(
+      new THREE.BoxGeometry(HUT_FOOTPRINT_WORLD, 0.08, 0.08),
+      bandMat,
+    );
+    rope.position.y = 0.48;
+    g.add(rope);
+    if (woodDelivered >= 1) {
+      const lowRail = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, HUT_FOOTPRINT_WORLD, 7),
+        mats.timberMat,
+      );
+      lowRail.rotation.z = Math.PI / 2;
+      lowRail.position.set(0, 0.62, 0);
+      lowRail.castShadow = true;
+      g.add(lowRail);
+    }
+    if (woodDelivered >= 2) {
+      const highRail = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, HUT_FOOTPRINT_WORLD, 7),
+        mats.timberMat,
+      );
+      highRail.rotation.z = Math.PI / 2;
+      highRail.position.set(0, 1.22, 0);
+      highRail.castShadow = true;
+      g.add(highRail);
+    }
+    return { group: g, animParts };
+  }
+
+  // Gate stage 0
+  if (orientation === 'vertical') g.rotation.y = Math.PI / 2;
+  const halfSpan = HUT_FOOTPRINT_WORLD / 2;
+  const pad = new THREE.Mesh(
+    new THREE.BoxGeometry(HUT_FOOTPRINT_WORLD, 0.09, 2.5),
+    mats.dirtPadMat,
+  );
+  pad.position.y = 0.045;
+  pad.receiveShadow = true;
+  g.add(pad);
+  for (const side of [-1, 1]) {
+    const endX = side * halfSpan;
+    const innerX = side * 1.95;
+    const endPost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.2, 1.2, 7),
+      mats.fenceWoodMat,
+    );
+    endPost.position.set(endX, 0.6, 0);
+    endPost.castShadow = true;
+    g.add(endPost);
+    if (woodDelivered >= 1) {
+      const segLen = Math.abs(endX - innerX);
+      const midX = (endX + innerX) / 2;
+      for (const hy of [0.62, 1.38]) {
+        const rail = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.085, 0.09, segLen + 0.14, 7),
+          mats.timberMat,
+        );
+        rail.rotation.z = Math.PI / 2;
+        rail.position.set(midX, hy, 0);
+        rail.castShadow = true;
+        g.add(rail);
+      }
+    }
+    const towerBase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.86, 0.95, 0.95),
+      mats.stoneMat,
+    );
+    towerBase.position.set(side * 1.85, 0.48, 0);
+    towerBase.castShadow = true;
+    towerBase.receiveShadow = true;
+    g.add(towerBase);
+    if (woodDelivered >= 2) {
+      const towerPost = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 2.35, 0.72),
+        mats.timberMat,
+      );
+      towerPost.position.set(side * 1.85, 2.0, 0);
+      towerPost.castShadow = true;
+      towerPost.receiveShadow = true;
+      g.add(towerPost);
+      const collar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.76, 0.18, 0.8),
+        bandMat,
+      );
+      collar.position.set(side * 1.85, 1.5, 0);
+      g.add(collar);
+    }
+  }
+  if (woodDelivered >= 3) {
+    const lintelFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(4.2, 0.3, 0.5),
+      mats.timberMat,
+    );
+    lintelFrame.position.set(0, 2.85, 0);
+    lintelFrame.castShadow = true;
+    g.add(lintelFrame);
+  }
+  return { group: g, animParts };
 }
 
 /**
@@ -2008,17 +2967,22 @@ export function createHutSystem(
   const rebuildBuildingVisual = (building: HutEntity) => {
     disposeGeometriesOnly(building.visualContainer);
     const visualTeam = resolveVisualTeam(building.team);
-    const woodProgress =
-      building.woodRequired > 0
-        ? building.woodDelivered / building.woodRequired
-        : 1;
-    const built = createSuppliedModelBuildingVisual(
-      building.kind,
-      building.stage,
-      visualTeam,
-      building.orientation,
-      building.stage === 0 ? woodProgress : 1,
-    );
+    const built =
+      building.stage === 0
+        ? buildStage0ConstructionFrame(
+            building.kind,
+            building.woodDelivered,
+            visualTeam,
+            building.orientation,
+            sharedMats,
+          )
+        : createSuppliedModelBuildingVisual(
+            building.kind,
+            building.stage,
+            visualTeam,
+            building.orientation,
+            1,
+          );
     building.visualContainer.add(built.group);
     building.animParts = built.animParts;
   };
@@ -2111,8 +3075,8 @@ export function createHutSystem(
     const isTower = kind === 'guard_tower';
     const minCenterWord = map.seaLevelWord + 9;
     const minEdgeWord = map.seaLevelWord + 8;
-    const minNormalY = isTower ? 0.78 : 0.85;
-    const minEdgeNormalY = isTower ? 0.75 : 0.83;
+    const minNormalY = isTower ? 0.74 : 0.83;
+    const minEdgeNormalY = isTower ? 0.70 : 0.80;
 
     const centerSample = activeTerrain.sampleHeight(sx, sz);
     if (
@@ -2124,7 +3088,7 @@ export function createHutSystem(
       return false;
     }
 
-    const maxDeltaY = isTower ? 0.72 : 0.4;
+    const maxDeltaY = isTower ? 0.85 : 0.68;
     let sampleOffsets: Array<[number, number]>;
 
     if (kind === 'firewarrior_hut') {
@@ -3361,23 +4325,23 @@ export function createHutSystem(
    * Places a stage-0 construction plan for any tribe (used by AI Knights to build
    * Huts, Guard Towers, Warrior Training Huts, and Firewarrior Training Huts).
    */
-  const placeTeamBuildingPlanAt = (
+  const canPlaceTeamBuildingAt = (
     x: number,
     z: number,
     kind: 'hut' | 'guard_tower' | 'warrior_hut' | 'firewarrior_hut',
-    team: BuildingTeam,
-  ): HutEntity | null => {
+    ignoreTrees = false,
+  ): boolean => {
     const sx = snapToTacticalGrid(x);
     const sz = snapToTacticalGrid(z);
-    if (!isTerrainFootprintBuildable(sx, sz, kind, 'horizontal')) return null;
-    if (isPointOnScorchedLand(sx, sz, 2.4)) return null;
+    if (!isTerrainFootprintBuildable(sx, sz, kind, 'horizontal')) return false;
+    if (isPointOnScorchedLand(sx, sz, 2.4)) return false;
     const sample = activeTerrain.sampleHeight(sx, sz);
-    if (!sample) return null;
+    if (!sample) return false;
 
     const minSpawnClear =
       kind === 'firewarrior_hut' ? 8.0 : kind === 'guard_tower' ? 5.9 : 6.8;
     if (isNearAnySpawnPoint(sx, sz, minSpawnClear)) {
-      return null;
+      return false;
     }
 
     const isHutKind =
@@ -3394,12 +4358,12 @@ export function createHutSystem(
       const dx = Math.abs(sx - other.position.x);
       const dz = Math.abs(sz - other.position.z);
       if (kind === 'guard_tower' && other.kind === 'guard_tower') {
-        if (dx < 4.0 && dz < 4.0) return null;
+        if (dx < 4.0 && dz < 4.0) return false;
       } else if (kind === 'guard_tower' || other.kind === 'guard_tower') {
         const hasFw = kind === 'firewarrior_hut' || other.kind === 'firewarrior_hut';
         const boxLim = hasFw ? 5.7 : 4.7;
         const radLim = hasFw ? 6.2 : 5.2;
-        if (dx < boxLim && dz < boxLim && Math.hypot(dx, dz) < radLim) return null;
+        if (dx < boxLim && dz < boxLim && Math.hypot(dx, dz) < radLim) return false;
       } else if (
         isHutKind &&
         (other.kind === 'hut' ||
@@ -3410,25 +4374,44 @@ export function createHutSystem(
         const minSpacing =
           getHalfFootprint(kind) + getHalfFootprint(other.kind) - 0.1;
         if (dx < minSpacing && dz < minSpacing) {
-          return null;
+          return false;
         }
       } else {
         const minSpacing = getHalfFootprint(kind) + getHalfFootprint(other.kind) - 0.1;
         if (dx < minSpacing && dz < minSpacing) {
-          return null;
+          return false;
         }
       }
     }
 
     if (
+      !ignoreTrees &&
       woodSystem.hasTreeNearPoint(
         sx,
         sz,
         kind === 'firewarrior_hut' ? 3.5 : kind === 'guard_tower' ? 1.85 : 2.5,
       )
     ) {
-      return null;
+      return false;
     }
+
+    return true;
+  };
+
+  const placeTeamBuildingPlanAt = (
+    x: number,
+    z: number,
+    kind: 'hut' | 'guard_tower' | 'warrior_hut' | 'firewarrior_hut',
+    team: BuildingTeam,
+  ): HutEntity | null => {
+    const sx = snapToTacticalGrid(x);
+    const sz = snapToTacticalGrid(z);
+    if (!canPlaceTeamBuildingAt(sx, sz, kind, false)) return null;
+    const sample = activeTerrain.sampleHeight(sx, sz);
+    if (!sample) return null;
+
+    const isHutKind =
+      kind === 'hut' || kind === 'warrior_hut' || kind === 'firewarrior_hut';
 
     if (isHutKind) {
       activeTerrain.flattenBuildingPlot(
@@ -5656,6 +6639,7 @@ export function createHutSystem(
     isPointOnScorchedLand,
     placePrebuiltHutAt,
     placePrebuiltGuardTowerAt,
+    canPlaceTeamBuildingAt,
     placeTeamBuildingPlanAt,
     advanceTeamBuildingWork,
     deliverWoodToHut,

@@ -1,3 +1,14 @@
+/**
+ * Spherical planet terrain, ocean, atmosphere, and space sky shaders.
+ *
+ * Portions of the procedural ground materials (rock plates & cracks, wind-rippled
+ * sand, pebbles, tapered grass blades, snow drifts, distance-attenuated surface
+ * relief, wet-shore darkening/gloss), ocean optics (Gerstner swells with Jacobian
+ * crest folding, drifting wind gusts, dual-layer ridged caustics, Beer-Lambert
+ * depth absorption, laced swash & surf foam, GGX sun glints, and backlit wave
+ * crest subsurface scattering), and distance atmospheric haze are adapted from
+ * flamacore/poptb-hd (MIT License, Copyright (c) 2026 flamacore).
+ */
 import * as THREE from 'three';
 
 export interface TerrainShaderUniforms {
@@ -9,6 +20,8 @@ export interface TerrainShaderUniforms {
   uSunDir: { value: THREE.Vector3 };
   uSnowCover: { value: number };
   uRainWetness: { value: number };
+  uHazeColor: { value: THREE.Color };
+  uHazeStrength: { value: number };
 }
 
 export interface OceanShaderUniforms {
@@ -23,6 +36,8 @@ export interface OceanShaderUniforms {
   uDeepTint: { value: THREE.Color };
   uAmbientLight: { value: number };
   uLightningFlash: { value: number };
+  uHazeColor: { value: THREE.Color };
+  uHazeStrength: { value: number };
 }
 
 export interface AtmosphereShaderUniforms {
@@ -61,6 +76,8 @@ export function createTerrainMaterial(
     uSunDir: { value: sunDir.clone().normalize() },
     uSnowCover: { value: 0 },
     uRainWetness: { value: 0 },
+    uHazeColor: { value: new THREE.Color('#6db8eb') },
+    uHazeStrength: { value: 0.26 },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -78,6 +95,8 @@ export function createTerrainMaterial(
     shader.uniforms.uSunDir = uniforms.uSunDir;
     shader.uniforms.uSnowCover = uniforms.uSnowCover;
     shader.uniforms.uRainWetness = uniforms.uRainWetness;
+    shader.uniforms.uHazeColor = uniforms.uHazeColor;
+    shader.uniforms.uHazeStrength = uniforms.uHazeStrength;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -111,6 +130,8 @@ export function createTerrainMaterial(
         uniform vec3 uSunDir;
         uniform float uSnowCover;
         uniform float uRainWetness;
+        uniform vec3 uHazeColor;
+        uniform float uHazeStrength;
         varying vec3 vWorldPos;
         varying vec3 vWorldNormal;
         varying float vPath;
@@ -123,6 +144,190 @@ export function createTerrainMaterial(
           vec3 cy = texture2D(tex, pos.xz * scale).rgb;
           vec3 cz = texture2D(tex, pos.xy * scale).rgb;
           return cx * w.x + cy * w.y + cz * w.z;
+        }
+
+        // Fast integer-free 2D hashes (adapted from flamacore/poptb-hd)
+        float hdHash12(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }
+
+        vec2 hdHash22(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.xx + q.yz) * q.zy);
+        }
+
+        float hdVNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          float a = hdHash12(i);
+          float b = hdHash12(i + vec2(1.0, 0.0));
+          float c = hdHash12(i + vec2(0.0, 1.0));
+          float d = hdHash12(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
+
+        // Voronoi cells: x = dist to nearest, y = dist to 2nd nearest, z = cell ID
+        vec3 hdCells(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          float d1 = 8.0;
+          float d2 = 8.0;
+          float cid = 0.0;
+          for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+              vec2 g = vec2(float(x), float(y));
+              vec2 r = hdHash22(i + g);
+              float d = length(g + r - f);
+              if (d < d1) {
+                d2 = d1;
+                d1 = d;
+                cid = hdHash12(i + g + vec2(0.5, 0.25));
+              } else if (d < d2) {
+                d2 = d;
+              }
+            }
+          }
+          return vec3(d1, d2, cid);
+        }
+
+        // Tapered grass blades from lattice sites (adapted from flamacore/poptb-hd)
+        float hdBlades(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          float h = 0.0;
+          for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+              vec2 g = vec2(float(x), float(y));
+              vec2 r = hdHash22(i + g);
+              float ang = r.x * 6.2831853;
+              float len = 0.55 + 0.45 * r.y;
+              vec2 q = f - g - r;
+              vec2 bdir = vec2(cos(ang), sin(ang));
+              float u = dot(q, bdir) / len;
+              float v = abs(dot(q, vec2(-bdir.y, bdir.x)));
+              float w = 0.145 * (1.0 - u);
+              if (u > 0.0 && u < 1.0 && v < w) {
+                h = max(h, (1.0 - v / w) * (0.4 + 0.6 * u));
+              }
+            }
+          }
+          return h;
+        }
+
+        // Distance anti-aliasing fade: detail disappears cleanly before it can shimmer
+        float hdFadeAt(float pxWorld, float freq) {
+          return 1.0 - smoothstep(0.20, 0.56, pxWorld * freq);
+        }
+
+        // Evaluate procedural HD ground height (x) and albedo modulation (y) on one planar UV
+        vec2 hdGroundPlane(
+          vec2 uv,
+          float pxWorld,
+          float wSand,
+          float wGrass,
+          float wRock,
+          float wSnow,
+          float wPath,
+          float wWet,
+          float wShore
+        ) {
+          float h = 0.0;
+          float b = 1.0;
+
+          // 1. Fine mineral grain: sand, worn paths, soil under grass
+          float aGrain = hdFadeAt(pxWorld, 1.55) * (wSand + wPath + 0.38 * wGrass);
+          if (aGrain > 0.015) {
+            float gn = hdVNoise(uv * 1.55) + 0.5 * hdVNoise(uv * 0.86) - 0.75;
+            h += 0.45 * aGrain * gn;
+            b += 0.10 * aGrain * gn;
+          }
+
+          // 2. Wind-sculpted sand ripples along shores (fainter inland)
+          float aRip = hdFadeAt(pxWorld, 0.34) * wSand * mix(0.30, 1.0, wShore);
+          if (aRip > 0.015) {
+            float wander = 1.65 * hdVNoise(uv * 0.055) + 0.55 * hdVNoise(uv * 0.14);
+            float rip = 0.5 + 0.5 * sin(6.2831853 * (dot(uv, vec2(0.14, 0.085)) + wander));
+            h += 1.25 * aRip * rip * rip;
+            b += 0.065 * aRip * (rip - 0.5);
+          }
+
+          // 3. Scattered pebbles (smoothed out where waves wash wet sand)
+          float aPeb = hdFadeAt(pxWorld, 0.46) * (0.55 * wSand + 0.85 * wPath + 0.42 * wGrass) * (1.0 - wWet);
+          if (aPeb > 0.015) {
+            vec3 pc = hdCells(uv * 0.46);
+            float pb = step(pc.z, 0.27) * smoothstep(0.44, 0.11, pc.x);
+            h += 1.65 * aPeb * pb * (0.5 + 1.6 * pc.z);
+            b += aPeb * pb * (0.36 * pc.z - 0.06);
+          }
+
+          // 4. Tapered grass blades at two scales
+          float aBlade = hdFadeAt(pxWorld, 0.78) * wGrass;
+          if (aBlade > 0.015) {
+            float bl = max(hdBlades(uv * 0.78), 0.72 * hdBlades(uv * 0.52 + vec2(3.1, 1.7)));
+            h += 1.35 * aBlade * bl;
+            b += 0.24 * aBlade * (bl - 0.36);
+          }
+
+          // 5. Layered rock plates split by crisp primary & secondary cracks
+          float aRock = hdFadeAt(pxWorld, 0.14) * wRock;
+          if (aRock > 0.015) {
+            vec3 rc = hdCells(uv * 0.14);
+            float cr1 = 1.0 - smoothstep(0.0, 0.055, rc.y - rc.x);
+            float cr2 = 0.0;
+            float aCrack2 = hdFadeAt(pxWorld, 0.38);
+            if (aCrack2 > 0.02) {
+              vec3 rc2 = hdCells(uv * 0.38 + vec2(3.7, 1.1));
+              cr2 = (1.0 - smoothstep(0.0, 0.065, rc2.y - rc2.x)) * aCrack2;
+            }
+            h += aRock * (2.15 * rc.z + 1.05 * (1.0 - rc.x) - 2.65 * cr1 - 0.90 * cr2);
+            b *= 1.0 + aRock * (0.24 * (rc.z - 0.5) - 0.32 * cr1 - 0.16 * cr2);
+          }
+
+          // 6. Wind-sculpted snow drifts
+          float aSnow = hdFadeAt(pxWorld, 0.18) * wSnow;
+          if (aSnow > 0.015) {
+            float dr = hdVNoise(uv * vec2(0.065, 0.19)) * 0.72 + hdVNoise(uv * vec2(0.14, 0.38)) * 0.28;
+            h += 1.85 * aSnow * dr;
+            b += 0.08 * aSnow * (dr - 0.5);
+          }
+
+          return vec2(h, b);
+        }
+
+        // Seamless triplanar evaluation skipping negligible axes for 60fps performance
+        vec2 evalHdGround(
+          vec3 pos,
+          vec3 upDir,
+          float pxWorld,
+          float wSand,
+          float wGrass,
+          float wRock,
+          float wSnow,
+          float wPath,
+          float wWet,
+          float wShore
+        ) {
+          vec3 w = pow(abs(upDir), vec3(6.0));
+          w /= max(0.0001, w.x + w.y + w.z);
+          vec2 acc = vec2(0.0);
+          float wSum = 0.0;
+          if (w.x > 0.04) {
+            acc += hdGroundPlane(pos.zy, pxWorld, wSand, wGrass, wRock, wSnow, wPath, wWet, wShore) * w.x;
+            wSum += w.x;
+          }
+          if (w.y > 0.04) {
+            acc += hdGroundPlane(pos.xz, pxWorld, wSand, wGrass, wRock, wSnow, wPath, wWet, wShore) * w.y;
+            wSum += w.y;
+          }
+          if (w.z > 0.04) {
+            acc += hdGroundPlane(pos.xy, pxWorld, wSand, wGrass, wRock, wSnow, wPath, wWet, wShore) * w.z;
+            wSum += w.z;
+          }
+          return acc / max(0.0001, wSum);
         }`
       )
       .replace(
@@ -132,9 +337,9 @@ export function createTerrainMaterial(
         vec3 wNorm = normalize(vWorldNormal);
         float alt = (length(vWorldPos) - uPlanetRadius) / max(0.0001, uHeightScale);
         float upDot = clamp(dot(wNorm, radialUp), 0.0, 1.0);
+        float pxWorld = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
 
         // Multi-scale procedural triplanar noise + dual-scale painterly grass turf texture
-        // Layered broad + mid + fine scales create rich dark-to-bright green shading & shape across flat land
         vec3 broadN = sampleTriplanar(uNoiseTex, vWorldPos, radialUp, 0.0072);
         vec3 macroN = sampleTriplanar(uNoiseTex, vWorldPos, radialUp, 0.0175);
         vec3 microN = sampleTriplanar(uNoiseTex, vWorldPos, radialUp, 0.068);
@@ -153,28 +358,26 @@ export function createTerrainMaterial(
         vec3 sunlitLime = vec3(0.365, 0.645, 0.115);
         vec3 grassHigh = vec3(0.42, 0.58, 0.14);
 
-        // Sweeping organic tonal waves that give flat land clear 3D depth & painterly shape
         float toneWave = clamp(nBroad * 0.52 + nMacro * 0.36 + nMicro * 0.12, 0.0, 1.0);
-        float deepShadePatch = smoothstep(0.52, 0.18, toneWave);
-        float brightSunPatch = smoothstep(0.46, 0.84, toneWave * 0.72 + nRidge * 0.28);
-        float rimBevel = smoothstep(0.96, 0.80, upDot); // darker green rim right along cliff shoulders
+        float deepShadeZone = smoothstep(0.52, 0.18, toneWave);
+        float brightSunZone = smoothstep(0.46, 0.84, toneWave * 0.72 + nRidge * 0.28);
+        float rimBevel = smoothstep(0.96, 0.80, upDot);
 
         vec3 grassBiome = mix(richEmerald, vibrantMeadow, smoothstep(0.24, 0.74, toneWave));
-        grassBiome = mix(grassBiome, deepForest, clamp(deepShadePatch * 0.72 + vConcavity * 0.95 + rimBevel * 0.48, 0.0, 0.88));
-        grassBiome = mix(grassBiome, sunlitLime, brightSunPatch * 0.62 * (1.0 - rimBevel * 0.65));
+        grassBiome = mix(grassBiome, deepForest, clamp(deepShadeZone * 0.72 + vConcavity * 0.95 + rimBevel * 0.48, 0.0, 0.88));
+        grassBiome = mix(grassBiome, sunlitLime, brightSunZone * 0.62 * (1.0 - rimBevel * 0.65));
 
         float highFactor = smoothstep(260.0, 490.0, alt);
         grassBiome = mix(grassBiome, grassHigh, highFactor * 0.55);
 
-        // Blend painterly turf texture detail while preserving deep tonal shading contrast
         vec3 grassCol = mix(grassBiome, turfSample * (0.58 + 0.88 * toneWave), 0.46);
         grassCol *= 0.86 + 0.28 * nMicro;
 
-        // Alpine snow dusting only on very high peaks
-        float snowMask = smoothstep(540.0, 660.0, alt + (nMacro - 0.5) * 65.0) * smoothstep(0.62, 0.84, upDot);
-        grassCol = mix(grassCol, vec3(0.84, 0.90, 0.94), snowMask * 0.86);
+        // Alpine snow dusting on high peaks
+        float alpineSnowMask = smoothstep(540.0, 660.0, alt + (nMacro - 0.5) * 65.0) * smoothstep(0.62, 0.84, upDot);
+        grassCol = mix(grassCol, vec3(0.84, 0.90, 0.94), alpineSnowMask * 0.86);
 
-        // Smooth natural coastal cliff stone shading (avoids jagged per-triangle flat-shaded spikes)
+        // Weathered coastal granite/slate cliffs
         vec3 cliffNorm = wNorm;
         float sunFace = clamp(dot(cliffNorm, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
         float heightGrad = smoothstep(-20.0, 240.0, alt);
@@ -182,7 +385,6 @@ export function createTerrainMaterial(
         vec3 rockTexSoft = sampleTriplanar(uRockTex, vWorldPos, cliffNorm, 0.022);
         float softTexLuma = dot(rockTexSoft, vec3(0.3, 0.59, 0.11));
 
-        // Cool weathered dark coastal granite/slate palette (eliminates pale beige/sand look on sunlit banks)
         vec3 rockBaseSlate = vec3(0.055, 0.068, 0.078);
         vec3 rockMidSlate = vec3(0.125, 0.132, 0.128);
         vec3 rockSunGranite = vec3(0.195, 0.198, 0.185);
@@ -190,15 +392,13 @@ export function createTerrainMaterial(
 
         vec3 rockCol = mix(rockBaseSlate, rockMidSlate, clamp(heightGrad * 0.68 + 0.22 + subtleGrain, 0.0, 1.0));
         rockCol = mix(rockCol, rockSunGranite, smoothstep(0.38, 0.90, sunFace) * 0.55);
-        // Subtle moss patches clinging to rocky cliff shoulders and damp darkening near sea level
         float rockMossMask = smoothstep(0.42, 0.74, upDot) * smoothstep(0.32, 0.75, nMacro) * smoothstep(4.0, 48.0, alt);
         rockCol = mix(rockCol, coastalMoss, rockMossMask * 0.58);
         float wetRockDarken = 1.0 - smoothstep(-6.0, 28.0, alt);
         rockCol *= mix(1.0, 0.62, wetRockDarken * 0.85);
         rockCol *= mix(1.0, 0.86 + softTexLuma * 0.28, 0.26);
 
-        // Tighter grass-to-rock cliff transition so gentle coastal banks remain lush green
-        // while true steep drop-offs read cleanly as weathered dark granite cliffs
+        // Grass-to-rock cliff transition
         float raggedEdge = (nMicro - 0.5) * 0.10 + (nMacro - 0.5) * 0.06;
         float cliffBlend = smoothstep(0.76 + raggedEdge, 0.52 + raggedEdge, upDot);
         float lipShadowBand = smoothstep(0.79 + raggedEdge, 0.68 + raggedEdge, upDot)
@@ -207,19 +407,21 @@ export function createTerrainMaterial(
         vec3 surfCol = mix(grassCol, rockCol, cliffBlend);
         surfCol *= 1.0 - lipShadowBand * 0.28;
 
-        // Lush coastal emerald meadow down to the waterline & deep teal seabed below water
-        float shoreTop = 28.0 + (nMacro - 0.5) * 14.0;
+        // Shoreline beach sand & lush coastal transition -> warm rippled wet sand right at waterline, emerald meadow above
+        float shoreTop = 26.0 + (nMacro - 0.5) * 12.0;
+        float gentleSlope = smoothstep(0.56, 0.84, upDot);
+        float sandBand = (1.0 - smoothstep(1.5, 16.0 + (nMacro - 0.5) * 7.0, alt)) * gentleSlope * smoothstep(-32.0, -4.0, alt);
         float shoreMask = (1.0 - smoothstep(2.0, shoreTop, alt)) * smoothstep(0.42, 0.72, upDot);
+        vec3 dryBeachSand = vec3(0.56, 0.49, 0.34) * (0.88 + 0.24 * nMicro);
         vec3 lushShore = mix(deepForest, richEmerald, 0.45 + toneWave * 0.45);
-        vec3 dampShore = deepForest * 0.86;
-        vec3 seabedCol = vec3(0.06, 0.24, 0.30);
-        float wetMask = 1.0 - smoothstep(-8.0, 14.0, alt);
-        vec3 coastalCol = mix(lushShore, dampShore, wetMask * 0.68);
-        coastalCol = mix(coastalCol, seabedCol, smoothstep(-4.0, -80.0, alt));
-        surfCol = mix(surfCol, coastalCol, clamp(shoreMask * 0.84 + smoothstep(4.0, -18.0, alt), 0.0, 1.0));
+        vec3 seabedSand = vec3(0.34, 0.34, 0.26);
+        vec3 seabedDeep = vec3(0.06, 0.24, 0.30);
+        vec3 coastalCol = mix(lushShore, dryBeachSand, sandBand * 0.82);
+        coastalCol = mix(coastalCol, seabedSand, smoothstep(1.0, -14.0, alt) * 0.78);
+        coastalCol = mix(coastalCol, seabedDeep, smoothstep(-16.0, -82.0, alt));
+        surfCol = mix(surfCol, coastalCol, clamp(shoreMask * 0.86 + smoothstep(4.0, -18.0, alt), 0.0, 1.0));
 
-        // Sculpted green shading across plateaus, bases & lanes:
-        // Deep dark forest-emerald borders transitioning into rich rolling emerald & sunlit lime-green interiors
+        // Sculpted green shading across plateaus, bases & lanes
         float pathEdge = smoothstep(0.14, 0.56, vPath + (nMicro - 0.5) * 0.18);
         float pathMask = pathEdge * smoothstep(0.56, 0.76, upDot) * smoothstep(8.0, 24.0, alt);
         float laneCoreT = smoothstep(0.20, 0.80, vPath);
@@ -228,24 +430,23 @@ export function createTerrainMaterial(
         vec3 plateauLit = mix(vibrantMeadow, sunlitLime, smoothstep(0.40, 0.86, toneWave * 0.70 + nRidge * 0.30));
 
         vec3 lushLaneCore = mix(plateauShade, plateauMid, smoothstep(0.18, 0.58, toneWave));
-        lushLaneCore = mix(lushLaneCore, plateauLit, brightSunPatch * 0.72);
+        lushLaneCore = mix(lushLaneCore, plateauLit, brightSunZone * 0.72);
         lushLaneCore = mix(lushLaneCore, turfSample * (0.62 + 0.84 * toneWave), 0.38);
 
-        // Sculptural edge-to-center bevel: darker shaded emerald border framing brighter sculpted interiors
         vec3 lushLaneBorder = mix(deepForest, richEmerald, 0.45 + 0.35 * nMacro);
         vec3 lushLaneCol = mix(lushLaneBorder, lushLaneCore, laneCoreT);
-        // Subtle contour bands from elevation so central mounds & gentle slopes visibly pop in green tone
         float hillCrown = smoothstep(245.0, 360.0, alt);
         lushLaneCol = mix(lushLaneCol, sunlitLime * 0.96, hillCrown * 0.32);
         lushLaneCol *= 0.86 + 0.26 * (nMacro * 0.60 + nMicro * 0.40);
         surfCol = mix(surfCol, lushLaneCol, pathMask * 0.92);
 
-        // Dynamic weather snow blanket on upward surfaces above sea level (balanced albedo so sunlit snow never blows out or blooms)
+        // Dynamic weather snow blanket on upward surfaces above sea level
+        float weatherSnow = 0.0;
         if (uSnowCover > 0.005) {
           float drift = nBroad * 0.45 + nMacro * 0.35 + nMicro * 0.20;
           float aboveWater = smoothstep(4.0, 24.0, alt);
           float flatSnow = smoothstep(0.56 - uSnowCover * 0.16, 0.84, upDot + (drift - 0.5) * 0.22);
-          float weatherSnow = clamp(uSnowCover * flatSnow * aboveWater * (0.72 + 0.32 * drift), 0.0, 0.90);
+          weatherSnow = clamp(uSnowCover * flatSnow * aboveWater * (0.72 + 0.32 * drift), 0.0, 0.90);
           vec3 snowShadow = vec3(0.28, 0.39, 0.52);
           vec3 snowMid = vec3(0.44, 0.52, 0.60);
           vec3 snowCrest = vec3(0.56, 0.62, 0.68);
@@ -255,82 +456,103 @@ export function createTerrainMaterial(
           surfCol = mix(surfCol, freshSnow, weatherSnow);
         }
 
-        // Rain-dampened surface darkening & glistening puddle patches above water
+        // Classify surface weights for poptb-hd procedural ground relief & micro-shading
+        float hdRockW = cliffBlend;
+        float hdSnowW = clamp(max(alpineSnowMask * 0.85, weatherSnow) * (1.0 - hdRockW), 0.0, 1.0);
+        float hdRestW = max(0.0, 1.0 - hdRockW - hdSnowW);
+        float hdSandW = hdRestW * clamp(sandBand + smoothstep(4.0, -8.0, alt) * gentleSlope, 0.0, 1.0);
+        float hdPathW = (hdRestW - hdSandW) * pathMask * 0.55;
+        float hdGrassW = max(0.0, hdRestW - hdSandW - hdPathW);
+        float hdShoreW = 1.0 - smoothstep(10.0, 42.0, alt);
+        float hdWetShore = (1.0 - smoothstep(1.5, 11.5, alt)) * smoothstep(-28.0, -2.0, alt) * (1.0 - hdRockW * 0.5);
+
+        vec2 hdGround = evalHdGround(
+          vWorldPos,
+          radialUp,
+          pxWorld,
+          hdSandW,
+          hdGrassW,
+          hdRockW,
+          hdSnowW,
+          hdPathW,
+          hdWetShore,
+          hdShoreW
+        );
+        float hdReliefH = hdGround.x;
+        float hdBrightMod = hdGround.y;
+
+        // Apply procedural micro-albedo contrast (higher relief slightly brighter, cracks darker)
+        surfCol *= clamp(hdBrightMod, 0.68, 1.32) * (1.0 + 0.032 * clamp(hdReliefH, -3.5, 3.5));
+
+        // Wet shore darkening & richer saturation (exact poptb-hd wet-sand deepening)
+        surfCol = mix(surfCol, surfCol * surfCol * 1.28, 0.44 * hdWetShore);
+
+        // Rain-dampened surface darkening & glistening puddle zones above water
+        float hdPuddleMask = smoothstep(0.38, 0.72, nBroad * 0.65 + nMacro * 0.35) * smoothstep(0.72, 0.94, upDot);
         if (uRainWetness > 0.005) {
           float dryLand = smoothstep(2.0, 18.0, alt);
-          float puddlePatch = smoothstep(0.38, 0.72, nBroad * 0.65 + nMacro * 0.35) * smoothstep(0.72, 0.94, upDot);
-          surfCol *= 1.0 - uRainWetness * dryLand * (0.16 + puddlePatch * 0.14);
+          surfCol *= 1.0 - uRainWetness * dryLand * (0.16 + hdPuddleMask * 0.14);
         }
 
-        // Deeper concavity ambient occlusion & hillside shadow sculpting
+        // Concavity ambient occlusion & hillside shadow sculpting
         float ao = clamp(1.0 - vConcavity * 0.48, 0.50, 1.04);
         surfCol *= ao;
+
+        // Shared gloss scalar for roughnessmap_fragment & relief bump strength
+        float hdRainGloss = uRainWetness * smoothstep(2.0, 16.0, alt) * (0.58 + hdPuddleMask * 0.36);
+        float hdGloss = clamp(0.86 * hdWetShore + hdRainGloss + 0.26 * hdSnowW + 0.08 * hdRockW, 0.0, 0.94);
 
         diffuseColor.rgb = surfCol;`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        float altRough = (length(vWorldPos) - uPlanetRadius) / max(0.0001, uHeightScale);
-        vec3 radUpR = normalize(vWorldPos);
-        float upDotR = clamp(dot(normalize(vWorldNormal), radUpR), 0.0, 1.0);
-        float wetShore = smoothstep(16.0, -2.0, altRough) * smoothstep(-35.0, -4.0, altRough);
-        float puddleNoise = sampleTriplanar(uNoiseTex, vWorldPos, radUpR, 0.016).r;
-        float puddleMask = smoothstep(0.42, 0.74, puddleNoise) * smoothstep(0.74, 0.95, upDotR);
-        float rainGloss = uRainWetness * smoothstep(2.0, 16.0, altRough) * (0.58 + puddleMask * 0.36);
-        roughnessFactor = mix(0.90, 0.14, clamp(wetShore * 0.78 + rainGloss, 0.0, 0.94));`
+        // Glossy wet sand & rain puddles, subtle crystalline sheen on snow drifts, matte meadow grass
+        roughnessFactor = mix(0.90, 0.12, hdGloss);`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         {
-          vec3 radUp = normalize(vWorldPos);
-          float altN = (length(vWorldPos) - uPlanetRadius) / max(0.0001, uHeightScale);
-          float upD = clamp(dot(normalize(vWorldNormal), radUp), 0.0, 1.0);
-          float slopeFactor = smoothstep(0.84, 0.56, upD);
-          float grassMaskN = (1.0 - slopeFactor) * smoothstep(6.0, 22.0, altN);
+          // Combine broad sculptural hillock/strata height with poptb-hd fine procedural ground relief
+          float slopeFactorN = smoothstep(0.84, 0.56, upDot);
+          float broadRelief = (slopeFactorN > 0.03)
+            ? (dot(rockTexSoft, vec3(0.30, 0.59, 0.11)) * 0.65 + nMacro * 0.35)
+            : (nBroad * 0.55 + dot(turfDetail, vec3(0.28, 0.62, 0.10)) * 0.45);
+          float wetFlatten = 1.0 - uRainWetness * hdPuddleMask * 0.58;
+          float reliefHeight = broadRelief * 0.95 + hdReliefH * 0.24 * wetFlatten;
+          float bumpStrength = mix(0.22, 0.34, slopeFactorN) * (1.0 - hdWetShore * 0.32) * (1.0 - uSnowCover * 0.18);
 
-          if (slopeFactor > 0.03) {
-            // Smooth weathered rock strata relief on cliffs without hard polygon triangle facets
-            vec3 rockS = sampleTriplanar(uRockTex, vWorldPos, normalize(vWorldNormal), 0.032);
-            vec3 rockN = sampleTriplanar(uNoiseTex, vWorldPos, normalize(vWorldNormal), 0.025);
-            float hRock = dot(rockS, vec3(0.30, 0.59, 0.11)) * 0.65 + rockN.r * 0.35;
-            float rockBump = 0.28 * slopeFactor;
-            vec3 dPosX = dFdx(vViewPosition);
-            vec3 dPosY = dFdy(vViewPosition);
-            float dHx = dFdx(hRock);
-            float dHy = dFdy(hRock);
-            vec3 r1 = cross(dPosY, normal);
-            vec3 r2 = cross(normal, dPosX);
-            float det = dot(dPosX, r1);
-            if (abs(det) > 1e-6) {
-              vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
-              normal = normalize(abs(det) * normal - surfGrad * rockBump);
-            }
-          } else if (grassMaskN > 0.05) {
-            // Combine broad rolling hillock relief + crisp turf blade detail so flat green land has tactile 3D shape
-            vec3 hillWave = sampleTriplanar(uNoiseTex, vWorldPos, radUp, 0.019);
-            vec3 grassS = sampleTriplanar(uGrassTex, vWorldPos, radUp, 0.095);
-            float hVal = hillWave.r * 0.58 + dot(grassS, vec3(0.28, 0.62, 0.10)) * 0.42;
-            float wetFlatten = 1.0 - uRainWetness * smoothstep(0.45, 0.78, hillWave.r) * 0.62;
-            float bumpStrength = 0.24 * grassMaskN * (1.0 - uSnowCover * 0.25) * wetFlatten;
-            vec3 dPosX = dFdx(vViewPosition);
-            vec3 dPosY = dFdy(vViewPosition);
-            float dHx = dFdx(hVal);
-            float dHy = dFdy(hVal);
-            vec3 r1 = cross(dPosY, normal);
-            vec3 r2 = cross(normal, dPosX);
-            float det = dot(dPosX, r1);
-            if (abs(det) > 1e-6) {
-              vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
-              normal = normalize(abs(det) * normal - surfGrad * bumpStrength);
-            }
+          vec3 dPosX = dFdx(vViewPosition);
+          vec3 dPosY = dFdy(vViewPosition);
+          float dHx = dFdx(reliefHeight);
+          float dHy = dFdy(reliefHeight);
+          vec3 r1 = cross(dPosY, normal);
+          vec3 r2 = cross(normal, dPosX);
+          float det = dot(dPosX, r1);
+          if (abs(det) > 1e-6) {
+            vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
+            normal = normalize(abs(det) * normal - surfGrad * bumpStrength);
           }
         }`
+      )
+      .replace(
+        '#include <tonemapping_fragment>',
+        `// Subtle poptb-hd atmospheric distance haze along far curved limb in linear light space
+        {
+          float viewDist = length(vViewPosition);
+          float limbFactor = pow(1.0 - clamp(dot(normalize(vWorldPos), normalize(cameraPosition - vWorldPos)), 0.0, 1.0), 1.8);
+          float distHaze = 1.0 - exp(-max(viewDist - 210.0, 0.0) * 0.0022);
+          float sunSideHaze = smoothstep(-0.32, 0.38, dot(normalize(vWorldPos), normalize(uSunDir)));
+          vec3 airTint = mix(uHazeColor * 0.24, uHazeColor, sunSideHaze);
+          float hazeAmt = clamp(distHaze * (0.45 + 0.55 * limbFactor) * uHazeStrength, 0.0, 0.52);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, airTint, hazeAmt);
+        }
+        #include <tonemapping_fragment>`
       );
   };
 
-  material.customProgramCacheKey = () => 'terrasphere-painterly-terrain-v4';
+  material.customProgramCacheKey = () => 'terrasphere-poptb-hd-terrain-v5';
   return { material, uniforms };
 }
 
@@ -352,6 +574,8 @@ export function createOceanMaterial(
     uDeepTint: { value: new THREE.Color('#0a244e') },
     uAmbientLight: { value: 1.0 },
     uLightningFlash: { value: 0.0 },
+    uHazeColor: { value: new THREE.Color('#6db8eb') },
+    uHazeStrength: { value: 0.28 },
   };
 
   const material = new THREE.ShaderMaterial({
@@ -365,36 +589,73 @@ export function createOceanMaterial(
       varying vec3 vNormalDir;
       varying float vWaveHeight;
       varying vec2 vWaveSlope;
+      varying float vJac;
+
+      // 6-train spherical Gerstner swells with Jacobian crest folding (adapted from flamacore/poptb-hd)
+      void evalGerstnerWave(
+        vec3 n,
+        vec3 tang,
+        vec3 bitang,
+        vec3 waveDir3,
+        float kFreq,
+        float omega,
+        float amp,
+        float steep,
+        float ph0,
+        inout vec3 disp,
+        inout vec2 slope,
+        inout float jxx,
+        inout float jyy,
+        inout float jxy
+      ) {
+        vec3 proj = waveDir3 - n * dot(waveDir3, n);
+        float projLen = length(proj);
+        if (projLen < 0.001) return;
+        vec3 dir3 = proj / projLen;
+        vec2 dir2 = vec2(dot(dir3, tang), dot(dir3, bitang));
+        float a = amp * projLen * uWaveStrength;
+        float th = dot(n, waveDir3) * kFreq - omega * uTime + ph0;
+        float s = sin(th);
+        float c = cos(th);
+
+        disp += n * (a * s) + dir3 * (steep * a * c);
+
+        // Analytical surface slope and Jacobian determinant contribution
+        float ka = kFreq * a * 0.0046;
+        slope += dir2 * (ka * c);
+        float w = steep * ka * s * 2.2;
+        jxx -= w * dir2.x * dir2.x;
+        jyy -= w * dir2.y * dir2.y;
+        jxy -= w * dir2.x * dir2.y;
+      }
 
       void main() {
         vec3 n = normalize(position);
         vec3 worldN = normalize(mat3(modelMatrix) * n);
+        vec3 tang = normalize(cross(abs(worldN.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), worldN));
+        vec3 bitang = cross(worldN, tang);
+
         vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec3 disp = vec3(0.0);
+        vec2 slope = vec2(0.0);
+        float jxx = 1.0;
+        float jyy = 1.0;
+        float jxy = 0.0;
 
-        // Multi-directional spherical wave trains for lively, rolling ocean swells
-        float p1 = dot(n, vec3(28.0, 14.0, 22.0)) + uTime * 2.15;
-        float p2 = dot(n, vec3(-19.0, 26.0, 24.0)) - uTime * 1.75;
-        float p3 = dot(n, vec3(15.0, -32.0, 31.0)) + uTime * 2.85;
-        float p4 = dot(n, vec3(-38.0, -18.0, 29.0)) - uTime * 3.40;
+        evalGerstnerWave(worldN, tang, bitang, normalize(vec3(0.76, 0.36, 0.54)), 24.0, 1.65, 0.24, 0.62, 0.4, disp, slope, jxx, jyy, jxy);
+        evalGerstnerWave(worldN, tang, bitang, normalize(vec3(-0.54, 0.62, 0.57)), 31.0, 2.05, 0.17, 0.58, 1.9, disp, slope, jxx, jyy, jxy);
+        evalGerstnerWave(worldN, tang, bitang, normalize(vec3(0.32, -0.74, 0.59)), 42.0, 2.55, 0.12, 0.54, 3.1, disp, slope, jxx, jyy, jxy);
+        evalGerstnerWave(worldN, tang, bitang, normalize(vec3(-0.78, -0.34, 0.52)), 56.0, 3.15, 0.08, 0.50, 4.7, disp, slope, jxx, jyy, jxy);
+        evalGerstnerWave(worldN, tang, bitang, normalize(vec3(0.18, 0.52, -0.84)), 72.0, 3.70, 0.055, 0.46, 0.9, disp, slope, jxx, jyy, jxy);
+        evalGerstnerWave(worldN, tang, bitang, normalize(vec3(-0.42, 0.16, -0.89)), 92.0, 4.35, 0.038, 0.42, 2.5, disp, slope, jxx, jyy, jxy);
 
-        float w1 = sin(p1) * 0.46;
-        float w2 = cos(p2) * 0.34;
-        float w3 = sin(p3) * 0.24;
-        float w4 = cos(p4) * 0.16;
-        float swell = w1 + w2 + w3 + w4;
-
-        // Sharpen wave crests slightly for crisp oceanic motion
-        float crest = swell + 0.18 * (w1 * w1 + w2 * w2);
-        float amp = 0.42 * uWaveStrength;
-        wp.xyz += worldN * (crest * amp);
+        wp.xyz += disp;
 
         vWorldPos = wp.xyz;
         vNormalDir = worldN;
-        vWaveHeight = crest;
-        vWaveSlope = vec2(
-          cos(p1) * 0.48 - sin(p2) * 0.36 + cos(p3) * 0.26,
-          -sin(p2) * 0.42 + cos(p3) * 0.32 - sin(p4) * 0.24
-        ) * uWaveStrength;
+        vWaveHeight = dot(disp, worldN) / max(0.001, 0.45 * uWaveStrength);
+        vWaveSlope = slope;
+        vJac = jxx * jyy - jxy * jxy;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -410,11 +671,14 @@ export function createOceanMaterial(
       uniform vec3 uDeepTint;
       uniform float uAmbientLight;
       uniform float uLightningFlash;
+      uniform vec3 uHazeColor;
+      uniform float uHazeStrength;
 
       varying vec3 vWorldPos;
       varying vec3 vNormalDir;
       varying float vWaveHeight;
       varying vec2 vWaveSlope;
+      varying float vJac;
 
       vec2 dirToOctUV(vec3 d) {
         vec3 n = d / (abs(d.x) + abs(d.y) + abs(d.z));
@@ -453,18 +717,32 @@ export function createOceanMaterial(
              + texture2D(uNoiseTex, pos.xy * scale).rgb * w.z;
       }
 
+      // Dual-layer drifting ridged caustics focused onto shallow seabed (adapted from flamacore/poptb-hd)
+      float sampleCaustics(vec3 pos, vec3 n, float t) {
+        vec3 driftA = pos + vec3(t * 1.15, -t * 0.72, t * 0.85);
+        vec3 driftB = pos * 1.62 + vec3(-t * 1.48, t * 0.96, -t * 1.18);
+        vec3 warpA = sampleTriplanarNoise(driftA * 0.72 + vec3(t * 0.45), n, 0.036);
+        vec3 warpB = sampleTriplanarNoise(driftB * 0.68 - vec3(t * 0.38), n, 0.048);
+        float cA = sampleTriplanarNoise(driftA + (warpA - 0.5) * 14.0, n, 0.052).r;
+        float cB = sampleTriplanarNoise(driftB + (warpB - 0.5) * 10.5, n, 0.072).g;
+        float rA = pow(1.0 - abs(cA * 2.0 - 1.0), 5.0);
+        float rB = pow(1.0 - abs(cB * 2.0 - 1.0), 5.0);
+        return (rA + rB) * 0.55;
+      }
+
       void main() {
         vec3 N = normalize(vNormalDir);
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
+        float viewDist = length(cameraPosition - vWorldPos);
 
         float terrainAlt = sampleOctHeightBilinear(N);
         float waterDepth = max(0.0, -terrainAlt);
 
-        // Tangent basis for capillary wave normals, coastal foam probing & screen-space-like reflections
+        // Tangent basis for wave normals, coastal foam probing & reflections
         vec3 tangent = normalize(cross(abs(N.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N));
         vec3 bitangent = cross(N, tangent);
-        float shoreProbe = 0.0135;
+        float shoreProbe = 0.0125;
         float hNear = max(
           max(sampleOctHeightBilinear(normalize(N + tangent * shoreProbe)),
               sampleOctHeightBilinear(normalize(N - tangent * shoreProbe))),
@@ -478,80 +756,95 @@ export function createOceanMaterial(
           max(sampleOctHeightBilinear(normalize(N + bitangent * shoreProbeWide)),
               sampleOctHeightBilinear(normalize(N - bitangent * shoreProbeWide)))
         );
-        float nearLandContact = smoothstep(-28.0, 12.0, hNear);
-        float shallowProximity = smoothstep(-58.0, 6.0, hWide);
+        float nearLandContact = smoothstep(-24.0, 10.0, hNear);
+        float shallowProximity = smoothstep(-56.0, 6.0, hWide);
 
-        // 4-layer animated wave normals (swell + crossing mid-waves + fine sparkling capillary ripples)
-        vec3 flowA = vWorldPos + vec3(uTime * 1.65, -uTime * 0.95, uTime * 1.25);
-        vec3 flowB = vWorldPos - vec3(uTime * 1.20, uTime * 1.38, -uTime * 0.92);
-        vec3 flowC = vWorldPos + vec3(-uTime * 2.15, uTime * 1.55, uTime * 1.75);
-        vec3 flowD = vWorldPos + vec3(uTime * 2.80, uTime * 1.95, -uTime * 2.35);
-        vec3 nA = sampleTriplanarNoise(flowA, N, 0.044);
-        vec3 nB = sampleTriplanarNoise(flowB, N, 0.078);
-        vec3 nC = sampleTriplanarNoise(flowC, N, 0.135);
-        vec3 nD = sampleTriplanarNoise(flowD, N, 0.245);
-        float ripple = (nA.g * 0.40 + nB.g * 0.30 + nC.g * 0.18 + nD.r * 0.12);
+        // Drifting wind gusts creating calmer glassy & rougher rippled water zones (poptb-hd)
+        vec3 gustPosA = vWorldPos + vec3(uTime * 0.55, uTime * 0.28, -uTime * 0.42);
+        vec3 gustPosB = vWorldPos - vec3(uTime * 0.95, -uTime * 0.48, uTime * 0.65);
+        float gust = 0.60 * sampleTriplanarNoise(gustPosA, N, 0.0085).r
+                   + 0.40 * sampleTriplanarNoise(gustPosB, N, 0.019).g;
+        float depthWaveDamp = smoothstep(0.0, 8.0, waterDepth);
+        float rippleMod = depthWaveDamp * mix(0.42, 1.38, smoothstep(0.20, 0.80, gust));
 
-        // Analytical multi-wave capillary micro-slopes blended with triplanar ripple gradients
-        float microX = cos(dot(vWorldPos, vec3(0.42, 0.17, 0.35)) + uTime * 2.4 + nA.r * 2.8) * 0.075;
-        float microY = sin(dot(vWorldPos, vec3(-0.36, 0.24, 0.44)) - uTime * 2.1 + nB.g * 2.8) * 0.075;
-        float chopX = ((nA.r - 0.5) * 0.24 + (nC.r - 0.5) * 0.16 + (nD.r - 0.5) * 0.10 + microX + vWaveSlope.x * 0.16) * uWaveStrength;
-        float chopY = ((nB.r - 0.5) * 0.24 + (nC.b - 0.5) * 0.16 + (nD.g - 0.5) * 0.10 + microY + vWaveSlope.y * 0.16) * uWaveStrength;
+        // 4-layer animated capillary & crossing wind-sea ripples
+        vec3 flowA = vWorldPos + vec3(uTime * 1.55, -uTime * 0.90, uTime * 1.18);
+        vec3 flowB = vWorldPos - vec3(uTime * 1.15, uTime * 1.32, -uTime * 0.88);
+        vec3 flowC = vWorldPos + vec3(-uTime * 2.05, uTime * 1.48, uTime * 1.68);
+        vec3 flowD = vWorldPos + vec3(uTime * 2.65, uTime * 1.88, -uTime * 2.25);
+        vec3 nA = sampleTriplanarNoise(flowA, N, 0.042);
+        vec3 nB = sampleTriplanarNoise(flowB, N, 0.076);
+        vec3 nC = sampleTriplanarNoise(flowC, N, 0.132);
+        vec3 nD = sampleTriplanarNoise(flowD, N, 0.240);
+        float rippleH = nA.g * 0.40 + nB.g * 0.30 + nC.g * 0.18 + nD.r * 0.12;
+
+        // Distance anti-aliasing for fine ripples (unresolved slope variance broadens GGX glints)
+        float fineFade = 1.0 - smoothstep(140.0, 480.0, viewDist);
+        float microX = cos(dot(vWorldPos, vec3(0.42, 0.17, 0.35)) + uTime * 2.35 + nA.r * 2.6) * 0.068 * fineFade;
+        float microY = sin(dot(vWorldPos, vec3(-0.36, 0.24, 0.44)) - uTime * 2.05 + nB.g * 2.6) * 0.068 * fineFade;
+
+        float chopScale = uWaveStrength * rippleMod;
+        float swellScale = smoothstep(0.0, 14.0, waterDepth);
+        float chopX = ((nA.r - 0.5) * 0.22 + (nC.r - 0.5) * 0.14 * fineFade + (nD.r - 0.5) * 0.08 * fineFade + microX) * chopScale
+                    - vWaveSlope.x * 0.85 * swellScale;
+        float chopY = ((nB.r - 0.5) * 0.22 + (nC.b - 0.5) * 0.14 * fineFade + (nD.g - 0.5) * 0.08 * fineFade + microY) * chopScale
+                    - vWaveSlope.y * 0.85 * swellScale;
         vec3 wN = normalize(N + tangent * chopX + bitangent * chopY);
 
-        // Depth-based water absorption: clear turquoise shallows -> cerulean -> deep abyss
-        vec3 shallowTurquoise = vec3(0.20, 0.88, 0.84);
-        vec3 midCerulean = vec3(0.06, 0.44, 0.69);
-        vec3 deepAbyss = mix(vec3(0.02, 0.13, 0.30), uDeepTint, 0.55);
+        // Keep grazing normal facing the viewer (exact poptb-hd guard)
+        float ndv = dot(wN, V);
+        if (ndv < 0.03) {
+          wN = normalize(wN + V * (0.03 - ndv));
+          ndv = 0.03;
+        }
+        float ndl = dot(wN, L);
+        float dayFactor = smoothstep(-0.24, 0.30, ndl);
+        float sunHigh = max(dot(N, L), 0.0);
+        float lightIntensity = mix(0.22, 1.02, dayFactor) * uAmbientLight;
 
-        float shallowDepthT = smoothstep(0.0, 88.0, waterDepth);
-        float shallowMask = clamp((1.0 - shallowDepthT) + shallowProximity * 0.54, 0.0, 1.0);
-        float deepT = smoothstep(46.0, 195.0, waterDepth) * (1.0 - shallowProximity * 0.45);
-        vec3 waterCol = mix(midCerulean, deepAbyss, deepT);
-        waterCol = mix(waterCol, shallowTurquoise, shallowMask * 0.88);
+        // Physically-motivated Beer-Lambert absorption & scattering over sandy seabed (poptb-hd)
+        float cosv = max(abs(dot(V, N)), 0.16);
+        float effDepth = mix(waterDepth, waterDepth * 0.72, shallowProximity * 0.45);
+        float pathLen = effDepth / cosv;
 
-        // Wave-crest brightening & trough deepening
-        float crestFactor = smoothstep(-0.35, 0.85, vWaveHeight + (ripple - 0.5) * 0.65);
-        waterCol *= mix(0.85, 1.16, crestFactor);
-        waterCol += vec3(0.05, 0.17, 0.19) * smoothstep(0.55, 1.05, vWaveHeight + (nA.g - 0.5) * 0.45) * 0.48;
+        // Procedural rippled sandy seabed illuminated by dual-layer ridged caustics
+        float bedNoise = sampleTriplanarNoise(vWorldPos, N, 0.024).r;
+        vec3 bedSand = vec3(0.56, 0.49, 0.34) * (0.76 + 0.48 * bedNoise);
+        float caust = sampleCaustics(vWorldPos, N, uTime);
+        float caustFade = exp(-effDepth / 68.0) * (0.35 + 0.65 * dayFactor) * uAmbientLight;
+        bedSand *= 1.0 + caustFade * (caust * 1.35 - 0.16);
 
-        // Shallow turquoise caustics shimmer
-        float causticZone = clamp((1.0 - smoothstep(4.0, 96.0, waterDepth)) + shallowProximity * 0.35, 0.0, 1.0);
-        float causticNet = smoothstep(0.55, 0.89, nA.b * 0.52 + nB.b * 0.52);
-        waterCol += vec3(0.24, 0.80, 0.78) * causticNet * causticZone * 0.36;
+        // Hue-driven absorption: warm red fades first -> luminous turquoise shallows -> deep cerulean/indigo
+        vec3 seaTint = mix(vec3(0.08, 0.56, 0.76), uDeepTint * 2.2 + vec3(0.02, 0.16, 0.24), 0.38);
+        vec3 seaHue = seaTint / max(max(seaTint.r, max(seaTint.g, seaTint.b)), 0.001);
+        vec3 sigma = 0.0145 * (-log(clamp(seaHue, 0.04, 1.0))) + vec3(0.0042);
+        vec3 transmittance = exp(-sigma * pathLen);
+        vec3 deepBody = mix(vec3(0.02, 0.14, 0.30), uDeepTint, 0.58) * (0.85 + 0.25 * sunHigh);
+        vec3 waterBody = bedSand * transmittance + deepBody * (1.0 - transmittance);
 
-        // Depth-based shoreline foam: crisp frothy contact edge + animated rolling surf bands + foam lace
-        float foamZone = clamp((1.0 - smoothstep(0.0, 38.0, waterDepth)) + nearLandContact * 0.66, 0.0, 1.0);
-        float surfA = sin(waterDepth * 0.46 - uTime * 3.10 + ripple * 5.4 + vWaveHeight * 1.1) * 0.5 + 0.5;
-        float surfB = sin(waterDepth * 0.24 - uTime * 1.95 + nB.g * 4.2) * 0.5 + 0.5;
-        float foamLace = smoothstep(0.24, 0.78, nA.r * 0.45 + nC.g * 0.35 + nD.b * 0.20);
-        float foamRing = smoothstep(0.38, 0.74, (surfA * 0.68 + surfB * 0.32) * foamZone * (0.76 + 0.44 * foamLace) + foamZone * 0.34);
-        float shoreEdge = clamp((1.0 - smoothstep(0.0, 9.5, waterDepth)) + nearLandContact * 0.86, 0.0, 1.0)
-                        * smoothstep(0.12, 0.56, foamLace + 0.38);
+        // Subtle shallow turquoise scatter boost near coastlines for iconic readability
+        float shallowGlow = clamp((1.0 - smoothstep(0.0, 62.0, effDepth)) + shallowProximity * 0.28, 0.0, 1.0);
+        waterBody = mix(waterBody, mix(waterBody, vec3(0.14, 0.76, 0.78), 0.32), shallowGlow * 0.55);
 
-        float chopNoise = nA.r * 0.42 + nB.g * 0.34 + nC.r * 0.24;
-        float whitecapThresh = mix(0.86, 0.68, clamp(uWaveStrength - 0.85, 0.0, 1.0));
-        float whitecaps = smoothstep(whitecapThresh, whitecapThresh + 0.14, vWaveHeight * 0.48 + chopNoise * 0.72)
-                        * smoothstep(14.0, 52.0, waterDepth) * (0.24 + 0.22 * uWaveStrength);
-        float foamMask = clamp(foamRing * 0.82 + shoreEdge * 0.95 + whitecaps, 0.0, 1.0);
+        // Wave-crest folding & backlit subsurface sunlight shining through crests (poptb-hd)
+        float crestFold = smoothstep(0.68, 0.18, vJac) * smoothstep(8.0, 32.0, waterDepth);
+        float lift = clamp(dot(vWaveSlope, vWaveSlope) * 3.6 + crestFold + max(0.0, vWaveHeight) * 0.45, 0.0, 1.0);
+        float forwardSun = pow(max(dot(-V, L), 0.0), 4.0);
+        float sss = lift * (0.28 + 1.85 * forwardSun) * dayFactor * uAmbientLight;
+        vec3 sssTint = mix(vec3(0.10, 0.78, 0.72), seaHue, 0.45);
+        waterBody = waterBody * lightIntensity + sssTint * sss * 0.34;
 
-        // Day/dawn/dusk/night lighting & terminator
-        float ndotl = dot(wN, L);
-        float dayFactor = smoothstep(-0.24, 0.30, ndotl);
-        float lightIntensity = mix(0.20, 1.02, dayFactor) * uAmbientLight;
-
-        // Screen-space / world-space Fresnel reflections (sky gradient + drifting clouds + coastal island silhouettes)
-        float ndv = clamp(dot(wN, V), 0.0, 1.0);
-        float fresnel = clamp(0.05 + 0.88 * pow(1.0 - ndv, 3.2), 0.05, 0.94);
+        // Schlick Fresnel sky, cloud, and coastal island silhouette reflections
+        float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
         vec3 R = reflect(-V, wN);
         float reflElev = clamp(dot(R, N), 0.0, 1.0);
 
         vec3 nightRefl = mix(vec3(0.04, 0.09, 0.22), uDeepTint * 1.35, 0.5);
-        vec3 horizonSky = mix(nightRefl, uSkyReflectColor * 1.15, dayFactor);
-        vec3 zenithSky = mix(nightRefl * 0.85, uSkyReflectColor * 0.76, dayFactor);
-        vec3 envRefl = mix(horizonSky, zenithSky, smoothstep(0.04, 0.62, reflElev));
+        vec3 horizonSky = mix(nightRefl, uSkyReflectColor * 1.16, dayFactor);
+        vec3 zenithSky = mix(nightRefl * 0.85, uSkyReflectColor * 0.72, dayFactor);
+        vec3 envRefl = mix(horizonSky, zenithSky, sqrt(reflElev));
 
-        // Reflected cloud wisps distorted by wave normals (and lit up during lightning flashes)
+        // Reflected cloud wisps distorted by wave normals
         vec2 reflCloudUV = vec2(dot(R, tangent), dot(R, bitangent)) / (reflElev + 0.32);
         float cloudReflN = texture2D(uNoiseTex, fract(reflCloudUV * 0.18 + vec2(uTime * 0.009, -uTime * 0.005))).r * 0.62
                          + texture2D(uNoiseTex, fract(reflCloudUV * 0.42 - vec2(uTime * 0.011, uTime * 0.006))).g * 0.38;
@@ -560,12 +853,11 @@ export function createOceanMaterial(
                           + vec3(0.75, 0.88, 1.0) * uLightningFlash * 0.85;
         envRefl = mix(envRefl, cloudReflCol, cloudReflMask * 0.46);
 
-        // Planar / screen-space coastal reflection probe along the reflected view ray
+        // Coastal island silhouette reflection probe along reflected view ray
         vec3 reflTan = R - N * dot(R, N);
         float reflTanLen = length(reflTan);
         if (reflTanLen > 0.001) {
           vec3 marchDir = reflTan / reflTanLen;
-          // Perturb ray subtly with wave chop for natural rippled island reflections
           float hRefl1 = sampleOctHeightBilinear(normalize(N + marchDir * (0.022 + chopX * 0.014)));
           float hRefl2 = sampleOctHeightBilinear(normalize(N + marchDir * (0.052 + chopY * 0.018)));
           float hReflMax = max(hRefl1, hRefl2 * 0.92);
@@ -573,30 +865,67 @@ export function createOceanMaterial(
           float grazingBoost = 1.0 - smoothstep(0.08, 0.62, reflElev);
           vec3 islandReflCol = mix(vec3(0.14, 0.30, 0.16), vec3(0.34, 0.36, 0.32), smoothstep(42.0, 145.0, hReflMax));
           islandReflCol *= mix(0.22, 0.92, dayFactor) * max(0.5, uAmbientLight);
-          envRefl = mix(envRefl, islandReflCol, coastalHit * grazingBoost * 0.64);
+          envRefl = mix(envRefl, islandReflCol, coastalHit * grazingBoost * 0.66);
         }
 
-        waterCol = waterCol * lightIntensity;
-        waterCol = mix(waterCol, envRefl, fresnel * 0.66);
+        vec3 waterCol = mix(waterBody, envRefl, clamp(fresnel * 0.84, 0.02, 0.90));
 
-        // Sun / moon wave-crest specular glitter (tight crests + warm shimmer path)
-        vec3 H = normalize(L + V);
-        float specTight = pow(max(0.0, dot(wN, H)), 195.0) * 1.56;
-        float specBroad = pow(max(0.0, dot(wN, H)), 28.0) * 0.22;
-        waterCol += uSunColor * (specTight + specBroad) * mix(0.22, 1.0, dayFactor) * (0.55 + 0.45 * uAmbientLight);
+        // Glassy GGX sun glints with slope-variance broadening (adapted from flamacore/poptb-hd)
+        vec3 H = normalize(V + L);
+        float ndh = max(dot(wN, H), 0.0);
+        float unresolvedVar = clamp((1.0 - fineFade) * 0.12 * rippleMod * uWaveStrength, 0.0, 0.16);
+        float a2 = 0.0049 + unresolvedVar + 0.010 * clamp(gust, 0.0, 1.0);
+        float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+        float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+        float specGGX = min((a2 / (3.14159265 * dd * dd)) * Fh / (4.0 * max(ndv, 0.10)), 2.25) * step(0.0, ndl);
+        waterCol += uSunColor * specGGX * mix(0.20, 1.05, dayFactor) * (0.55 + 0.45 * uAmbientLight);
 
         // Lightning flash reflection on wet wave facets
         if (uLightningFlash > 0.005) {
-          waterCol += vec3(0.68, 0.84, 1.0) * uLightningFlash * (0.28 + fresnel * 0.68 + crestFactor * 0.25);
+          waterCol += vec3(0.68, 0.84, 1.0) * uLightningFlash * (0.28 + fresnel * 0.68 + lift * 0.25);
         }
 
-        // Blend crisp white-aqua shoreline foam on top (kept below bloom threshold so foam stays sharp)
-        vec3 foamTint = mix(vec3(0.62, 0.74, 0.84), uSunColor * 0.24 + vec3(0.66, 0.74, 0.76), dayFactor);
-        vec3 foamCol = foamTint * mix(0.28, 0.90, dayFactor) * max(0.45, uAmbientLight)
-                     + vec3(0.65, 0.80, 1.0) * uLightningFlash * 0.50;
+        // Laced surf foam: folding crests + animated shore swash + rolling shallow bands (poptb-hd)
+        vec3 foamPosA = vWorldPos + vec3(uTime * 0.85, -uTime * 0.42, uTime * 0.62);
+        vec3 foamPosB = vWorldPos - vec3(uTime * 1.35, uTime * 0.95, -uTime * 0.78);
+        float foamPattern = sampleTriplanarNoise(foamPosA, N, 0.055).r * 0.62 + nA.r * 0.38;
+        float foamLace = sampleTriplanarNoise(foamPosB, N, 0.155).g * 0.58 + nC.g * 0.42;
+
+        // Animated shoreline swash running up and back along the water's edge
+        float swashReach = 7.5 + 6.5 * sin(uTime * 1.15 + foamPattern * 6.8);
+        float shoreSwash = clamp((1.0 - smoothstep(0.0, swashReach, waterDepth)) + nearLandContact * 0.76, 0.0, 1.0);
+
+        // Rolling surf bands over the shallows
+        float surfWave = sin(waterDepth * 0.30 - uTime * 1.95 + foamPattern * 2.6 + vWaveHeight * 0.9) * 0.5 + 0.5;
+        float surfBands = clamp((1.0 - smoothstep(5.0, 42.0, waterDepth)) + nearLandContact * 0.35, 0.0, 1.0)
+                        * smoothstep(0.55, 0.94, surfWave);
+
+        // Open-ocean whitecaps on folding wave crests (stronger in stormy seas)
+        float chopCap = smoothstep(mix(0.84, 0.66, clamp(uWaveStrength - 0.85, 0.0, 1.0)), 0.98, vWaveHeight * 0.48 + rippleH * 0.72)
+                      * smoothstep(14.0, 48.0, waterDepth) * (0.22 + 0.28 * uWaveStrength);
+        float crestFoam = clamp(crestFold * 1.15 + chopCap, 0.0, 1.0);
+
+        float foamCover = clamp(crestFoam * 1.10 + shoreSwash * 0.95 + surfBands * 0.68, 0.0, 1.55);
+        float foamMask = smoothstep(0.42, 0.94, foamCover * (0.30 + 1.42 * mix(foamPattern, foamLace, 0.58)));
+        // Crisp immediate waterline edge
+        float contactFoam = clamp((1.0 - smoothstep(0.0, 4.5, waterDepth)) + nearLandContact * 0.85, 0.0, 1.0)
+                          * smoothstep(0.18, 0.58, foamLace + 0.34);
+        foamMask = clamp(max(foamMask, contactFoam * 0.88), 0.0, 1.0);
+
+        // Foam lit like a rough surface (kept below bloom threshold so foam stays crisp)
+        vec3 foamBase = mix(vec3(0.64, 0.76, 0.86), vec3(0.88, 0.92, 0.95) * (0.82 + 0.18 * uSunColor), dayFactor);
+        vec3 foamCol = foamBase * (0.48 + 0.52 * clamp(ndl * 0.6 + 0.4, 0.0, 1.0)) * mix(0.32, 0.96, dayFactor) * max(0.45, uAmbientLight)
+                     + vec3(0.65, 0.80, 1.0) * uLightningFlash * 0.48;
         vec3 finalCol = mix(waterCol, foamCol, foamMask);
 
-        float alpha = clamp(mix(0.68, 0.97, smoothstep(0.0, 48.0, waterDepth)) + foamMask * 0.28, 0.64, 0.98);
+        // Subtle atmospheric distance haze matching terrain along the distant curved horizon
+        float limbFactor = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 1.8);
+        float distHaze = 1.0 - exp(-max(viewDist - 210.0, 0.0) * 0.0022);
+        vec3 airTint = mix(uHazeColor * 0.24, uHazeColor, dayFactor);
+        float hazeAmt = clamp(distHaze * (0.45 + 0.55 * limbFactor) * uHazeStrength, 0.0, 0.52);
+        finalCol = mix(finalCol, airTint, hazeAmt);
+
+        float alpha = clamp(mix(0.62, 0.97, smoothstep(0.0, 42.0, waterDepth)) + foamMask * 0.32, 0.58, 0.98);
         gl_FragColor = vec4(finalCol, alpha);
       }
     `,

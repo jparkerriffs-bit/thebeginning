@@ -85,7 +85,7 @@ export function MatchMakerLauncherDock({
     return (
       <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/70 px-4 py-2 shadow-xl backdrop-blur-md">
         <span className="text-xs text-slate-300 truncate">
-          Click any empty Hut below to host Pressured Point, join an open Hut, or enter Hut 7 for Singleplayer.
+          Click any empty Hut to host Pressured Point, Hut 7 for Singleplayer, or Hut 8 for Shamans Rift MOBA.
         </span>
 
         <div className="flex items-center gap-2 shrink-0">

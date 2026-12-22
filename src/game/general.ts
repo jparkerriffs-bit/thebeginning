@@ -441,6 +441,12 @@ export interface GeneralUpdateContext {
   onPlayCounterSculpt?: () => void;
   onPlayWaveHorn?: () => void;
   buildings?: AiBuildingInfo[];
+  canPlaceTeamBuildingAt?: (
+    x: number,
+    z: number,
+    kind: 'hut' | 'guard_tower' | 'warrior_hut' | 'firewarrior_hut',
+    ignoreTrees?: boolean,
+  ) => boolean;
   placeTeamBuildingPlanAt?: (
     x: number,
     z: number,
@@ -787,6 +793,7 @@ interface EnemyEntity {
   };
   lastAttackerTeam: AllTeamId | null;
   magicalShieldTimer: number;
+  soakedTimer: number;
   castAnimTimer: number;
   attackAnimTimer: number;
   workAnimTimer: number;
@@ -835,6 +842,7 @@ interface ActiveSpellVfx {
   convertOriginZ?: number;
   convertRadius?: number;
   onConvertWildman?: (x: number, z: number) => void;
+  isWaterThemed?: boolean;
 }
 
 interface FloatingTextSprite {
@@ -896,6 +904,7 @@ interface ActiveFireball {
   earthquakeOrientation?: EarthquakeOrientation;
   dummyNoDamage?: boolean;
   castDelay?: number;
+  isWaterThemed?: boolean;
 }
 
 const BLAST_FIREBALL_SPEED = 18.0; // Shared fast direct projectile speed for Blast and all spells (world units/sec)
@@ -1148,7 +1157,7 @@ export function createGeneralSystem(
     return Math.max(3, Math.min(6, Math.round(v / 12)));
   };
   const aiHutTargetFor = (team: RivalTeamId): number =>
-    Math.max(16, aiScriptProfiles[team]?.hutTarget ?? 48);
+    Math.max(36, aiScriptProfiles[team]?.hutTarget ?? 48);
   const aiCanRaid = (team: RivalTeamId): boolean => {
     const p = aiScriptProfiles[team];
     if (!p) return true;
@@ -1188,6 +1197,13 @@ export function createGeneralSystem(
     8: team8Variant,
   };
 
+  const isWaterShamanVariant = (variant: GeneralSpriteVariant): boolean =>
+    variant === 'black_wizard' || variant === 'blue';
+  const isTeamWaterShaman = (team: AllTeamId): boolean =>
+    team === 1
+      ? isWaterShamanVariant(playerGeneralVariant)
+      : isWaterShamanVariant(rivalGeneralVariants[team as RivalTeamId]);
+
   const rivalGeneralAtlases = {} as Record<RivalTeamId, ReturnType<typeof createGeneralSpriteAtlas>>;
   const rivalGeneralSpriteMats = {} as Record<RivalTeamId, THREE.SpriteMaterial>;
   for (const tid of ALL_RIVAL_TEAMS) {
@@ -1214,7 +1230,8 @@ export function createGeneralSystem(
   const rivalKnightAtlases = {} as Record<RivalTeamId, ReturnType<typeof createEnemyKnightSpriteAtlas>>;
   const rivalKnightSpriteMats = {} as Record<RivalTeamId, THREE.SpriteMaterial>;
   for (const tid of ALL_RIVAL_TEAMS) {
-    const kAtlas = createEnemyKnightSpriteAtlas(tid);
+    const visualTeam = getVisualTeamForGeneralVariant(rivalGeneralVariants[tid]);
+    const kAtlas = createEnemyKnightSpriteAtlas(visualTeam);
     rivalKnightAtlases[tid] = kAtlas;
     rivalKnightSpriteMats[tid] = new THREE.SpriteMaterial({
       map: kAtlas.texture,
@@ -1236,8 +1253,9 @@ export function createGeneralSystem(
     { warrior: THREE.SpriteMaterial; firewarrior: THREE.SpriteMaterial }
   >;
   for (const tid of ALL_RIVAL_TEAMS) {
-    const wAtlas = createSpecialistSpriteAtlas('warrior', tid);
-    const fAtlas = createSpecialistSpriteAtlas('firewarrior', tid);
+    const visualTeam = getVisualTeamForGeneralVariant(rivalGeneralVariants[tid]);
+    const wAtlas = createSpecialistSpriteAtlas('warrior', visualTeam);
+    const fAtlas = createSpecialistSpriteAtlas('firewarrior', visualTeam);
     aiSpecialistAtlases[tid] = { warrior: wAtlas, firewarrior: fAtlas };
     aiSpecialistMats[tid] = {
       warrior: new THREE.SpriteMaterial({
@@ -2052,6 +2070,10 @@ export function createGeneralSystem(
   let faceDirZ = 1;
   let castAnimTimer = 0;
   let blastArcaneCastTimer = 0;
+  let generalSoakedTimer = 0;
+  let waterSoakLabelCooldown = 0;
+  const WATER_BLAST_SOAK_DURATION = 2.75;
+  const WATER_BLAST_SOAK_SPEED_MULT = 0.76;
   let attackAnimTimer = 0;
   let lastGeneralAnimState: GeneralAnimState = 'idle';
   let lastGeneralAnimDir: GeneralFacingDir = 0;
@@ -2381,6 +2403,7 @@ export function createGeneralSystem(
     damageTick: number;
     trailTick: number;
     casterTeam: AllTeamId;
+    isWaterThemed: boolean;
     hooks: SpellCastHooks;
   }
   interface ActiveMeteorDrop {
@@ -2418,6 +2441,7 @@ export function createGeneralSystem(
     duration: number;
     nextBombAt: number;
     casterTeam: AllTeamId;
+    isWaterThemed: boolean;
     hooks: SpellCastHooks;
   }
   interface ActiveSwarmHazard {
@@ -2452,6 +2476,8 @@ export function createGeneralSystem(
     group: THREE.Group;
     outerRing: THREE.Mesh;
     innerRing: THREE.Mesh;
+    floodDisc?: THREE.Mesh;
+    floodFoamRing?: THREE.Mesh;
     clods: ErodeDebrisClod[];
     center: THREE.Vector3;
     radius: number;
@@ -2465,6 +2491,7 @@ export function createGeneralSystem(
     drownedTotal: number;
     submergedAny: boolean;
     casterTeam: AllTeamId;
+    isWaterThemed: boolean;
     hooks: SpellCastHooks;
   }
   interface RecentEarthquakeZone {
@@ -2475,9 +2502,9 @@ export function createGeneralSystem(
   }
 
   // Soft feathered textures for Earthquake fault fissures so they blend seamlessly
-  // into the translucent orange glow instead of appearing as flat rectangular strips.
+  // into the translucent magma or abyssal hydro-trench glow instead of flat rectangles.
   const createFeatheredFissureTexture = (
-    kind: 'crust' | 'lava',
+    kind: 'crust' | 'lava' | 'water_crust' | 'water_surge',
   ): THREE.CanvasTexture => {
     const w = 128;
     const h = 64;
@@ -2496,6 +2523,16 @@ export function createGeneralSystem(
       grad.addColorStop(0.55, 'rgba(22, 13, 9, 0.55)');
       grad.addColorStop(0.85, 'rgba(26, 16, 11, 0.18)');
       grad.addColorStop(1, 'rgba(26, 16, 11, 0)');
+    } else if (kind === 'water_crust') {
+      grad.addColorStop(0, 'rgba(6, 32, 62, 0.88)');
+      grad.addColorStop(0.55, 'rgba(10, 56, 98, 0.58)');
+      grad.addColorStop(0.85, 'rgba(18, 92, 146, 0.22)');
+      grad.addColorStop(1, 'rgba(18, 92, 146, 0)');
+    } else if (kind === 'water_surge') {
+      grad.addColorStop(0, 'rgba(220, 252, 255, 0.94)');
+      grad.addColorStop(0.32, 'rgba(56, 206, 255, 0.78)');
+      grad.addColorStop(0.7, 'rgba(18, 118, 220, 0.34)');
+      grad.addColorStop(1, 'rgba(10, 70, 168, 0)');
     } else {
       grad.addColorStop(0, 'rgba(255, 232, 130, 0.92)');
       grad.addColorStop(0.32, 'rgba(255, 126, 24, 0.72)');
@@ -2513,6 +2550,8 @@ export function createGeneralSystem(
   };
   const eqFissureCrustTex = createFeatheredFissureTexture('crust');
   const eqFissureLavaTex = createFeatheredFissureTexture('lava');
+  const eqFissureWaterCrustTex = createFeatheredFissureTexture('water_crust');
+  const eqFissureWaterTex = createFeatheredFissureTexture('water_surge');
 
   const activeGhostDecoys: ActiveGhostDecoy[] = [];
   const activeTornadoHazards: ActiveTornadoHazard[] = [];
@@ -2607,10 +2646,11 @@ export function createGeneralSystem(
       }
     }
 
-    // Identity container so planetBridge warps each rising ember directly onto the curved sphere surface
+    // Identity container so planetBridge warps each rising ember/mist droplet directly onto the curved sphere surface
     const g = new THREE.Group();
+    const isWaterZone = isTeamWaterShaman(casterTeam);
     const embers: EarthquakeLavaEmber[] = [];
-    const emberCount = 5;
+    const emberCount = isWaterZone ? 6 : 5;
     for (let k = 0; k < emberCount; k++) {
       const ang = (k / emberCount) * Math.PI * 2 + Math.random() * 0.6;
       const dist = (0.2 + Math.random() * 0.62) * radius;
@@ -2619,9 +2659,17 @@ export function createGeneralSystem(
       const s = terrain.sampleHeight(wx, wz);
       const baseY = s ? s.y : sCenter.y;
       const emberMesh = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.13 + (k % 3) * 0.035, 0),
+        isWaterZone
+          ? new THREE.SphereGeometry(0.14 + (k % 3) * 0.04, 8, 6)
+          : new THREE.OctahedronGeometry(0.13 + (k % 3) * 0.035, 0),
         new THREE.MeshBasicMaterial({
-          color: k % 2 === 0 ? 0xffc648 : 0xff6218,
+          color: isWaterZone
+            ? k % 2 === 0
+              ? 0xbcf8ff
+              : 0x26baff
+            : k % 2 === 0
+              ? 0xffc648
+              : 0xff6218,
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
@@ -2738,18 +2786,19 @@ export function createGeneralSystem(
     casterTeam: AllTeamId,
     hooks: SpellCastHooks,
   ) => {
+    const isWaterSwarm = isTeamWaterShaman(casterTeam);
     const grp = new THREE.Group();
     const s = terrain.sampleHeight(center.x, center.z);
     const baseY = s ? Math.max(s.y, terrain.getLevelMap().waterY) : center.y;
     grp.position.set(center.x, baseY, center.z);
 
-    // Translucent buzzing aura ring
+    // Translucent buzzing aura ring (or swirling brine-foam vortex ring for Water Shaman)
     const ringGeo = new THREE.RingGeometry(radius * 0.45, radius * 0.92, 24);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x8be252,
+      color: isWaterSwarm ? 0x32c8ff : 0x8be252,
       transparent: true,
-      opacity: 0.28,
+      opacity: isWaterSwarm ? 0.36 : 0.28,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -2759,9 +2808,23 @@ export function createGeneralSystem(
 
     const bugs: THREE.Mesh[] = [];
     for (let i = 0; i < 24; i++) {
-      const bugGeo = new THREE.OctahedronGeometry(0.16, 0);
+      const bugGeo = isWaterSwarm
+        ? new THREE.SphereGeometry(0.15 + (i % 3) * 0.03, 7, 6)
+        : new THREE.OctahedronGeometry(0.16, 0);
       const bugMat = new THREE.MeshBasicMaterial({
-        color: i % 3 === 0 ? 0xd9ff4d : i % 3 === 1 ? 0x4db830 : 0x242818,
+        color: isWaterSwarm
+          ? i % 3 === 0
+            ? 0xd6fbff
+            : i % 3 === 1
+              ? 0x2ec4ff
+              : 0x0e6cc4
+          : i % 3 === 0
+            ? 0xd9ff4d
+            : i % 3 === 1
+              ? 0x4db830
+              : 0x242818,
+        transparent: isWaterSwarm,
+        opacity: isWaterSwarm ? 0.88 : 1.0,
       });
       const bug = new THREE.Mesh(bugGeo, bugMat);
       const ang = (i / 24) * Math.PI * 2;
@@ -2795,12 +2858,13 @@ export function createGeneralSystem(
     casterTeam: AllTeamId,
     hooks: SpellCastHooks,
   ) => {
+    const isWaterSpout = isTeamWaterShaman(casterTeam);
     const grp = new THREE.Group();
     const s = terrain.sampleHeight(center.x, center.z);
     const baseY = s ? Math.max(s.y, terrain.getLevelMap().waterY) : center.y;
     grp.position.set(center.x, baseY, center.z);
 
-    // Pure wind-and-dust cyclone funnel (no lightning bolts or electric flashes)
+    // Waterspout funnel for Water Shaman vs pure wind-and-dust cyclone for other tribes
     const funnelRings: THREE.Mesh[] = [];
     for (let tier = 0; tier < 8; tier++) {
       const t = tier / 7;
@@ -2808,9 +2872,17 @@ export function createGeneralSystem(
       const rTop = 0.92 + t * t * 3.1;
       const ringGeo = new THREE.CylinderGeometry(rTop, rBottom, 1.38, 18, 1, true);
       const ringMat = new THREE.MeshBasicMaterial({
-        color: tier % 2 === 0 ? 0xd2dce4 : 0x899aa6,
+        color: isWaterSpout
+          ? tier % 3 === 0
+            ? 0x8ef4ff
+            : tier % 3 === 1
+              ? 0x2ec4ff
+              : 0x1278d4
+          : tier % 2 === 0
+            ? 0xd2dce4
+            : 0x899aa6,
         transparent: true,
-        opacity: 0.42 - t * 0.03,
+        opacity: (isWaterSpout ? 0.54 : 0.42) - t * 0.03,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
@@ -2820,32 +2892,67 @@ export function createGeneralSystem(
       funnelRings.push(ring);
     }
 
-    // Swirling ground dust collar at tornado touch-down base
-    const baseCollarGeo = new THREE.CylinderGeometry(2.15, 2.85, 0.72, 18, 1, true);
+    // Swirling touch-down base collar: foaming sea-spray vortex for Waterspout, dust collar for Tornado
+    const baseCollarGeo = new THREE.CylinderGeometry(
+      isWaterSpout ? 2.4 : 2.15,
+      isWaterSpout ? 3.25 : 2.85,
+      isWaterSpout ? 0.92 : 0.72,
+      18,
+      1,
+      true,
+    );
     const baseCollarMat = new THREE.MeshBasicMaterial({
-      color: 0x9c8b74,
+      color: isWaterSpout ? 0x3acfff : 0x9c8b74,
       transparent: true,
-      opacity: 0.36,
+      opacity: isWaterSpout ? 0.5 : 0.36,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const baseCollar = new THREE.Mesh(baseCollarGeo, baseCollarMat);
-    baseCollar.position.y = 0.36;
+    baseCollar.position.y = isWaterSpout ? 0.44 : 0.36;
     grp.add(baseCollar);
     funnelRings.push(baseCollar);
 
-    const debrisGroup = new THREE.Group();
-    for (let d = 0; d < 12; d++) {
-      const ang = (d / 12) * Math.PI * 2;
-      const rad = 1.4 + (d % 3) * 0.85;
-      const chunkGeo = new THREE.DodecahedronGeometry(0.22, 0);
-      const chunkMat = new THREE.MeshBasicMaterial({
-        color: d % 2 === 0 ? 0xb5a692 : 0x6b5842,
+    if (isWaterSpout) {
+      // Frothy white seafoam spray ring churning around the Waterspout base
+      const foamBaseGeo = new THREE.RingGeometry(1.4, 3.35, 28);
+      foamBaseGeo.rotateX(-Math.PI / 2);
+      const foamBaseMat = new THREE.MeshBasicMaterial({
+        color: 0xdcfcff,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const foamBase = new THREE.Mesh(foamBaseGeo, foamBaseMat);
+      foamBase.position.y = 0.14;
+      grp.add(foamBase);
+      funnelRings.push(foamBase);
+    }
+
+    const debrisGroup = new THREE.Group();
+    const debrisCount = isWaterSpout ? 18 : 12;
+    for (let d = 0; d < debrisCount; d++) {
+      const ang = (d / debrisCount) * Math.PI * 2;
+      const rad = 1.3 + (d % 4) * 0.72;
+      const chunkGeo = isWaterSpout
+        ? new THREE.SphereGeometry(0.18 + (d % 3) * 0.06, 7, 6)
+        : new THREE.DodecahedronGeometry(0.22, 0);
+      const chunkMat = new THREE.MeshBasicMaterial({
+        color: isWaterSpout
+          ? d % 3 === 0
+            ? 0xe8feff
+            : d % 3 === 1
+              ? 0x62e2ff
+              : 0x1b92e6
+          : d % 2 === 0
+            ? 0xb5a692
+            : 0x6b5842,
+        transparent: true,
+        opacity: isWaterSpout ? 0.86 : 0.78,
       });
       const chunk = new THREE.Mesh(chunkGeo, chunkMat);
-      chunk.position.set(Math.cos(ang) * rad, 1.0 + (d % 5) * 1.35, Math.sin(ang) * rad);
+      chunk.position.set(Math.cos(ang) * rad, 0.9 + (d % 6) * 1.32, Math.sin(ang) * rad);
       debrisGroup.add(chunk);
     }
     grp.add(debrisGroup);
@@ -2901,6 +3008,7 @@ export function createGeneralSystem(
       damageTick: 0,
       trailTick: 0,
       casterTeam,
+      isWaterThemed: isWaterSpout,
       hooks,
     });
   };
@@ -2924,11 +3032,14 @@ export function createGeneralSystem(
         );
     const targetPos = new THREE.Vector3(targetX, ty, targetZ);
 
-    const visual = createFireball3DModel(isVolcanoBomb ? 0.92 : 1.18);
+    const visual = createFireball3DModel(
+      isVolcanoBomb ? 0.92 : 1.18,
+      isTeamWaterShaman(casterTeam) ? 'water' : 'fire',
+    );
     const grp = visual.group;
     grp.position.copy(startPos);
 
-    // Orient leading blazing core (+Z) along initial trajectory
+    // Orient leading blazing/hydro core (+Z) along initial trajectory
     const initVx = targetPos.x - startPos.x;
     const initVz = targetPos.z - startPos.z;
     const initVy =
@@ -2996,14 +3107,15 @@ export function createGeneralSystem(
       }
     }
 
+    const isWaterVolcano = isTeamWaterShaman(casterTeam);
     const grp = new THREE.Group();
     grp.position.set(center.x, peakY, center.z);
 
-    // Glowing molten caldera pool at the hill summit
+    // Glowing caldera pool (or churning cerulean hydro-geyser summit pool for Water Shaman)
     const lavaGeo = new THREE.CircleGeometry(2.8, 20);
     lavaGeo.rotateX(-Math.PI / 2);
     const lavaMat = new THREE.MeshBasicMaterial({
-      color: 0xff5a12,
+      color: isWaterVolcano ? 0x24c2ff : 0xff5a12,
       transparent: true,
       opacity: 0.94,
       side: THREE.DoubleSide,
@@ -3013,11 +3125,11 @@ export function createGeneralSystem(
     lavaMesh.position.y = 0.25;
     grp.add(lavaMesh);
 
-    // Expanding glowing molten lava flow wave that pours down the hill out to ~4 planes
+    // Expanding glowing wave that pours down the hill out to ~4 planes
     const flowGeo = new THREE.RingGeometry(0.45, 1.0, 32);
     flowGeo.rotateX(-Math.PI / 2);
     const flowMat = new THREE.MeshBasicMaterial({
-      color: 0xff5210,
+      color: isWaterVolcano ? 0x3ad2ff : 0xff5210,
       transparent: true,
       opacity: 0.0,
       side: THREE.DoubleSide,
@@ -3029,11 +3141,19 @@ export function createGeneralSystem(
 
     const smokeMeshes: THREE.Mesh[] = [];
     for (let i = 0; i < 5; i++) {
-      const smGeo = new THREE.DodecahedronGeometry(1.0 + i * 0.34, 0);
+      const smGeo = isWaterVolcano
+        ? new THREE.SphereGeometry(1.0 + i * 0.3, 10, 8)
+        : new THREE.DodecahedronGeometry(1.0 + i * 0.34, 0);
       const smMat = new THREE.MeshBasicMaterial({
-        color: i < 2 ? 0xff7a29 : 0x3a2a24,
+        color: isWaterVolcano
+          ? i < 2
+            ? 0x56d8ff
+            : 0xd4fbff
+          : i < 2
+            ? 0xff7a29
+            : 0x3a2a24,
         transparent: true,
-        opacity: i < 2 ? 0.74 : 0.5,
+        opacity: i < 2 ? 0.74 : 0.52,
         depthWrite: false,
       });
       const sm = new THREE.Mesh(smGeo, smMat);
@@ -3057,6 +3177,7 @@ export function createGeneralSystem(
       duration: 9.5,
       nextBombAt: 0.18,
       casterTeam,
+      isWaterThemed: isWaterVolcano,
       hooks,
     });
   };
@@ -3089,7 +3210,8 @@ export function createGeneralSystem(
     ) => void,
   ) => {
     // Keep container at identity transform (0,0,0) so planetBridge warps EVERY
-    // individual fissure & lava tile directly onto the live curved terrain surface!
+    // individual fissure & surge tile directly onto the live curved terrain surface!
+    const isWaterEq = isTeamWaterShaman(casterTeam);
     const g = new THREE.Group();
     const sCenter = terrain.sampleHeight(center.x, center.z);
     const baseCenterY = sCenter ? sCenter.y : center.y;
@@ -3130,11 +3252,11 @@ export function createGeneralSystem(
           ? axisYaw - localSlope
           : axisYaw + localSlope;
 
-      // Soft feathered charred fissure bed hugging the curved ground
+      // Soft feathered fissure bed (deep ocean trench for Water Shaman, charred crust for others)
       const crustGeo = new THREE.PlaneGeometry(segLen * 1.2, segWidth * 1.45);
       crustGeo.rotateX(-Math.PI / 2);
       const crustMat = new THREE.MeshBasicMaterial({
-        map: eqFissureCrustTex,
+        map: isWaterEq ? eqFissureWaterCrustTex : eqFissureCrustTex,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
@@ -3151,12 +3273,18 @@ export function createGeneralSystem(
       crustMesh.userData.groundHug = true;
       g.add(crustMesh);
 
-      // Soft feathered glowing orange magma seam
+      // Soft feathered glowing seam (surging cerulean tide for Water Shaman, orange magma for others)
       const lavaGeo = new THREE.PlaneGeometry(segLen * 1.08, segWidth * 0.95);
       lavaGeo.rotateX(-Math.PI / 2);
       const lavaMat = new THREE.MeshBasicMaterial({
-        map: eqFissureLavaTex,
-        color: k % 3 === 0 ? 0xff7b22 : 0xff5a14,
+        map: isWaterEq ? eqFissureWaterTex : eqFissureLavaTex,
+        color: isWaterEq
+          ? k % 3 === 0
+            ? 0x2ec8ff
+            : 0x0f82e6
+          : k % 3 === 0
+            ? 0xff7b22
+            : 0xff5a14,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
@@ -3174,12 +3302,18 @@ export function createGeneralSystem(
       g.add(lavaMesh);
       lavaMeshes.push(lavaMesh);
 
-      // Narrow warm golden inner crack line
+      // Narrow glowing inner crack line (seafoam cyan for Water Shaman, warm gold for others)
       const coreGeo = new THREE.PlaneGeometry(segLen * 0.95, segWidth * 0.44);
       coreGeo.rotateX(-Math.PI / 2);
       const coreMat = new THREE.MeshBasicMaterial({
-        map: eqFissureLavaTex,
-        color: k % 2 === 0 ? 0xffe074 : 0xffbe38,
+        map: isWaterEq ? eqFissureWaterTex : eqFissureLavaTex,
+        color: isWaterEq
+          ? k % 2 === 0
+            ? 0xd6fcff
+            : 0x76ecff
+          : k % 2 === 0
+            ? 0xffe074
+            : 0xffbe38,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
@@ -3211,12 +3345,20 @@ export function createGeneralSystem(
         coreMesh,
       });
 
-      // Add a rising molten ember spark on alternate segments
+      // Add a rising water-spray mist mote (or molten ember spark) on alternate segments
       if (k % 2 === 1 && embers.length < 10) {
         const emberMesh = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.16 + (k % 3) * 0.04, 0),
+          isWaterEq
+            ? new THREE.SphereGeometry(0.16 + (k % 3) * 0.04, 8, 6)
+            : new THREE.OctahedronGeometry(0.16 + (k % 3) * 0.04, 0),
           new THREE.MeshBasicMaterial({
-            color: k % 4 === 1 ? 0xffd654 : 0xff6b1a,
+            color: isWaterEq
+              ? k % 4 === 1
+                ? 0xc8fbff
+                : 0x36c8ff
+              : k % 4 === 1
+                ? 0xffd654
+                : 0xff6b1a,
             transparent: true,
             opacity: 0,
             blending: THREE.AdditiveBlending,
@@ -3273,17 +3415,60 @@ export function createGeneralSystem(
     hooks: SpellCastHooks,
     comboMult: number,
   ) => {
+    const isWaterErode = isTeamWaterShaman(casterTeam);
     const sCenter = terrain.sampleHeight(center.x, center.z);
     const baseY = sCenter ? sCenter.y : center.y;
     const g = new THREE.Group();
     g.position.set(center.x, baseY, center.z);
 
+    let floodDisc: THREE.Mesh | undefined;
+    let floodFoamRing: THREE.Mesh | undefined;
+    if (isWaterErode) {
+      // Rising flooded ocean-floor basin sheen covering the eroding area
+      const discGeo = new THREE.CircleGeometry(radius * 0.96, 36);
+      discGeo.rotateX(-Math.PI / 2);
+      floodDisc = new THREE.Mesh(
+        discGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x0d76b8,
+          transparent: true,
+          opacity: 0.46,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      floodDisc.position.y = 0.11;
+      g.add(floodDisc);
+
+      // Churning seafoam shoreline collar pulsing outward as water floods the basin
+      const foamGeo = new THREE.RingGeometry(radius * 0.56, radius * 0.92, 36);
+      foamGeo.rotateX(-Math.PI / 2);
+      floodFoamRing = new THREE.Mesh(
+        foamGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xd0fbff,
+          transparent: true,
+          opacity: 0.52,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      floodFoamRing.position.y = 0.13;
+      g.add(floodFoamRing);
+    }
+
     const outerRing = new THREE.Mesh(
       new THREE.RingGeometry(radius * 0.78, radius * 1.02, 40),
       new THREE.MeshBasicMaterial({
-        color: comboMult > 1.05 ? 0xffb36b : 0x7cb8ff,
+        color: isWaterErode
+          ? comboMult > 1.05
+            ? 0x7ef6ff
+            : 0x2ec4ff
+          : comboMult > 1.05
+            ? 0xffb36b
+            : 0x7cb8ff,
         transparent: true,
-        opacity: 0.42,
+        opacity: isWaterErode ? 0.56 : 0.42,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -3295,9 +3480,9 @@ export function createGeneralSystem(
     const innerRing = new THREE.Mesh(
       new THREE.RingGeometry(radius * 0.28, radius * 0.54, 32),
       new THREE.MeshBasicMaterial({
-        color: 0xc89d66,
+        color: isWaterErode ? 0x6ce8ff : 0xc89d66,
         transparent: true,
-        opacity: 0.36,
+        opacity: isWaterErode ? 0.5 : 0.36,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -3307,25 +3492,38 @@ export function createGeneralSystem(
     g.add(innerRing);
 
     const clods: ErodeDebrisClod[] = [];
-    for (let i = 0; i < 16; i++) {
+    const clodCount = isWaterErode ? 20 : 16;
+    for (let i = 0; i < clodCount; i++) {
       const isSurf = i % 3 === 0;
       const clodMesh = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(isSurf ? 0.24 : 0.28, 0),
+        isWaterErode
+          ? new THREE.SphereGeometry(isSurf ? 0.22 : 0.27, 8, 6)
+          : new THREE.DodecahedronGeometry(isSurf ? 0.24 : 0.28, 0),
         new THREE.MeshBasicMaterial({
-          color: isSurf ? 0x9bd4ff : i % 2 === 0 ? 0x8a6a47 : 0x5c4632,
+          color: isWaterErode
+            ? isSurf
+              ? 0xe8feff
+              : i % 2 === 0
+                ? 0x4ad6ff
+                : 0x1082d4
+            : isSurf
+              ? 0x9bd4ff
+              : i % 2 === 0
+                ? 0x8a6a47
+                : 0x5c4632,
           transparent: true,
-          opacity: 0.85,
+          opacity: isWaterErode ? 0.9 : 0.85,
           depthWrite: false,
         }),
       );
       g.add(clodMesh);
       clods.push({
         mesh: clodMesh,
-        angle: (i / 16) * Math.PI * 2,
-        radiusFrac: 0.18 + ((i * 37) % 100) / 120,
+        angle: (i / clodCount) * Math.PI * 2,
+        radiusFrac: 0.16 + ((i * 37) % 100) / 118,
         speed: (isSurf ? -1.4 : 1.15) * (0.85 + (i % 4) * 0.18),
         phase: i * 1.17,
-        maxRise: 1.1 + (i % 4) * 0.38,
+        maxRise: (isWaterErode ? 1.45 : 1.1) + (i % 4) * 0.42,
       });
     }
 
@@ -3334,6 +3532,8 @@ export function createGeneralSystem(
       group: g,
       outerRing,
       innerRing,
+      floodDisc,
+      floodFoamRing,
       clods,
       center: new THREE.Vector3(center.x, baseY, center.z),
       radius,
@@ -3347,6 +3547,7 @@ export function createGeneralSystem(
       drownedTotal: 0,
       submergedAny: false,
       casterTeam,
+      isWaterThemed: isWaterErode,
       hooks,
     });
   };
@@ -4148,6 +4349,7 @@ export function createGeneralSystem(
       },
       lastAttackerTeam: null,
       magicalShieldTimer: 0,
+      soakedTimer: 0,
       castAnimTimer: 0,
       attackAnimTimer: 0,
       workAnimTimer: 0,
@@ -4265,30 +4467,47 @@ export function createGeneralSystem(
   };
 
   const countLiveTeam2Followers = (): number => countLiveTeamFollowers(2);
-  const teamAllianceGroups: Record<AllTeamId, number> = {
-    1: initialTeamAlliances?.[1] ?? 0,
-    2: initialTeamAlliances?.[2] ?? 0,
-    3: initialTeamAlliances?.[3] ?? 0,
-    4: initialTeamAlliances?.[4] ?? 0,
-    5: initialTeamAlliances?.[5] ?? 0,
-    6: initialTeamAlliances?.[6] ?? 0,
-    7: initialTeamAlliances?.[7] ?? 0,
-    8: initialTeamAlliances?.[8] ?? 0,
-  };
-  const allyTeams: Record<RivalTeamId, boolean> = {
-    2: teamAllianceGroups[1] > 0 && teamAllianceGroups[2] === teamAllianceGroups[1],
-    3: teamAllianceGroups[1] > 0 && teamAllianceGroups[3] === teamAllianceGroups[1],
-    4: teamAllianceGroups[1] > 0 && teamAllianceGroups[4] === teamAllianceGroups[1],
-    5: teamAllianceGroups[1] > 0 && teamAllianceGroups[5] === teamAllianceGroups[1],
-    6: teamAllianceGroups[1] > 0 && teamAllianceGroups[6] === teamAllianceGroups[1],
-    7: teamAllianceGroups[1] > 0 && teamAllianceGroups[7] === teamAllianceGroups[1],
-    8: teamAllianceGroups[1] > 0 && teamAllianceGroups[8] === teamAllianceGroups[1],
-  };
+  const teamAllianceGroups: Record<AllTeamId, number> = armageddonConfig
+    ? { 1: 1, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1 }
+    : {
+        1: initialTeamAlliances?.[1] ?? 0,
+        2: initialTeamAlliances?.[2] ?? 0,
+        3: initialTeamAlliances?.[3] ?? 0,
+        4: initialTeamAlliances?.[4] ?? 0,
+        5: initialTeamAlliances?.[5] ?? 0,
+        6: initialTeamAlliances?.[6] ?? 0,
+        7: initialTeamAlliances?.[7] ?? 0,
+        8: initialTeamAlliances?.[8] ?? 0,
+      };
+  const allyTeams: Record<RivalTeamId, boolean> = armageddonConfig
+    ? {
+        2: false,
+        3: true,
+        4: true,
+        5: true,
+        6: true,
+        7: true,
+        8: true,
+      }
+    : {
+        2: teamAllianceGroups[1] > 0 && teamAllianceGroups[2] === teamAllianceGroups[1],
+        3: teamAllianceGroups[1] > 0 && teamAllianceGroups[3] === teamAllianceGroups[1],
+        4: teamAllianceGroups[1] > 0 && teamAllianceGroups[4] === teamAllianceGroups[1],
+        5: teamAllianceGroups[1] > 0 && teamAllianceGroups[5] === teamAllianceGroups[1],
+        6: teamAllianceGroups[1] > 0 && teamAllianceGroups[6] === teamAllianceGroups[1],
+        7: teamAllianceGroups[1] > 0 && teamAllianceGroups[7] === teamAllianceGroups[1],
+        8: teamAllianceGroups[1] > 0 && teamAllianceGroups[8] === teamAllianceGroups[1],
+      };
 
-  const isTeamAllied = (team: RivalTeamId): boolean => Boolean(allyTeams[team]);
+  const isTeamAllied = (team: RivalTeamId): boolean =>
+    armageddonConfig ? team !== 2 : Boolean(allyTeams[team]);
 
   const areTeamsAllied = (teamA: AllTeamId, teamB: AllTeamId): boolean => {
     if (teamA === teamB) return true;
+    if (armageddonConfig) {
+      // On Armageddon, Team 2 (Elder Shaman / Fire Giant) stands alone; every other tribe is allied.
+      return teamA !== 2 && teamB !== 2;
+    }
     if (teamA === 1) return Boolean(allyTeams[teamB as RivalTeamId]);
     if (teamB === 1) return Boolean(allyTeams[teamA as RivalTeamId]);
     const gA = teamAllianceGroups[teamA];
@@ -4316,6 +4535,10 @@ export function createGeneralSystem(
   const getTeam2GeneralStatus = (): GeneralStatus => getTeamGeneralStatus(2);
 
   const toggleTeamAlliance = (team: RivalTeamId): boolean => {
+    if (armageddonConfig) {
+      allyTeams[team] = team !== 2;
+      return allyTeams[team];
+    }
     allyTeams[team] = !allyTeams[team];
     return allyTeams[team];
   };
@@ -4693,8 +4916,10 @@ export function createGeneralSystem(
     blastOwner: 'player' | 'enemy' = 'player',
     bounceToPos?: THREE.Vector3,
     eqOrientation: EarthquakeOrientation = 'horizontal',
+    isWaterThemed = blastOwner === 'player' && isWaterShamanVariant(playerGeneralVariant),
   ) => {
-    const isBlackBlast = kind === 'blast' && blastOwner === 'player';
+    const isWaterVfx = isWaterThemed;
+    const isBlackBlast = kind === 'blast' && blastOwner === 'player' && !isWaterVfx;
     const colorHex =
       kind === 'water_splash'
         ? 0x9ceeff
@@ -4705,10 +4930,16 @@ export function createGeneralSystem(
             : kind === 'lightning_bounce'
               ? 0x9bf4ff
               : kind === 'earthquake'
-                ? 0xff7e33
-                : isBlackBlast
-                  ? 0x16141d
-                  : SPELL_BY_ID[kind].colorHex;
+                ? isWaterVfx
+                  ? 0x26bfff
+                  : 0xff7e33
+                : kind === 'landbridge' && isWaterVfx
+                  ? 0x2ec8ff
+                  : kind === 'blast' && isWaterVfx
+                    ? 0x24baff
+                    : isBlackBlast
+                      ? 0x16141d
+                      : SPELL_BY_ID[kind].colorHex;
 
     const g = new THREE.Group();
     const isEarthquakeVfx = kind === 'earthquake';
@@ -4882,34 +5113,120 @@ export function createGeneralSystem(
         g.add(spr);
         sprites.push(spr);
       }
-    } else if (kind === 'blast') {
-      if (isBlackBlast) {
-        const goldRing = new THREE.Mesh(
+      if (isWaterVfx) {
+        // Rippling ocean-aqua droplet spray orbiting the watery Convert circle
+        const rippleRing = new THREE.Mesh(
           ringGeo.clone(),
           new THREE.MeshBasicMaterial({
-            color: 0xd4a442,
+            color: 0x22b8ff,
             transparent: true,
             opacity: 0.72,
             side: THREE.DoubleSide,
             depthWrite: false,
           }),
         );
-        goldRing.position.y = 0.12;
-        g.add(goldRing);
-        rings.push(goldRing);
+        rippleRing.position.y = 0.1;
+        g.add(rippleRing);
+        rings.push(rippleRing);
+
+        for (let i = 0; i < 10; i++) {
+          const drop = new THREE.Mesh(
+            new THREE.SphereGeometry(0.14 + (i % 3) * 0.03, 8, 6),
+            new THREE.MeshBasicMaterial({
+              color: i % 2 === 0 ? 0xd8fcff : 0x3acfff,
+              transparent: true,
+              opacity: 0.9,
+              depthWrite: false,
+            }),
+          );
+          drop.userData = {
+            isWaterDrop: true,
+            angle: (i / 10) * Math.PI * 2 + 0.25,
+            speed: 1.8 + (i % 3) * 0.9,
+            peak: 1.35 + (i % 3) * 0.55,
+          };
+          g.add(drop);
+          motes.push(drop);
+        }
       }
-      const dome = new THREE.Mesh(
-        new THREE.SphereGeometry(1.04, 16, 12),
-        new THREE.MeshBasicMaterial({
-          color: isBlackBlast ? 0x121018 : 0xff9a44,
-          transparent: true,
-          opacity: isBlackBlast ? 0.78 : 0.65,
-          depthWrite: false,
-        }),
-      );
-      dome.position.y = 0.45;
-      g.add(dome);
-      motes.push(dome);
+    } else if (kind === 'blast') {
+      if (isWaterVfx) {
+        const foamRing = new THREE.Mesh(
+          ringGeo.clone(),
+          new THREE.MeshBasicMaterial({
+            color: 0xc8fbff,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        foamRing.position.y = 0.14;
+        g.add(foamRing);
+        rings.push(foamRing);
+
+        const waterDome = new THREE.Mesh(
+          new THREE.SphereGeometry(1.06, 16, 12),
+          new THREE.MeshBasicMaterial({
+            color: 0x2ec8ff,
+            transparent: true,
+            opacity: 0.62,
+            depthWrite: false,
+          }),
+        );
+        waterDome.position.y = 0.45;
+        g.add(waterDome);
+        motes.push(waterDome);
+
+        // Pressurized Water Blast splash droplets arcing outward
+        for (let i = 0; i < 10; i++) {
+          const drop = new THREE.Mesh(
+            new THREE.SphereGeometry(0.15 + (i % 3) * 0.04, 8, 6),
+            new THREE.MeshBasicMaterial({
+              color: i % 3 === 0 ? 0xe8feff : i % 3 === 1 ? 0x5ee0ff : 0x1892e8,
+              transparent: true,
+              opacity: 0.94,
+              depthWrite: false,
+            }),
+          );
+          drop.userData = {
+            isWaterDrop: true,
+            angle: (i / 10) * Math.PI * 2 + (i % 2) * 0.18,
+            speed: 2.2 + (i % 3) * 0.85,
+            peak: 1.65 + (i % 3) * 0.65,
+          };
+          g.add(drop);
+          motes.push(drop);
+        }
+      } else {
+        if (isBlackBlast) {
+          const goldRing = new THREE.Mesh(
+            ringGeo.clone(),
+            new THREE.MeshBasicMaterial({
+              color: 0xd4a442,
+              transparent: true,
+              opacity: 0.72,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+          goldRing.position.y = 0.12;
+          g.add(goldRing);
+          rings.push(goldRing);
+        }
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(1.04, 16, 12),
+          new THREE.MeshBasicMaterial({
+            color: isBlackBlast ? 0x121018 : 0xff9a44,
+            transparent: true,
+            opacity: isBlackBlast ? 0.78 : 0.65,
+            depthWrite: false,
+          }),
+        );
+        dome.position.y = 0.45;
+        g.add(dome);
+        motes.push(dome);
+      }
     } else if (kind === 'lightning') {
       const innerRing = new THREE.Mesh(
         ringGeo.clone(),
@@ -4925,13 +5242,13 @@ export function createGeneralSystem(
       g.add(innerRing);
       rings.push(innerRing);
 
-      // Scorching splash fire ring (shows splash deflection blast radius)
+      // Sea-storm splash ring for Water Shaman vs scorching fire ring for others
       const emberRing = new THREE.Mesh(
         ringGeo.clone(),
         new THREE.MeshBasicMaterial({
-          color: 0xffa84c,
+          color: isWaterVfx ? 0x24baff : 0xffa84c,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.82,
           side: THREE.DoubleSide,
           depthWrite: false,
         }),
@@ -4939,6 +5256,29 @@ export function createGeneralSystem(
       emberRing.position.y = 0.11;
       g.add(emberRing);
       rings.push(emberRing);
+
+      if (isWaterVfx) {
+        // Sea-squall rain spray bursting off the lightning strike
+        for (let i = 0; i < 8; i++) {
+          const drop = new THREE.Mesh(
+            new THREE.SphereGeometry(0.14, 7, 6),
+            new THREE.MeshBasicMaterial({
+              color: i % 2 === 0 ? 0xdcfcff : 0x42d2ff,
+              transparent: true,
+              opacity: 0.92,
+              depthWrite: false,
+            }),
+          );
+          drop.userData = {
+            isWaterDrop: true,
+            angle: (i / 8) * Math.PI * 2,
+            speed: 2.1 + (i % 3) * 0.65,
+            peak: 1.7 + (i % 2) * 0.65,
+          };
+          g.add(drop);
+          motes.push(drop);
+        }
+      }
 
       // Jagged sky-to-ground electric bolt built from glowing core + outer cyan-violet halo segments
       const segments = 10;
@@ -5094,11 +5434,11 @@ export function createGeneralSystem(
         }
       }
     } else if (kind === 'landbridge') {
-      // Glowing emerald-gold earthen upheaval ring & rising stone/soil chunks
+      // Foaming ocean-surge upheaval for Water Shaman vs emerald-gold earthen upheaval for others
       const innerRing = new THREE.Mesh(
         ringGeo.clone(),
         new THREE.MeshBasicMaterial({
-          color: 0xa6ffbf,
+          color: isWaterVfx ? 0xc8fbff : 0xa6ffbf,
           transparent: true,
           opacity: 0.9,
           side: THREE.DoubleSide,
@@ -5109,12 +5449,24 @@ export function createGeneralSystem(
       g.add(innerRing);
       rings.push(innerRing);
 
-      for (let i = 0; i < 8; i++) {
-        const ang = (i / 8) * Math.PI * 2 + Math.random() * 0.35;
+      for (let i = 0; i < (isWaterVfx ? 10 : 8); i++) {
+        const ang = (i / (isWaterVfx ? 10 : 8)) * Math.PI * 2 + Math.random() * 0.35;
         const clod = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.18 + (i % 3) * 0.06, 0),
+          isWaterVfx
+            ? new THREE.SphereGeometry(0.17 + (i % 3) * 0.05, 8, 6)
+            : new THREE.DodecahedronGeometry(0.18 + (i % 3) * 0.06, 0),
           new THREE.MeshBasicMaterial({
-            color: i % 3 === 0 ? 0x66f09e : i % 3 === 1 ? 0xc29e68 : 0x7b8a64,
+            color: isWaterVfx
+              ? i % 3 === 0
+                ? 0xe8feff
+                : i % 3 === 1
+                  ? 0x4cd6ff
+                  : 0x1686d8
+              : i % 3 === 0
+                ? 0x66f09e
+                : i % 3 === 1
+                  ? 0xc29e68
+                  : 0x7b8a64,
             transparent: true,
             opacity: 0.95,
             depthWrite: false,
@@ -5129,14 +5481,13 @@ export function createGeneralSystem(
         motes.push(clod);
       }
     } else if (kind === 'earthquake') {
-      // Ground-hugging seismic shockwave & erupting earth boulders (lava fissures are
-      // rendered per-segment directly on the curved terrain via spawnEarthquakeLavaHazard)
+      // Ground-hugging shockwave & erupting geyser spray (Water Shaman) or earth boulders (others)
       const outerShock = new THREE.Mesh(
         ringGeo.clone(),
         new THREE.MeshBasicMaterial({
-          color: 0xd9a86c,
+          color: isWaterVfx ? 0xb8f6ff : 0xd9a86c,
           transparent: true,
-          opacity: 0.82,
+          opacity: 0.85,
           side: THREE.DoubleSide,
           depthWrite: false,
         }),
@@ -5146,7 +5497,7 @@ export function createGeneralSystem(
       g.add(outerShock);
       rings.push(outerShock);
 
-      // 14 erupting boulders & shattered earth chunks bursting straight up from the ground
+      // 14 erupting water geyser plumes (Water Shaman) or shattered earth boulders
       for (let i = 0; i < 14; i++) {
         const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
         const alongBias =
@@ -5162,9 +5513,21 @@ export function createGeneralSystem(
         const bSample = terrain.sampleHeight(bx, bz);
         const by = bSample ? bSample.y : eqGroundY;
         const boulder = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.22 + (i % 3) * 0.1, 0),
+          isWaterVfx
+            ? new THREE.SphereGeometry(0.22 + (i % 3) * 0.08, 8, 6)
+            : new THREE.DodecahedronGeometry(0.22 + (i % 3) * 0.1, 0),
           new THREE.MeshBasicMaterial({
-            color: i % 3 === 0 ? 0x6f5a46 : i % 3 === 1 ? 0x3f332c : 0xb8844c,
+            color: isWaterVfx
+              ? i % 3 === 0
+                ? 0xdcfcff
+                : i % 3 === 1
+                  ? 0x3acbff
+                  : 0x0e74c8
+              : i % 3 === 0
+                ? 0x6f5a46
+                : i % 3 === 1
+                  ? 0x3f332c
+                  : 0xb8844c,
             transparent: true,
             opacity: 0.96,
             depthWrite: false,
@@ -5213,6 +5576,7 @@ export function createGeneralSystem(
       convertOriginZ: convertZone ? pos.z : undefined,
       convertRadius: convertZone?.radius,
       onConvertWildman: convertZone?.onConvertWildman,
+      isWaterThemed: isWaterVfx,
     });
   };
 
@@ -5364,19 +5728,22 @@ export function createGeneralSystem(
     const isLandbridge = spellKind === 'landbridge';
     const isEarthquake = spellKind === 'earthquake';
     const isFirewarriorBlast = spellKind === 'firewarrior_blast';
+    const isWaterSpell = !isFirewarriorBlast && isTeamWaterShaman(casterTeam);
+    const isWaterBlast = spellKind === 'blast' && isWaterSpell;
     const isBlackFireball =
       !isConvert &&
       !isLandbridge &&
       !isEarthquake &&
       !isFirewarriorBlast &&
-      !isEnemyCast;
+      !isEnemyCast &&
+      !isWaterBlast;
 
     const core = new THREE.Mesh(
       new THREE.SphereGeometry(
         isFirewarriorBlast
           ? 0.25
           : spellKind === 'blast'
-            ? isBlackFireball
+            ? isBlackFireball || isWaterBlast
               ? 0.42
               : 0.38
             : 0.3,
@@ -5389,16 +5756,22 @@ export function createGeneralSystem(
           : isConvert
             ? 0xe8fbff
             : isLandbridge
-              ? 0xdcffea
+              ? isWaterSpell
+                ? 0xdcfcff
+                : 0xdcffea
               : isEarthquake
-                ? 0xfff0b8
-                : isGreenCast
-                  ? 0xd2ffe6
-                  : isSunlightCast
-                    ? 0xfff7c2
-                    : isEnemyCast
-                      ? 0xffd0e0
-                      : 0x08080c,
+                ? isWaterSpell
+                  ? 0xd6fcff
+                  : 0xfff0b8
+                : isWaterBlast
+                  ? 0xe8feff
+                  : isGreenCast
+                    ? 0xd2ffe6
+                    : isSunlightCast
+                      ? 0xfff7c2
+                      : isEnemyCast
+                        ? 0xffd0e0
+                        : 0x08080c,
       }),
     );
     g.add(core);
@@ -5408,7 +5781,7 @@ export function createGeneralSystem(
         isFirewarriorBlast
           ? 0.42
           : spellKind === 'blast'
-            ? isBlackFireball
+            ? isBlackFireball || isWaterBlast
               ? 0.66
               : 0.62
             : 0.5,
@@ -5419,20 +5792,28 @@ export function createGeneralSystem(
         color: isFirewarriorBlast
           ? 0xff6f1c
           : isConvert
-            ? 0x38cfff
+            ? isWaterSpell
+              ? 0x22c0ff
+              : 0x38cfff
             : isLandbridge
-              ? 0x4ae08a
+              ? isWaterSpell
+                ? 0x24baff
+                : 0x4ae08a
               : isEarthquake
-                ? 0xff5a26
-                : isGreenCast
-                  ? 0x2ecc71
-                  : isSunlightCast
-                    ? 0xffc83d
-                    : isEnemyCast
-                      ? 0xe62958
-                      : 0x1d1a26,
+                ? isWaterSpell
+                  ? 0x1aa8ff
+                  : 0xff5a26
+                : isWaterBlast
+                  ? 0x24beff
+                  : isGreenCast
+                    ? 0x2ecc71
+                    : isSunlightCast
+                      ? 0xffc83d
+                      : isEnemyCast
+                        ? 0xe62958
+                        : 0x1d1a26,
         transparent: true,
-        opacity: isBlackFireball ? 0.72 : 0.82,
+        opacity: isBlackFireball || isWaterBlast ? 0.76 : 0.82,
         depthWrite: false,
       }),
     );
@@ -5451,18 +5832,24 @@ export function createGeneralSystem(
           : isConvert
             ? 0x52d6ff
             : isLandbridge
-              ? 0x52e08a
+              ? isWaterSpell
+                ? 0x38ccff
+                : 0x52e08a
               : isEarthquake
-                ? 0xff6a2b
-                : isGreenCast
-                  ? 0x4ef289
-                  : isSunlightCast
-                    ? 0xffd23f
-                    : isEnemyCast
-                      ? 0xff3d6e
-                      : 0x121018,
+                ? isWaterSpell
+                  ? 0x28bfff
+                  : 0xff6a2b
+                : isWaterBlast
+                  ? 0x3ad2ff
+                  : isGreenCast
+                    ? 0x4ef289
+                    : isSunlightCast
+                      ? 0xffd23f
+                      : isEnemyCast
+                        ? 0xff3d6e
+                        : 0x121018,
         transparent: true,
-        opacity: isBlackFireball ? 0.52 : 0.44,
+        opacity: isBlackFireball ? 0.52 : 0.46,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -5470,8 +5857,8 @@ export function createGeneralSystem(
     g.add(groundGlow);
 
     const visual =
-      spellKind === 'blast' && isBlackFireball
-        ? createFireball3DModel(0.52)
+      spellKind === 'blast' && (isBlackFireball || isWaterBlast)
+        ? createFireball3DModel(isWaterBlast ? 0.48 : 0.52, isWaterBlast ? 'water' : 'fire')
         : undefined;
     const convertSmokeTexture = isConvert
       ? createSpellAuraSmokeTexture()
@@ -5481,11 +5868,15 @@ export function createGeneralSystem(
       for (let p = 0; p < 6; p++) {
         const material = new THREE.SpriteMaterial({
           map: convertSmokeTexture,
-          color: 0x9288b8,
+          color: isWaterSpell
+            ? p % 2 === 0
+              ? 0x8ef4ff
+              : 0x32bfff
+            : 0x9288b8,
           transparent: true,
-          opacity: 0.32,
+          opacity: isWaterSpell ? 0.42 : 0.32,
           depthWrite: false,
-          blending: THREE.NormalBlending,
+          blending: isWaterSpell ? THREE.AdditiveBlending : THREE.NormalBlending,
         });
         const sprite = new THREE.Sprite(material);
         const baseScale = 1.0 + (p % 3) * 0.18;
@@ -5503,69 +5894,115 @@ export function createGeneralSystem(
     if (visual) {
       g.add(visual.group);
       visual.group.position.copy(startPos);
-      // Keep the fireball's flame plume horizontal to the ground plane; the
+      // Keep the projectile plume horizontal to the ground plane; the
       // vertical terrain offset should not tip the model upright.
       visual.group.rotation.y = Math.atan2(
         targetPos.x - startPos.x,
         targetPos.z - startPos.z,
       );
-      // Replace the bright core/crown with a rough charcoal rock. The firestorm
-      // tail and ember shards remain to carry the flame trail.
-      blastRockGeometry = new THREE.DodecahedronGeometry(0.94, 0);
-      const rockPositions = blastRockGeometry.getAttribute('position');
-      for (let v = 0; v < rockPositions.count; v++) {
-        const x = rockPositions.getX(v);
-        const y = rockPositions.getY(v);
-        const z = rockPositions.getZ(v);
-        const roughness = 0.86 + (Math.sin(v * 12.9898) + 1) * 0.08;
-        rockPositions.setXYZ(v, x * roughness, y * roughness, z * roughness);
-      }
-      blastRockGeometry.computeVertexNormals();
-      blastRockMaterial = new THREE.MeshStandardMaterial({
-        color: 0x393343,
-        emissive: 0x32125f,
-        emissiveIntensity: 0.58,
-        roughness: 0.96,
-        metalness: 0.04,
-        flatShading: true,
-      });
-      visual.coreMesh.geometry = blastRockGeometry;
-      visual.coreMesh.material = blastRockMaterial;
-      visual.coreMesh.position.set(0, 0, 0.08);
-      blastHaloMaterial = (visual.haloSprite.material as THREE.SpriteMaterial).clone();
-      blastHaloMaterial.color.setHex(0x9c70ff);
-      blastHaloMaterial.opacity = 0.68;
-      visual.haloSprite.material = blastHaloMaterial;
-      visual.haloSprite.visible = true;
-      visual.crownGroup.visible = false;
-      visual.tailGroup.visible = false;
-      for (const shard of visual.shards) shard.mesh.visible = false;
+      if (isWaterBlast) {
+        // Pressurized Water Blast: glossy crystalline aqua hydro-orb + swirling seafoam jets
+        blastRockGeometry = new THREE.IcosahedronGeometry(0.86, 2);
+        blastRockMaterial = new THREE.MeshStandardMaterial({
+          color: 0x2ec8ff,
+          emissive: 0x0e7be0,
+          emissiveIntensity: 0.72,
+          roughness: 0.14,
+          metalness: 0.08,
+          transparent: true,
+          opacity: 0.9,
+        });
+        visual.coreMesh.geometry = blastRockGeometry;
+        visual.coreMesh.material = blastRockMaterial;
+        visual.coreMesh.position.set(0, 0, 0.1);
+        blastHaloMaterial = (visual.haloSprite.material as THREE.SpriteMaterial).clone();
+        blastHaloMaterial.color.setHex(0x6eeaff);
+        blastHaloMaterial.opacity = 0.78;
+        visual.haloSprite.material = blastHaloMaterial;
+        visual.haloSprite.visible = true;
+        visual.crownGroup.visible = true;
+        visual.tailGroup.visible = true;
+        for (const shard of visual.shards) shard.mesh.visible = true;
 
-      // Arcane flame tongues trail behind the rock like magical motes.
-      blastFlameGeometry = new THREE.ConeGeometry(0.17, 0.52, 5, 1);
-      blastFlameGeometry.rotateX(-Math.PI / 2);
-      const flameColors = [0xc5a0ff, 0x8a55ff, 0x58dfff, 0xe0caff, 0x7440df, 0x83cfff, 0xb27cff];
-      for (let p = 0; p < flameColors.length; p++) {
-        const particle = new THREE.Mesh(
-          blastFlameGeometry,
-          new THREE.MeshBasicMaterial({
-            color: flameColors[p],
-            transparent: true,
-            opacity: 0.8,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-          }),
-        );
-        const phase = (p / flameColors.length) * Math.PI * 2;
-        const baseZ = -0.38 - (p % 4) * 0.22;
-        particle.position.set(Math.cos(phase) * 0.16, Math.sin(phase) * 0.14, baseZ);
-        particle.scale.setScalar(0.55 + (p % 3) * 0.16);
-        visual.group.add(particle);
-        blastFlameParticles.push({ mesh: particle, phase, baseZ });
+        // Trailing water spray droplets whipping behind the hydro-orb
+        blastFlameGeometry = new THREE.SphereGeometry(0.16, 7, 6);
+        const waterColors = [0xe8feff, 0x7ef2ff, 0x2ec4ff, 0xc8fbff, 0x168be8, 0x5ae0ff, 0xa8f6ff];
+        for (let p = 0; p < waterColors.length; p++) {
+          const particle = new THREE.Mesh(
+            blastFlameGeometry,
+            new THREE.MeshBasicMaterial({
+              color: waterColors[p],
+              transparent: true,
+              opacity: 0.85,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            }),
+          );
+          const phase = (p / waterColors.length) * Math.PI * 2;
+          const baseZ = -0.42 - (p % 4) * 0.24;
+          particle.position.set(Math.cos(phase) * 0.22, Math.sin(phase) * 0.2, baseZ);
+          particle.scale.setScalar(0.58 + (p % 3) * 0.18);
+          visual.group.add(particle);
+          blastFlameParticles.push({ mesh: particle, phase, baseZ });
+        }
+      } else {
+        // Replace the bright core/crown with a rough charcoal rock for non-water black fireball
+        blastRockGeometry = new THREE.DodecahedronGeometry(0.94, 0);
+        const rockPositions = blastRockGeometry.getAttribute('position');
+        for (let v = 0; v < rockPositions.count; v++) {
+          const x = rockPositions.getX(v);
+          const y = rockPositions.getY(v);
+          const z = rockPositions.getZ(v);
+          const roughness = 0.86 + (Math.sin(v * 12.9898) + 1) * 0.08;
+          rockPositions.setXYZ(v, x * roughness, y * roughness, z * roughness);
+        }
+        blastRockGeometry.computeVertexNormals();
+        blastRockMaterial = new THREE.MeshStandardMaterial({
+          color: 0x393343,
+          emissive: 0x32125f,
+          emissiveIntensity: 0.58,
+          roughness: 0.96,
+          metalness: 0.04,
+          flatShading: true,
+        });
+        visual.coreMesh.geometry = blastRockGeometry;
+        visual.coreMesh.material = blastRockMaterial;
+        visual.coreMesh.position.set(0, 0, 0.08);
+        blastHaloMaterial = (visual.haloSprite.material as THREE.SpriteMaterial).clone();
+        blastHaloMaterial.color.setHex(0x9c70ff);
+        blastHaloMaterial.opacity = 0.68;
+        visual.haloSprite.material = blastHaloMaterial;
+        visual.haloSprite.visible = true;
+        visual.crownGroup.visible = false;
+        visual.tailGroup.visible = false;
+        for (const shard of visual.shards) shard.mesh.visible = false;
+
+        // Arcane flame tongues trail behind the rock like magical motes.
+        blastFlameGeometry = new THREE.ConeGeometry(0.17, 0.52, 5, 1);
+        blastFlameGeometry.rotateX(-Math.PI / 2);
+        const flameColors = [0xc5a0ff, 0x8a55ff, 0x58dfff, 0xe0caff, 0x7440df, 0x83cfff, 0xb27cff];
+        for (let p = 0; p < flameColors.length; p++) {
+          const particle = new THREE.Mesh(
+            blastFlameGeometry,
+            new THREE.MeshBasicMaterial({
+              color: flameColors[p],
+              transparent: true,
+              opacity: 0.8,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            }),
+          );
+          const phase = (p / flameColors.length) * Math.PI * 2;
+          const baseZ = -0.38 - (p % 4) * 0.22;
+          particle.position.set(Math.cos(phase) * 0.16, Math.sin(phase) * 0.14, baseZ);
+          particle.scale.setScalar(0.55 + (p % 3) * 0.16);
+          visual.group.add(particle);
+          blastFlameParticles.push({ mesh: particle, phase, baseZ });
+        }
       }
       core.visible = false;
       outer.visible = false;
-      groundGlow.visible = false;
+      groundGlow.visible = isWaterBlast;
     }
 
     const trail: THREE.Mesh[] = [];
@@ -5584,38 +6021,50 @@ export function createGeneralSystem(
                 ? 0x9cf3ff
                 : 0x2688ff
               : isLandbridge
-                ? i < 2
-                  ? 0xa4ffd0
-                  : 0x2bbf6b
-                : isEarthquake
+                ? isWaterSpell
                   ? i < 2
-                    ? 0xffc857
-                    : 0xd94816
-                  : isGreenCast
+                    ? 0xc8fbff
+                    : 0x22b0ff
+                  : i < 2
+                    ? 0xa4ffd0
+                    : 0x2bbf6b
+                : isEarthquake
+                  ? isWaterSpell
                     ? i < 2
-                      ? 0x6bffa8
-                      : 0x148c44
-                    : isSunlightCast
+                      ? 0xc8fbff
+                      : 0x1c96f2
+                    : i < 2
+                      ? 0xffc857
+                      : 0xd94816
+                  : isWaterBlast
+                    ? i < 2
+                      ? 0xd6fcff
+                      : 0x22b4ff
+                    : isGreenCast
                       ? i < 2
-                        ? 0xffe066
-                        : 0xd98a0b
-                      : isEnemyCast
+                        ? 0x6bffa8
+                        : 0x148c44
+                      : isSunlightCast
                         ? i < 2
-                          ? 0xff547c
-                          : 0xaa1a42
-                        : i < 2
-                          ? 0x121018
-                          : i < 4
-                            ? 0x262230
-                            : 0x473d34,
+                          ? 0xffe066
+                          : 0xd98a0b
+                        : isEnemyCast
+                          ? i < 2
+                            ? 0xff547c
+                            : 0xaa1a42
+                          : i < 2
+                            ? 0x121018
+                            : i < 4
+                              ? 0x262230
+                              : 0x473d34,
           transparent: true,
-          opacity: (isBlackFireball ? 0.82 : 0.74) - i * 0.11,
+          opacity: (isBlackFireball || isWaterSpell ? 0.82 : 0.74) - i * 0.11,
           depthWrite: false,
         }),
       );
       ember.position.copy(startPos);
       if (visual) ember.visible = false;
-      if (isConvert) ember.visible = false;
+      if (isConvert && !isWaterSpell) ember.visible = false;
       g.add(ember);
       trail.push(ember);
       trailHistory.push(startPos.clone());
@@ -5673,6 +6122,7 @@ export function createGeneralSystem(
       earthquakeOrientation: eqOrient,
       dummyNoDamage,
       castDelay: isEarthquake ? 0.34 : 0,
+      isWaterThemed: isWaterSpell,
     };
     activeFireballs.push(fireball);
     return fireball;
@@ -7658,6 +8108,8 @@ export function createGeneralSystem(
     }
     castAnimTimer = Math.max(0, castAnimTimer - dt);
     blastArcaneCastTimer = Math.max(0, blastArcaneCastTimer - dt);
+    generalSoakedTimer = Math.max(0, generalSoakedTimer - dt);
+    waterSoakLabelCooldown = Math.max(0, waterSoakLabelCooldown - dt);
     attackAnimTimer = Math.max(0, attackAnimTimer - dt);
     generalCombatHpTimer = Math.max(0, generalCombatHpTimer - dt);
     generalLavaFleeCooldown = Math.max(0, generalLavaFleeCooldown - dt);
@@ -7806,7 +8258,10 @@ export function createGeneralSystem(
             setGeneralFacingToward(dx, dz);
           }
 
-          const step = GENERAL_MOVE_SPEED * dt;
+          const step =
+            GENERAL_MOVE_SPEED *
+            (generalSoakedTimer > 0 ? WATER_BLAST_SOAK_SPEED_MULT : 1) *
+            dt;
           const nextX =
             dist <= step
               ? target.x
@@ -8056,7 +8511,13 @@ export function createGeneralSystem(
         lastGeneralAnimDir = dir;
         lastGeneralAnimFlipX = flipX;
         generalSpriteMat.color.setHex(
-          blastArcaneCastTimer > 0 ? 0xd6c2ff : 0xffffff,
+          blastArcaneCastTimer > 0
+            ? isWaterShamanVariant(playerGeneralVariant)
+              ? 0x8ceeff
+              : 0xd6c2ff
+            : generalSoakedTimer > 0
+              ? 0x9be8ff
+              : 0xffffff,
         );
         if (reincarnateAnimTimer > 0) {
           lastGeneralAnimState = 'reincarnate';
@@ -8903,113 +9364,414 @@ export function createGeneralSystem(
       return false;
     };
 
-    const pickHomeHutCandidate = (
+    const isWaterOrDropAt = (x: number, z: number, refY: number): boolean => {
+      const s = terrain.sampleHeight(x, z);
+      if (!s || !s.walkable || s.word <= seaLevelWord + 12) return true;
+      return s.y < refY - 1.15;
+    };
+
+    const isNarrowBridgeNeckAt = (
+      sx: number,
+      sz: number,
+      refY: number,
+    ): boolean => {
+      // Narrow causeway running East-West (water/drop on both North & South flanks)
+      const ewBridge =
+        (isWaterOrDropAt(sx, sz - 8.5, refY) && isWaterOrDropAt(sx, sz + 8.5, refY)) ||
+        (isWaterOrDropAt(sx, sz - 11.0, refY) && isWaterOrDropAt(sx, sz + 11.0, refY));
+      if (ewBridge) return true;
+      // Narrow causeway running North-South (water/drop on both West & East flanks)
+      const nsBridge =
+        (isWaterOrDropAt(sx - 8.5, sz, refY) && isWaterOrDropAt(sx + 8.5, sz, refY)) ||
+        (isWaterOrDropAt(sx - 11.0, sz, refY) && isWaterOrDropAt(sx + 11.0, sz, refY));
+      return nsBridge;
+    };
+
+    const buildParallelHutRowCandidates = (
       team: RivalTeamId,
-      cursor: number,
-      isFirewarriorHut = false,
-    ): THREE.Vector3 | null => {
+      isFirewarriorHut: boolean,
+    ): Array<{ x: number; z: number; rowRank: number; dist: number }> => {
       const home = getTribeSpawnPoint(team);
       const gridOriginX = Math.round(home.x / 2) * 2;
       const gridOriginZ = Math.round(home.z / 2) * 2;
-      const centerTarget = new THREE.Vector3(LEVEL1_CENTER_X, home.y, LEVEL1_CENTER_Z);
-      const dirToCenterX = centerTarget.x - home.x;
-      const dirToCenterZ = centerTarget.z - home.z;
-      const rowSignZ = dirToCenterZ >= 0 ? 1 : -1;
-      const colSignX = dirToCenterX >= 0 ? 1 : -1;
+      // Expand outward across the broad plateau behind spawn (+1, +2, +3, +4...)
+      // as well as the front inner row (-1) just behind the Guard Tower ridge.
+      const awayCenterZ = home.z >= LEVEL1_CENTER_Z ? 1 : -1;
+      const colSignX = home.x >= LEVEL1_CENTER_X ? -1 : 1;
+      const minSpawnClear = isFirewarriorHut ? 8.2 : 7.0;
 
-      const minSpawnClear = isFirewarriorHut ? 8.6 : 7.2;
-      const treeClearR = isFirewarriorHut ? 3.7 : 2.7;
-      const footHalf = isFirewarriorHut ? 3.4 : 2.4;
+      // Exact Populous-style parallel hut rows:
+      // - 6.0 world units side-by-side along each straight X row
+      // - 8.0 world units between parallel Z rows (clean 1-tile doorway walking alley)
+      const colStep = isFirewarriorHut ? 8.0 : 6.0;
+      const rowStep = 8.0;
+      // Complete Row 0 beside the Reincarnation Site, then Row +1 behind it,
+      // then the inner front Row -1 beside the tower rim, then march cleanly
+      // outward Row +2, +3, +4, +5 across the entire plateau!
+      const rowOrder = [0, 1, -1, 2, 3, 4, -2, 5, -3, 6, -4];
+      const colOrder = [
+        0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8, 9, -9, 10,
+        -10,
+      ];
+
+      const rowCandidates: Array<{
+        x: number;
+        z: number;
+        rowRank: number;
+        dist: number;
+      }> = [];
+      for (let ri = 0; ri < rowOrder.length; ri++) {
+        const r = rowOrder[ri] * awayCenterZ;
+        const oz = r * rowStep;
+        for (let ci = 0; ci < colOrder.length; ci++) {
+          const c = colOrder[ci] * colSignX;
+          const ox = c * colStep;
+          const dist = Math.hypot(ox, oz);
+          if (dist < minSpawnClear || dist > 54) continue;
+          rowCandidates.push({
+            x: gridOriginX + ox,
+            z: gridOriginZ + oz,
+            rowRank: ri,
+            dist,
+          });
+        }
+      }
+      // Strict row-by-row order: finish each parallel line cleanly before moving to the next!
+      rowCandidates.sort((a, b) => {
+        if (a.rowRank !== b.rowRank) return a.rowRank - b.rowRank;
+        return a.dist - b.dist;
+      });
+      return rowCandidates;
+    };
+
+    const pickHomeHutCandidate = (
+      team: RivalTeamId,
+      _cursor: number,
+      isFirewarriorHut = false,
+      kindOverride?: 'hut' | 'warrior_hut' | 'firewarrior_hut',
+    ): THREE.Vector3 | null => {
+      const home = getTribeSpawnPoint(team);
+      const buildingKind: 'hut' | 'warrior_hut' | 'firewarrior_hut' =
+        kindOverride ?? (isFirewarriorHut ? 'firewarrior_hut' : 'hut');
+      const minSpawnClear = isFirewarriorHut ? 8.2 : 7.0;
+      const treeClearR = isFirewarriorHut ? 3.55 : 2.55;
+      const footHalf = isFirewarriorHut ? 3.8 : 2.9;
 
       const isGoodRowHutPlot = (tx: number, tz: number): THREE.Vector3 | null => {
         const sx = Math.round(tx / 2) * 2;
         const sz = Math.round(tz / 2) * 2;
         if (Math.hypot(sx - home.x, sz - home.z) < minSpawnClear) return null;
         const s = terrain.sampleHeight(sx, sz);
-        if (!s || !s.walkable || s.normal.y < 0.86) return null;
-        // Verify all 4 footprint corners are dry, buildable land so placement succeeds on first try
-        const c1 = terrain.sampleHeight(sx - footHalf, sz - footHalf);
-        const c2 = terrain.sampleHeight(sx + footHalf, sz - footHalf);
-        const c3 = terrain.sampleHeight(sx - footHalf, sz + footHalf);
-        const c4 = terrain.sampleHeight(sx + footHalf, sz + footHalf);
-        if (
-          !c1 || !c1.walkable || Math.abs(c1.y - s.y) > 1.35 ||
-          !c2 || !c2.walkable || Math.abs(c2.y - s.y) > 1.35 ||
-          !c3 || !c3.walkable || Math.abs(c3.y - s.y) > 1.35 ||
-          !c4 || !c4.walkable || Math.abs(c4.y - s.y) > 1.35
-        ) {
-          return null;
+        if (!s || !s.walkable) return null;
+        // Keep huts on the home peninsula (never jump across a water bay or onto narrow bridges!)
+        if (isNarrowBridgeNeckAt(sx, sz, s.y)) return null;
+        for (const t of [0.35, 0.65]) {
+          const ms = terrain.sampleHeight(
+            home.x + (sx - home.x) * t,
+            home.z + (sz - home.z) * t,
+          );
+          if (!ms || !ms.walkable || ms.word <= seaLevelWord + 10) return null;
         }
-        if (hasHutFootprintConflict(sx, sz, isFirewarriorHut)) return null;
         if (hasClaimedBuildTargetNear(team, sx, sz, isFirewarriorHut ? 7.2 : 5.6)) {
           return null;
         }
+        // Use the exact placement validator from huts.ts so chosen plots NEVER fail on arrival!
+        if (context.canPlaceTeamBuildingAt) {
+          if (!context.canPlaceTeamBuildingAt(sx, sz, buildingKind, false)) {
+            return null;
+          }
+        } else {
+          if (s.normal.y < 0.83) return null;
+          const c1 = terrain.sampleHeight(sx - footHalf, sz - footHalf);
+          const c2 = terrain.sampleHeight(sx + footHalf, sz - footHalf);
+          const c3 = terrain.sampleHeight(sx - footHalf, sz + footHalf);
+          const c4 = terrain.sampleHeight(sx + footHalf, sz + footHalf);
+          if (
+            !c1 || !c1.walkable || Math.abs(c1.y - s.y) > 0.68 ||
+            !c2 || !c2.walkable || Math.abs(c2.y - s.y) > 0.68 ||
+            !c3 || !c3.walkable || Math.abs(c3.y - s.y) > 0.68 ||
+            !c4 || !c4.walkable || Math.abs(c4.y - s.y) > 0.68
+          ) {
+            return null;
+          }
+          if (hasHutFootprintConflict(sx, sz, isFirewarriorHut)) return null;
+          if (context.findNearestStandingTree(new THREE.Vector3(sx, s.y, sz), treeClearR)) {
+            return null;
+          }
+        }
         const pos = new THREE.Vector3(sx, s.y, sz);
-        // Skip tiles with standing trees so the AI keeps its sustainable timber farm alive!
-        if (context.findNearestStandingTree(pos, treeClearR)) return null;
         if (terrain.buildPath(home, pos).length === 0) return null;
         return pos;
       };
 
-      // Neat Populous-style parallel hut row grid:
-      // - 6.0 world units (3 tactical tiles) side-by-side along each straight row
-      // - 8.0 world units (4 tactical tiles) between parallel rows (clean 1-tile doorway alley!)
-      // Filled cleanly row-by-row across the tribe's plateau toward the island interior.
-      const colStep = isFirewarriorHut ? 8.0 : 6.0;
-      const rowStep = 8.0;
-      const rowOrder = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6];
-      const colOrder = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8];
+      const rowCandidates = buildParallelHutRowCandidates(team, isFirewarriorHut);
 
-      // Build ordered parallel row candidates, filling inner rows cleanly before moving outward
-      const rowCandidates: Array<{ x: number; z: number; rowRank: number; dist: number }> = [];
-      for (let ri = 0; ri < rowOrder.length; ri++) {
-        const r = rowOrder[ri] * rowSignZ;
-        const oz = r * rowStep;
-        for (let ci = 0; ci < colOrder.length; ci++) {
-          const c = colOrder[ci] * colSignX;
-          const ox = c * colStep;
-          const dist = Math.hypot(ox, oz);
-          if (dist < minSpawnClear || dist > 56) continue;
-          rowCandidates.push({
-            x: gridOriginX + ox,
-            z: gridOriginZ + oz,
-            rowRank: Math.abs(rowOrder[ri]),
-            dist,
-          });
-        }
-      }
-      // Sort row-by-row (completing neat parallel lines close to the Reincarnation Site first!)
-      rowCandidates.sort((a, b) => {
-        if (a.rowRank !== b.rowRank) return a.rowRank - b.rowRank;
-        return a.dist - b.dist;
-      });
-
-      const skipOffset = cursor % 3;
       for (let i = 0; i < rowCandidates.length; i++) {
-        const cand = rowCandidates[(i + skipOffset) % rowCandidates.length];
+        const cand = rowCandidates[i];
         const found = isGoodRowHutPlot(cand.x, cand.z);
         if (found) return found;
       }
 
-      // Secondary offset pass (+2/+4 tile shift) if a Firewarrior Hut or tight corner needs an alternate grid slot
-      for (let i = 0; i < rowCandidates.length; i++) {
-        const cand = rowCandidates[i];
-        const found = isGoodRowHutPlot(cand.x + 2, cand.z + 2);
-        if (found) return found;
+      // Only allow an alternate +2 tile offset for the oversized 4x4 Firewarrior Hut
+      // if all strict row-aligned slots are occupied (keeps regular hut rows razor-straight!).
+      if (isFirewarriorHut) {
+        for (const [ox, oz] of [
+          [2, 0],
+          [0, 2],
+          [-2, 0],
+          [0, -2],
+        ] as const) {
+          for (let i = 0; i < rowCandidates.length; i++) {
+            const cand = rowCandidates[i];
+            const found = isGoodRowHutPlot(cand.x + ox, cand.z + oz);
+            if (found) return found;
+          }
+        }
       }
 
       return null;
     };
 
+    const findTreeBlockingParallelHutRow = (
+      team: RivalTeamId,
+    ): { id: string; position: THREE.Vector3 } | null => {
+      if (!context.canPlaceTeamBuildingAt) return null;
+      const home = getTribeSpawnPoint(team);
+      const rowCandidates = buildParallelHutRowCandidates(team, false);
+      let checked = 0;
+      for (let i = 0; i < rowCandidates.length && checked < 64; i++) {
+        const cand = rowCandidates[i];
+        if (cand.dist > 52) continue;
+        const sx = Math.round(cand.x / 2) * 2;
+        const sz = Math.round(cand.z / 2) * 2;
+        const s = terrain.sampleHeight(sx, sz);
+        if (!s || !s.walkable) continue;
+        if (isNarrowBridgeNeckAt(sx, sz, s.y)) continue;
+        checked++;
+        // Look for a valid parallel-row hut slot blocked ONLY by a standing tree!
+        if (
+          context.canPlaceTeamBuildingAt(sx, sz, 'hut', true) &&
+          !context.canPlaceTeamBuildingAt(sx, sz, 'hut', false)
+        ) {
+          const tree = context.findNearestStandingTree(
+            new THREE.Vector3(sx, s.y, sz),
+            2.8,
+          );
+          if (tree && terrain.buildPath(home, tree.position).length > 0) {
+            return { id: tree.id, position: tree.position.clone() };
+          }
+        }
+      }
+      return null;
+    };
+
     const pickLaneGuardTowerCandidate = (
       team: RivalTeamId,
-      cursor: number,
+      _cursor: number,
     ): THREE.Vector3 | null => {
       const home = getTribeSpawnPoint(team);
       const enemyBase = getNearestHostileBase(team);
       const centerPos = new THREE.Vector3(LEVEL1_CENTER_X, home.y, LEVEL1_CENTER_Z);
 
-      // Gather key strategic directions: toward all hostile bases + central nexus
+      // Compute primary hostile/center direction so coastal-rim towers hug the
+      // enemy-facing & bridge-facing sides of the island rather than the far back ocean
+      const toCenterX = centerPos.x - home.x;
+      const toCenterZ = centerPos.z - home.z;
+      const toCenterLen = Math.hypot(toCenterX, toCenterZ) || 1;
+      const centerDirX = toCenterX / toCenterLen;
+      const centerDirZ = toCenterZ / toCenterLen;
+
+      // Count friendly Guard Towers per 45-degree compass sector around home so towers
+      // spread cleanly across BOTH land bridges AND the coastal defensive ridge!
+      const sectorCounts = new Int32Array(8);
+      const friendlyTowers: THREE.Vector3[] = [];
+      for (const b of allBuildings) {
+        if (b.team === team && b.kind === 'guard_tower') {
+          friendlyTowers.push(b.position);
+          const ang = Math.atan2(b.position.z - home.z, b.position.x - home.x);
+          const sec = ((Math.round((ang / (Math.PI * 2)) * 8) % 8) + 8) % 8;
+          sectorCounts[sec]++;
+        }
+      }
+      // Also count claimed in-flight tower targets in sector balance
+      for (const mate of enemies.values()) {
+        if (
+          mate.alive &&
+          !mate.isGeneral &&
+          mate.team === team &&
+          mate.aiTask === 'build_tower' &&
+          mate.aiBuildTargetPos
+        ) {
+          const ang = Math.atan2(
+            mate.aiBuildTargetPos.z - home.z,
+            mate.aiBuildTargetPos.x - home.x,
+          );
+          const sec = ((Math.round((ang / (Math.PI * 2)) * 8) % 8) + 8) % 8;
+          sectorCounts[sec]++;
+        }
+      }
+
+      const hasFriendlyTowerNear = (
+        x: number,
+        z: number,
+        minDist: number,
+      ): boolean => {
+        for (const tp of friendlyTowers) {
+          if (Math.hypot(tp.x - x, tp.z - z) < minDist) return true;
+        }
+        return false;
+      };
+
+      const hasNonTowerBuildingNear = (
+        x: number,
+        z: number,
+        minDist: number,
+      ): boolean => {
+        for (const b of allBuildings) {
+          if (b.kind === 'guard_tower') continue;
+          if (Math.hypot(b.position.x - x, b.position.z - z) < minDist) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const compass8: ReadonlyArray<readonly [number, number]> = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [0.707, 0.707],
+        [-0.707, 0.707],
+        [0.707, -0.707],
+        [-0.707, -0.707],
+      ];
+
+      const scoredCandidates: Array<{ pos: THREE.Vector3; score: number }> = [];
+      const seenGrid = new Set<string>();
+
+      const evaluateTowerSpot = (rawX: number, rawZ: number) => {
+        const sx = Math.round(rawX / 2) * 2;
+        const sz = Math.round(rawZ / 2) * 2;
+        const key = `${sx},${sz}`;
+        if (seenGrid.has(key)) return;
+        seenGrid.add(key);
+
+        const rx = sx - home.x;
+        const rz = sz - home.z;
+        const distHome = Math.hypot(rx, rz);
+        if (distHome < 12.5 || distHome > 68) return;
+
+        const s = terrain.sampleHeight(sx, sz);
+        if (!s || !s.walkable) return;
+
+        // Exact placement check from huts.ts so chosen tower spots ALWAYS succeed!
+        if (context.canPlaceTeamBuildingAt) {
+          if (!context.canPlaceTeamBuildingAt(sx, sz, 'guard_tower', false)) {
+            return;
+          }
+        } else {
+          if (s.normal.y < 0.74) return;
+          if (
+            context.findNearestStandingTree(new THREE.Vector3(sx, s.y, sz), 2.0)
+          ) {
+            return;
+          }
+        }
+
+        if (hasNonTowerBuildingNear(sx, sz, 5.0)) return;
+        if (hasClaimedBuildTargetNear(team, sx, sz, 8.2)) return;
+
+        const dirX = rx / distHome;
+        const dirZ = rz / distHome;
+        const perpX = -dirZ;
+        const perpZ = dirX;
+
+        // 1. Detect narrow land bridges / causeways (water/drop on BOTH sides)
+        const isCardinalBridge = isNarrowBridgeNeckAt(sx, sz, s.y);
+        const isRadialBridge =
+          isWaterOrDropAt(sx + perpX * 8.0, sz + perpZ * 8.0, s.y) &&
+          isWaterOrDropAt(sx - perpX * 8.0, sz - perpZ * 8.0, s.y);
+        const isBridge = isCardinalBridge || isRadialBridge;
+
+        // 2. Detect outer coastal cliff rim & bay shoulders (water/drop 7..10.5 units away)
+        let rimDropCount = 0;
+        let rimFacesEnemyOrCenter = false;
+        for (const [cx, cz] of compass8) {
+          if (
+            isWaterOrDropAt(sx + cx * 7.5, sz + cz * 7.5, s.y) ||
+            isWaterOrDropAt(sx + cx * 10.5, sz + cz * 10.5, s.y)
+          ) {
+            rimDropCount++;
+            if (cx * centerDirX + cz * centerDirZ > -0.15) {
+              rimFacesEnemyOrCenter = true;
+            }
+          }
+        }
+        const isCoastalRim = rimDropCount >= 1 && rimDropCount <= 6;
+        const facingCenterDot = dirX * centerDirX + dirZ * centerDirZ;
+
+        // 3. Detect elevated hill crest overlooking a bridge entrance / bay
+        const isHighCrest =
+          s.y >= home.y + 0.32 && distHome >= 17 && distHome <= 46 && facingCenterDot > -0.2;
+
+        // Strictly reject interior flat plateau tiles so Guard Towers NEVER clutter hut rows!
+        if (!isBridge && !isCoastalRim && !isHighCrest) return;
+        // On non-bridge coastal rims, keep towers strictly on the defensive/center/bridge half of the island
+        if (!isBridge && !isHighCrest && (!rimFacesEnemyOrCenter || facingCenterDot < -0.18)) {
+          return;
+        }
+        // Keep close-in spots (12.5..17.5) strictly on an outer cliff rim facing outward
+        if (distHome < 17.5 && (!isCoastalRim || !rimFacesEnemyOrCenter)) return;
+
+        // Spacing between friendly towers: 10.5 along bridges, 8.2 along perimeter ridges
+        const towerSpacing = isBridge ? 10.5 : 8.2;
+        if (hasFriendlyTowerNear(sx, sz, towerSpacing)) return;
+
+        const ang = Math.atan2(rz, rx);
+        const sec = ((Math.round((ang / (Math.PI * 2)) * 8) % 8) + 8) % 8;
+        const secCount = sectorCounts[sec];
+
+        let score = 0;
+        if (isBridge) {
+          score += 40; // Top priority: march towers out along BOTH land bridges!
+          score -= Math.abs(distHome - 38) * 0.25;
+        } else if (isCoastalRim && rimFacesEnemyOrCenter) {
+          score += 28; // Prime coastal ridge / bay shoulder overlooking enemy approach!
+          if (rimDropCount >= 2 && rimDropCount <= 4) score += 6; // Crisp cliff edge / shoulder
+          score -= Math.abs(distHome - 24) * 0.22;
+        } else if (isHighCrest) {
+          score += 24; // High ridge crest guarding bridge entrance!
+          score -= Math.abs(distHome - 28) * 0.22;
+        } else {
+          score += 14;
+          score -= Math.abs(distHome - 30) * 0.25;
+        }
+
+        // High ground bonus
+        score += Math.max(0, (s.y - home.y) * 3.0);
+        // Facing enemy / center / bridges bonus
+        score += facingCenterDot * 7.5;
+        // Sector spreading bonus: ensures BOTH bridges AND the ridge rim all get fortified!
+        if (secCount === 0) score += 18;
+        else if (secCount === 1) score += 8;
+        else score -= (secCount - 1) * 11;
+
+        scoredCandidates.push({ pos: new THREE.Vector3(sx, s.y, sz), score });
+      };
+
+      // 1. Dense grid scan across the entire island rim, shoulders, crests, and both bridges
+      const originX = Math.round(home.x / 2) * 2;
+      const originZ = Math.round(home.z / 2) * 2;
+      for (let dz = -64; dz <= 64; dz += 4) {
+        for (let dx = -64; dx <= 64; dx += 4) {
+          const dSq = dx * dx + dz * dz;
+          if (dSq < 12 * 12 || dSq > 68 * 68) continue;
+          evaluateTowerSpot(originX + dx, originZ + dz);
+        }
+      }
+
+      // 2. Extra fine scan along rays toward center and all hostile bases (catches narrow bridges)
       const strategicTargets: THREE.Vector3[] = [centerPos, enemyBase];
       for (const otherTeam of ALL_RIVAL_TEAMS) {
         if (otherTeam === team || areTeamsAllied(team, otherTeam)) continue;
@@ -9024,114 +9786,29 @@ export function createGeneralSystem(
       if (!areTeamsAllied(team, 1)) {
         strategicTargets.push(spawnPoint);
       }
-
-      const hasFriendlyTowerNear = (x: number, z: number, minDist: number): boolean => {
-        for (const b of allBuildings) {
-          if (b.team === team && b.kind === 'guard_tower') {
-            if (Math.hypot(b.position.x - x, b.position.z - z) < minDist) {
-              return true;
-            }
-          }
-        }
-        return false;
-      };
-
-      const isWaterOrDrop = (x: number, z: number, refY: number): boolean => {
-        const s = terrain.sampleHeight(x, z);
-        if (!s || !s.walkable || s.word <= seaLevelWord + 14) return true;
-        return s.y < refY - 1.1;
-      };
-
-      const scoredCandidates: Array<{ pos: THREE.Vector3; score: number }> = [];
-      const seenGrid = new Set<string>();
-
-      const evaluateTowerSpot = (
-        rawX: number,
-        rawZ: number,
-        dirX: number,
-        dirZ: number,
-        baseBonus: number,
-      ) => {
-        const sx = Math.round(rawX / 2) * 2;
-        const sz = Math.round(rawZ / 2) * 2;
-        const key = `${sx},${sz}`;
-        if (seenGrid.has(key)) return;
-        seenGrid.add(key);
-
-        const distHome = Math.hypot(sx - home.x, sz - home.z);
-        // Keep Guard Towers on the outer rim & bridge choke points — never clutter inner hut rows!
-        if (distHome < 17.5 || distHome > 68) return;
-        const s = terrain.sampleHeight(sx, sz);
-        if (!s || !s.walkable || s.normal.y < 0.82) return;
-        if (hasFriendlyTowerNear(sx, sz, 10.5)) return;
-        if (hasBuildingNear(sx, sz, 5.8)) return;
-        if (hasClaimedBuildTargetNear(team, sx, sz, 9.5)) return;
-        const pos = new THREE.Vector3(sx, s.y, sz);
-        if (context.findNearestStandingTree(pos, 2.1)) return;
-
-        // Detect bridge necks (water/drop on BOTH perpendicular flanks) and outer cliff rims (drop ahead)
-        const perpX = -dirZ;
-        const perpZ = dirX;
-        const leftDrop = isWaterOrDrop(sx + perpX * 7.5, sz + perpZ * 7.5, s.y);
-        const rightDrop = isWaterOrDrop(sx - perpX * 7.5, sz - perpZ * 7.5, s.y);
-        const rimDrop = isWaterOrDrop(sx + dirX * 8.5, sz + dirZ * 8.5, s.y);
-
-        let score = baseBonus;
-        if (leftDrop && rightDrop) score += 26; // Prime bridge choke point!
-        else if (leftDrop || rightDrop) score += 13; // Bridge entrance / coastal flank!
-        if (rimDrop) score += 11; // Outer plateau rim overlooking approach!
-        score += Math.max(0, (s.y - home.y) * 2.5); // High ground ridge bonus!
-        // Prefer strong perimeter / bridge distances (20..46 units from home)
-        score -= Math.abs(distHome - 31) * 0.28;
-
-        scoredCandidates.push({ pos, score });
-      };
-
-      // 1. Scan bridge & approach corridors toward center and hostile bases
       for (const target of strategicTargets) {
         const dx = target.x - home.x;
         const dz = target.z - home.z;
         const len = Math.hypot(dx, dz);
-        if (len < 12) continue;
-        const dirX = dx / len;
-        const dirZ = dz / len;
-        const perpX = -dirZ;
-        const perpZ = dirX;
-        for (let d = 20; d <= Math.min(64, len * 0.65); d += 5) {
-          for (const lat of [0, 5.5, -5.5]) {
+        if (len < 14) continue;
+        const ux = dx / len;
+        const uz = dz / len;
+        const px = -uz;
+        const pz = ux;
+        for (let d = 16; d <= Math.min(66, len * 0.6); d += 4) {
+          for (const lat of [0, 4, -4]) {
             evaluateTowerSpot(
-              home.x + dirX * d + perpX * lat,
-              home.z + dirZ * d + perpZ * lat,
-              dirX,
-              dirZ,
-              lat === 0 ? 12 : 8,
+              home.x + ux * d + px * lat,
+              home.z + uz * d + pz * lat,
             );
           }
         }
       }
 
-      // 2. Scan outer perimeter ring around the tribe's plateau facing hostile approaches
-      const baseAngle = Math.atan2(enemyBase.z - home.z, enemyBase.x - home.x);
-      for (const rad of [22, 28, 35, 42]) {
-        for (let step = -4; step <= 4; step++) {
-          const ang = baseAngle + step * 0.34;
-          const dirX = Math.cos(ang);
-          const dirZ = Math.sin(ang);
-          evaluateTowerSpot(
-            home.x + dirX * rad,
-            home.z + dirZ * rad,
-            dirX,
-            dirZ,
-            6 - Math.abs(step) * 0.6,
-          );
-        }
-      }
-
       scoredCandidates.sort((a, b) => b.score - a.score);
-      const topWindow = Math.min(scoredCandidates.length, 24);
-      const startIdx = topWindow > 0 ? cursor % Math.min(3, topWindow) : 0;
+      const topWindow = Math.min(scoredCandidates.length, 32);
       for (let i = 0; i < topWindow; i++) {
-        const cand = scoredCandidates[(i + startIdx) % topWindow];
+        const cand = scoredCandidates[i];
         if (terrain.buildPath(home, cand.pos).length > 0) {
           return cand.pos;
         }
@@ -9150,7 +9827,15 @@ export function createGeneralSystem(
       if (!s || s.word <= seaLevelWord + 14) return;
       center.y = s.y;
 
-      spawnSpellVfx('earthquake', center, undefined, 'enemy', undefined, aiOri);
+      spawnSpellVfx(
+        'earthquake',
+        center,
+        undefined,
+        'enemy',
+        undefined,
+        aiOri,
+        isTeamWaterShaman(casterTeam),
+      );
       context.onPlaySpellCast?.('earthquake', center);
       // Stage 0 initial crack at center; stages 1 & 2 progressively tear open the fault!
       context.onEarthquakeImpact?.(
@@ -9320,7 +10005,9 @@ export function createGeneralSystem(
         e.aiWaypoints.shift();
         return e.aiWaypoints.length > 0;
       }
-      const step = Math.min(dist, speed * dt);
+      const effectiveSpeed =
+        speed * (e.soakedTimer > 0 ? WATER_BLAST_SOAK_SPEED_MULT : 1);
+      const step = Math.min(dist, effectiveSpeed * dt);
       let nx = e.root.position.x + (dx / dist) * step;
       let nz = e.root.position.z + (dz / dist) * step;
 
@@ -9373,6 +10060,7 @@ export function createGeneralSystem(
       e.earthquakeCooldown = Math.max(0, e.earthquakeCooldown - bossCdDt);
       e.aiThinkTimer = Math.max(0, e.aiThinkTimer - dt);
       e.magicalShieldTimer = 0;
+      e.soakedTimer = Math.max(0, e.soakedTimer - dt);
       e.castAnimTimer = Math.max(0, e.castAnimTimer - dt);
       e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt);
       e.workAnimTimer = Math.max(0, e.workAnimTimer - dt);
@@ -9382,7 +10070,13 @@ export function createGeneralSystem(
       if (e.hpBg.visible) {
         e.hpBg.quaternion.copy(camera.quaternion);
       }
-      e.shieldMesh.visible = false;
+      if (e.soakedTimer > 0) {
+        e.shieldMesh.visible = true;
+        const soakPulse = 0.88 + Math.sin(elapsed * 8.5 + e.animSeed) * 0.08;
+        e.shieldMesh.scale.setScalar(soakPulse);
+      } else {
+        e.shieldMesh.visible = false;
+      }
 
       // Team-colored selection glow aura & rings for Rival Generals and Knights
       // Team 2 = Red, Team 3 = Yellow, Team 4 = Green
@@ -10214,6 +10908,9 @@ export function createGeneralSystem(
             ) {
               // After the 3-minute truce ends, launch smart offensive raids!
               const raidCandidates: THREE.Vector3[] = [];
+              if (armageddonConfig && !elderTempleDestroyed && e.team !== 2) {
+                raidCandidates.push(elderTempleWorldPos);
+              }
               for (const b of allBuildings) {
                 if (!areTeamsAllied(e.team, b.team) && b.stage > 0) {
                   raidCandidates.push(b.position);
@@ -10294,11 +10991,14 @@ export function createGeneralSystem(
         // =================================================================
         const isFirewarrior = e.role === 'firewarrior';
         const isWarrior = e.role === 'warrior';
-        const unitMoveSpeed = isWarrior
+        const baseUnitMoveSpeed = isWarrior
           ? WARRIOR_MOVE_SPEED
           : isFirewarrior
             ? FIREWARRIOR_MOVE_SPEED
             : 4.35;
+        const unitMoveSpeed =
+          baseUnitMoveSpeed *
+          (e.soakedTimer > 0 ? WATER_BLAST_SOAK_SPEED_MULT : 1);
         const unitStrength = isWarrior
           ? WARRIOR_STRENGTH
           : isFirewarrior
@@ -10520,11 +11220,13 @@ export function createGeneralSystem(
                 (b) => !areTeamsAllied(e.team, b.team) && b.stage > 0,
               );
               const pickTarget =
-                hostileBldgs.length > 0
-                  ? hostileBldgs[Math.floor(Math.random() * hostileBldgs.length)].position
-                  : hostileToPlayer && status === 'alive'
-                    ? generalRoot.position
-                    : enemyBase;
+                armageddonConfig && !elderTempleDestroyed && e.team !== 2 && Math.random() < 0.6
+                  ? elderTempleWorldPos
+                  : hostileBldgs.length > 0
+                    ? hostileBldgs[Math.floor(Math.random() * hostileBldgs.length)].position
+                    : hostileToPlayer && status === 'alive'
+                      ? generalRoot.position
+                      : enemyBase;
               const path = terrain.buildPath(e.root.position, pickTarget);
               if (path.length > 0) e.aiWaypoints = path;
             } else if (isArmageddonCitadelGuard) {
@@ -10582,14 +11284,26 @@ export function createGeneralSystem(
           const runAiWoodHarvest = (worker: EnemyEntity): boolean => {
             if (!context.findNearestWoodSource) return false;
             if (!worker.targetWoodId || !worker.targetWoodPos || !worker.targetWoodKind) {
-              const src = context.findNearestWoodSource(worker.root.position, {
-                sustainable: true,
-                homePos: getTribeSpawnPoint(worker.team),
-              });
-              if (!src) return false;
-              worker.targetWoodId = src.id;
-              worker.targetWoodKind = src.kind;
-              worker.targetWoodPos = src.position.clone();
+              // When expanding parallel hut rows, periodically harvest trees standing directly
+              // on the next row slots so builders clear building room while leaving edge forests intact!
+              const blockingRowTree =
+                Math.random() < 0.55
+                  ? findTreeBlockingParallelHutRow(worker.team)
+                  : null;
+              if (blockingRowTree) {
+                worker.targetWoodId = blockingRowTree.id;
+                worker.targetWoodKind = 'tree';
+                worker.targetWoodPos = blockingRowTree.position.clone();
+              } else {
+                const src = context.findNearestWoodSource(worker.root.position, {
+                  sustainable: true,
+                  homePos: getTribeSpawnPoint(worker.team),
+                });
+                if (!src) return false;
+                worker.targetWoodId = src.id;
+                worker.targetWoodKind = src.kind;
+                worker.targetWoodPos = src.position.clone();
+              }
               worker.chopTimer = 0;
               worker.chopCount = 0;
               const p = terrain.buildPath(worker.root.position, worker.targetWoodPos);
@@ -10987,7 +11701,7 @@ export function createGeneralSystem(
                   stats.hutsTotal >= 4 && stats.firewarriorHutsTotal > 0
                     ? Math.min(
                         TARGET_AI_TOWERS,
-                        1 + Math.floor((stats.hutsTotal - 3) / 3),
+                        Math.max(1, Math.floor(stats.hutsTotal / 2)),
                       )
                     : 0;
                 const shouldBuildFirewarriorHut =
@@ -11044,6 +11758,7 @@ export function createGeneralSystem(
                     e.team,
                     e.aiBuildAttemptCursor++,
                     false,
+                    'hut',
                   );
                   if (hutSpot) {
                     e.aiTask = 'build_hut';
@@ -11057,6 +11772,7 @@ export function createGeneralSystem(
                     e.team,
                     e.aiBuildAttemptCursor++,
                     true,
+                    'firewarrior_hut',
                   );
                   if (spot) {
                     e.aiTask = 'build_firewarrior_hut';
@@ -11070,6 +11786,7 @@ export function createGeneralSystem(
                     e.team,
                     e.aiBuildAttemptCursor++,
                     false,
+                    'warrior_hut',
                   );
                   if (spot) {
                     e.aiTask = 'build_warrior_hut';
@@ -11473,10 +12190,18 @@ export function createGeneralSystem(
           // CONVERT IMPACT: spawn lingering sprite circle & convert Wildmen inside while active!
           const impactSample = terrain.sampleHeight(impactPos.x, impactPos.z);
           if (impactSample) impactPos.y = impactSample.y;
-          spawnSpellVfx('convert', impactPos, {
-            radius: fb.effectRadius,
-            onConvertWildman: fb.onConvertWildman,
-          });
+          spawnSpellVfx(
+            'convert',
+            impactPos,
+            {
+              radius: fb.effectRadius,
+              onConvertWildman: fb.onConvertWildman,
+            },
+            fb.owner,
+            undefined,
+            'horizontal',
+            Boolean(fb.isWaterThemed),
+          );
           if (fb.owner !== 'player') {
             context.onEnemyConvertImpact?.(
               impactPos.x,
@@ -11527,7 +12252,15 @@ export function createGeneralSystem(
             impactPos.z,
           );
           for (const bp of result.bridgePoints) {
-            spawnSpellVfx('landbridge', bp);
+            spawnSpellVfx(
+              'landbridge',
+              bp,
+              undefined,
+              fb.owner,
+              undefined,
+              'horizontal',
+              Boolean(fb.isWaterThemed),
+            );
           }
           syncGeneralSample();
           fb.hooks?.onLandbridgeComplete?.();
@@ -12005,11 +12738,21 @@ export function createGeneralSystem(
         }
 
         // DETONATE BLAST!
-        spawnSpellVfx('blast', impactPos, undefined, fb.owner);
+        const isWaterBlastImpact = Boolean(fb.isWaterThemed);
+        spawnSpellVfx(
+          'blast',
+          impactPos,
+          undefined,
+          fb.owner,
+          undefined,
+          'horizontal',
+          isWaterBlastImpact,
+        );
 
         if (fb.owner === 'player') {
           let foesHit = 0;
           let alliesBoosted = 0;
+          let waterSoakTagged = false;
           if (
             armageddonConfig &&
             !elderTempleDestroyed &&
@@ -12068,6 +12811,25 @@ export function createGeneralSystem(
               : BLAST_DIRECT_DAMAGE;
             const diedDirect = damageEnemy(enemy.id, blastDmg, 1);
             if (!diedDirect) {
+              if (isWaterBlastImpact) {
+                enemy.soakedTimer = Math.max(
+                  enemy.soakedTimer,
+                  WATER_BLAST_SOAK_DURATION,
+                );
+                if (
+                  !waterSoakTagged &&
+                  (enemy.isGeneral || waterSoakLabelCooldown <= 0)
+                ) {
+                  waterSoakTagged = true;
+                  waterSoakLabelCooldown = 1.15;
+                  spawnIncantationLabel(
+                    'SOAKED!',
+                    enemy.root.position,
+                    '#8ef4ff',
+                    2.4,
+                  );
+                }
+              }
               launchEnemyAirborne(
                 enemy,
                 dirX,
@@ -12227,6 +12989,12 @@ export function createGeneralSystem(
                   `${casterLabel} blasted your Water Shaman down!`,
                 );
               } else {
+                if (isWaterBlastImpact) {
+                  generalSoakedTimer = Math.max(
+                    generalSoakedTimer,
+                    WATER_BLAST_SOAK_DURATION,
+                  );
+                }
                 waypoints = [];
                 launchAirborne(
                   generalAirborne,
@@ -12328,6 +13096,12 @@ export function createGeneralSystem(
               fb.casterTeam,
             );
             if (!diedDirect) {
+              if (isWaterBlastImpact) {
+                rival.soakedTimer = Math.max(
+                  rival.soakedTimer,
+                  WATER_BLAST_SOAK_DURATION,
+                );
+              }
               launchAirborne(
                 rival.airborne,
                 rival.root.position.y,
@@ -12534,8 +13308,19 @@ export function createGeneralSystem(
         }
       }
 
+      const isWaterLightning = isTeamWaterShaman(
+        strike.casterTeam ?? (strike.owner === 'player' ? 1 : 2),
+      );
       if (bouncedFromPos) {
-        spawnSpellVfx('lightning', bouncedFromPos);
+        spawnSpellVfx(
+          'lightning',
+          bouncedFromPos,
+          undefined,
+          strike.owner,
+          undefined,
+          'horizontal',
+          isWaterLightning,
+        );
         context.onPlayLightningBounce?.();
         spawnIncantationLabel('SHIELD BOUNCE!', bouncedFromPos, '#9bf4ff', 3.0);
 
@@ -12568,6 +13353,8 @@ export function createGeneralSystem(
             undefined,
             strike.owner,
             bounceTarget,
+            'horizontal',
+            isWaterLightning,
           );
           queueLightningStrike(
             strike.owner,
@@ -12576,6 +13363,7 @@ export function createGeneralSystem(
             0.16,
             strike.bounceDepth + 1,
             strike.hooks,
+            strike.casterTeam,
           );
           context.onNotice(
             'Magical Shield deflected Lightning in a random direction!',
@@ -12586,7 +13374,15 @@ export function createGeneralSystem(
       }
 
       // NORMAL LIGHTNING STRIKE RESOLUTION
-      spawnSpellVfx('lightning', impactPos);
+      spawnSpellVfx(
+        'lightning',
+        impactPos,
+        undefined,
+        strike.owner,
+        undefined,
+        'horizontal',
+        isWaterLightning,
+      );
       context.onPlaySpellCast?.('lightning', impactPos);
 
       // Ignite buildings on fire & deal 1 wood of damage
@@ -13238,6 +14034,21 @@ export function createGeneralSystem(
         }
       } else {
         for (const m of fx.motes) {
+          if (m.userData.isWaterDrop) {
+            const a = m.userData.angle as number;
+            const spd = m.userData.speed as number;
+            const peak = m.userData.peak as number;
+            m.position.set(
+              Math.cos(a) * spd * t,
+              Math.max(0, 4 * peak * t * (1 - t)),
+              Math.sin(a) * spd * t,
+            );
+            (m.material as THREE.MeshBasicMaterial).opacity = Math.max(
+              0,
+              1 - t * 1.08,
+            );
+            continue;
+          }
           if (fx.kind === 'blast') {
             m.scale.setScalar(0.8 + t * SPELL_BY_ID.blast.effectRadius * 0.9);
           } else if (fx.kind === 'fall_impact') {
@@ -13655,24 +14466,35 @@ export function createGeneralSystem(
       tor.debrisGroup.rotation.y += dt * 7.8;
       tor.funnelRings.forEach((ring, idx) => {
         ring.rotation.y += dt * (8.5 - idx * 0.55);
-        if (idx < tor.funnelRings.length - 1) {
+        const wobbleLimit = tor.isWaterThemed
+          ? tor.funnelRings.length - 2
+          : tor.funnelRings.length - 1;
+        if (idx < wobbleLimit) {
           ring.position.x = Math.sin(elapsed * 6 + idx * 0.9) * (0.14 + idx * 0.06);
           ring.position.z = Math.cos(elapsed * 5.2 + idx * 0.9) * (0.14 + idx * 0.06);
         }
       });
 
-      // Leave small swirling dust & splintered ground destruction trail behind the tornado
+      // Leave frothy seafoam puddle/spray trail behind Waterspout, or dust trail behind Tornado
       if (tor.trailTick >= 0.26 && tor.age < tor.duration - 0.45 && ts && ts.word > terrain.getLevelMap().seaLevelWord + 10) {
         tor.trailTick = 0;
-        const puffGeo = new THREE.DodecahedronGeometry(0.45 + Math.random() * 0.25, 0);
+        const puffGeo = tor.isWaterThemed
+          ? new THREE.SphereGeometry(0.46 + Math.random() * 0.26, 8, 6)
+          : new THREE.DodecahedronGeometry(0.45 + Math.random() * 0.25, 0);
         const puffMat = new THREE.MeshBasicMaterial({
-          color: Math.random() < 0.5 ? 0x7b6952 : 0x9e8f7b,
+          color: tor.isWaterThemed
+            ? Math.random() < 0.5
+              ? 0x42d2ff
+              : 0xd4fbff
+            : Math.random() < 0.5
+              ? 0x7b6952
+              : 0x9e8f7b,
           transparent: true,
-          opacity: 0.46,
+          opacity: tor.isWaterThemed ? 0.56 : 0.46,
           depthWrite: false,
         });
         const puff = new THREE.Mesh(puffGeo, puffMat);
-        puff.scale.set(1.3, 0.32, 1.3);
+        puff.scale.set(1.35, tor.isWaterThemed ? 0.24 : 0.32, 1.35);
         puff.position.set(
           tor.pos.x + (Math.random() - 0.5) * 1.6,
           ty + 0.12,
@@ -13916,8 +14738,25 @@ export function createGeneralSystem(
       const ringPulse = 0.94 + Math.sin(elapsed * 6.5 + i) * 0.06;
       er.outerRing.scale.setScalar(ringPulse);
       er.innerRing.scale.setScalar(0.92 + Math.cos(elapsed * 7.8 + i) * 0.08);
-      (er.outerRing.material as THREE.MeshBasicMaterial).opacity = 0.42 * fade;
-      (er.innerRing.material as THREE.MeshBasicMaterial).opacity = 0.36 * fade;
+      (er.outerRing.material as THREE.MeshBasicMaterial).opacity =
+        (er.isWaterThemed ? 0.56 : 0.42) * fade;
+      (er.innerRing.material as THREE.MeshBasicMaterial).opacity =
+        (er.isWaterThemed ? 0.5 : 0.36) * fade;
+      if (er.floodDisc) {
+        const floodExpand = 0.52 + Math.min(1, t * 1.45) * 0.52;
+        er.floodDisc.scale.setScalar(
+          floodExpand * (0.97 + Math.sin(elapsed * 4.8 + i) * 0.03),
+        );
+        (er.floodDisc.material as THREE.MeshBasicMaterial).opacity =
+          (0.32 + Math.min(1, t * 1.6) * 0.24) * fade;
+      }
+      if (er.floodFoamRing) {
+        er.floodFoamRing.rotation.z += dt * 0.9;
+        const foamWave = 0.65 + ((elapsed * 0.85 + i * 0.37) % 1) * 0.42;
+        er.floodFoamRing.scale.setScalar(foamWave);
+        (er.floodFoamRing.material as THREE.MeshBasicMaterial).opacity =
+          0.54 * (1 - ((elapsed * 0.85 + i * 0.37) % 1) * 0.55) * fade;
+      }
 
       for (const clod of er.clods) {
         const ang = clod.angle + er.age * clod.speed;
@@ -13959,6 +14798,14 @@ export function createGeneralSystem(
             for (const sp of erodeRes.submergedPoints.slice(0, 3)) {
               spawnWaterSplash(sp.x, wY, sp.z);
             }
+          } else if (er.isWaterThemed && stepIdx % 2 === 0) {
+            // Surging flood splash plumes as the ocean floor wells up through the eroding area
+            const splashAng = stepIdx * 2.1 + er.seed;
+            const splashDist = er.radius * (0.2 + (stepIdx % 3) * 0.22);
+            const sx = er.center.x + Math.cos(splashAng) * splashDist;
+            const sz = er.center.z + Math.sin(splashAng) * splashDist;
+            const ss = terrain.sampleHeight(sx, sz);
+            spawnWaterSplash(sx, ss ? Math.max(wY, ss.y) : centerGroundY, sz);
           }
 
           // Progressively tilt, pop buildings in half, and collapse unstable or submerged structures!
@@ -13972,7 +14819,7 @@ export function createGeneralSystem(
             er.hooks.onLandbridgeComplete?.();
           } else if (bRes.poppedPositions.length > 0) {
             for (const pPos of bRes.poppedPositions.slice(0, 3)) {
-              spawnSpellVfx('landbridge', pPos);
+              spawnSpellVfx(er.isWaterThemed ? 'water_splash' : 'landbridge', pPos);
             }
           }
 
@@ -14271,7 +15118,19 @@ export function createGeneralSystem(
       animateFireball3DModel(m.visual, elapsed);
 
       if (t >= 1) {
-        spawnSpellVfx('blast', m.targetPos);
+        const isWaterMeteor = isTeamWaterShaman(m.casterTeam);
+        spawnSpellVfx(
+          'blast',
+          m.targetPos,
+          undefined,
+          m.casterTeam === 1 ? 'player' : 'enemy',
+          undefined,
+          'horizontal',
+          isWaterMeteor,
+        );
+        if (isWaterMeteor) {
+          spawnWaterSplash(m.targetPos.x, m.targetPos.y, m.targetPos.z);
+        }
         m.hooks.onFirestormCrater?.(m.targetPos.x, m.targetPos.z, 2.2);
         // Authentic Populous: Firestorm & Volcano meteors burn trees & indiscriminately destroy buildings/units!
         m.hooks.onBlastArea?.(
@@ -14918,6 +15777,8 @@ export function createGeneralSystem(
     }
     eqFissureCrustTex.dispose();
     eqFissureLavaTex.dispose();
+    eqFissureWaterCrustTex.dispose();
+    eqFissureWaterTex.dispose();
     parrySphereMesh.geometry.dispose();
     parrySphereMat.dispose();
     parryRingMesh.geometry.dispose();

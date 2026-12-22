@@ -1294,8 +1294,9 @@ export function HutStagingBar({
     onUpdateSettings({ slotSpawns: next });
   };
 
-  const slotAlliances: SlotAlliances8 =
-    hut.slotAlliances ?? ([...DEFAULT_SLOT_ALLIANCES] as SlotAlliances8);
+  const slotAlliances: SlotAlliances8 = isArmageddon
+    ? ([1, 1, 1, 1, 1, 1, 1, 1] as SlotAlliances8)
+    : (hut.slotAlliances ?? ([...DEFAULT_SLOT_ALLIANCES] as SlotAlliances8));
 
   const islandAlliances = useMemo(
     () =>
@@ -1313,6 +1314,7 @@ export function HutStagingBar({
   }, [slotEnabled]);
 
   const alliancePresetLabel = useMemo(() => {
+    if (isArmageddon) return 'Allied';
     if (slotAlliances.every((g) => g === 0)) return 'FFA';
     if (
       hut.maxPlayers < 8 &&
@@ -1327,10 +1329,10 @@ export function HutStagingBar({
       return '4v4';
     }
     return 'Teams';
-  }, [slotAlliances, hut.maxPlayers, coopVsAiAlliances, islandAlliances]);
+  }, [isArmageddon, slotAlliances, hut.maxPlayers, coopVsAiAlliances, islandAlliances]);
 
   const handleCycleAlliancePreset = () => {
-    if (!isHost || busyAction) return;
+    if (!isHost || busyAction || isArmageddon) return;
     let next: SlotAlliances8;
     if (hut.maxPlayers < 8) {
       if (alliancePresetLabel === 'FFA') {
@@ -1358,7 +1360,7 @@ export function HutStagingBar({
   };
 
   const handleCycleSeatAlliance = (seatIdx: number) => {
-    if (!isHost || busyAction) return;
+    if (!isHost || busyAction || isArmageddon) return;
     const next = [...slotAlliances] as SlotAlliances8;
     next[seatIdx] = (((next[seatIdx] ?? 0) + 1) % 5) as AllianceGroupId;
     onUpdateSettings({ slotAlliances: next });
@@ -1581,10 +1583,16 @@ export function HutStagingBar({
                   <button
                     type="button"
                     onClick={handleCycleAlliancePreset}
-                    disabled={busyAction}
-                    title="Cycle alliance presets (FFA, 2v2v2v2 Islands, 4v4) — or click any tribe pill below to set its Alliance"
+                    disabled={busyAction || isArmageddon}
+                    title={
+                      isArmageddon
+                        ? 'All challengers are allied against the Elder Shaman (Fire Giant)'
+                        : 'Cycle alliance presets (FFA, 2v2v2v2 Islands, 4v4) — or click any tribe pill below to set its Alliance'
+                    }
                     aria-label={`Cycle alliance preset (${alliancePresetLabel})`}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-40 cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-60 whitespace-nowrap ${
+                      isArmageddon ? 'cursor-default' : 'cursor-pointer'
+                    } ${
                       alliancePresetLabel === 'FFA'
                         ? 'border-white/10 bg-slate-800/60 text-slate-200 hover:border-cyan-400/40 hover:bg-slate-800 hover:text-white'
                         : 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200 hover:border-cyan-300 hover:bg-cyan-500/25'
@@ -1663,7 +1671,7 @@ export function HutStagingBar({
                 : enabled
                   ? 'Open'
                   : 'AI';
-              const clickable = isHost && !busyAction;
+              const clickable = isHost && !busyAction && !isArmageddon;
               const seatSpawnNum = (slotSpawns[idx] ?? idx) + 1;
               return (
                 <button

@@ -950,7 +950,9 @@ export function createRtsEngine(
     customEntities?.wildmen ?? null,
     resolvedGeneralVariant,
     initialExtraResolved.extraTeams,
-    launchOptions?.initialTeamAlliances ?? customEntities?.teamAlliances,
+    launchOptions?.armageddonChallenge
+      ? { 1: 1, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1 }
+      : (launchOptions?.initialTeamAlliances ?? customEntities?.teamAlliances),
     customEntities?.suppressDefaultWildmen ?? false,
     customEntities?.disableRivalBaseBuilding ?? false,
     customEntities?.aiProfiles ?? null,
@@ -2045,8 +2047,10 @@ export function createRtsEngine(
     radius: number;
   }) => {
     spawnTerraformDebris(info.x, info.z, info.radius, info.kind);
-    const sfxKind = info.kind === 'firestorm' ? 'volcano' : info.kind;
-    sfx.playTerraformCrumble(sfxKind, info.x, info.z);
+    if (info.kind !== 'erode' && info.kind !== 'landbridge') {
+      const sfxKind = info.kind === 'firestorm' ? 'volcano' : info.kind;
+      sfx.playTerraformCrumble(sfxKind, info.x, info.z);
+    }
     if (info.kind === 'landbridge' || info.kind === 'flatten') {
       camController.triggerShake(info.x, info.z, 0.52, 0.45);
     }
@@ -4335,6 +4339,8 @@ export function createRtsEngine(
       onPlayCounterSculpt: () => sfx.playCounterSculpt(),
       onPlayWaveHorn: () => sfx.playWaveHorn(),
       buildings: allBuildingsSnapshot,
+      canPlaceTeamBuildingAt: (x, z, kind, ignoreTrees) =>
+        hutSystem.canPlaceTeamBuildingAt(x, z, kind, ignoreTrees),
       placeTeamBuildingPlanAt: (x, z, kind, team) => {
         const created = hutSystem.placeTeamBuildingPlanAt(x, z, kind, team);
         return created ? { id: created.id, position: created.position } : null;
@@ -5209,6 +5215,16 @@ export function createRtsEngine(
       }
     },
     toggleTeamAlliance: (team: RivalTeamId) => {
+      if (launchOptions?.armageddonChallenge) {
+        sfx.playSelect();
+        callbacks.onNotice(
+          team === 2
+            ? 'Elder Shaman (Fire Giant) is always hostile on Armageddon.'
+            : 'All tribes except the Elder Shaman are permanently allied on Armageddon.',
+        );
+        syncHudNow();
+        return;
+      }
       const allied = generalSystem.toggleTeamAlliance(team);
       const labelMap: Record<RivalTeamId, string> = {
         2: 'Red Tribe',

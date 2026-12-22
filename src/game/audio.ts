@@ -1117,15 +1117,14 @@ export class SoundEffects {
       bp.Q.value = 0.8;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, now + 0.04);
-      g.gain.linearRampToValueAtTime(0.26, now + 0.14);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+      g.gain.linearRampToValueAtTime(0.14, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
       wash.connect(bp);
       bp.connect(g);
       g.connect(this.out(ctx));
       g.connect(this.echo(ctx));
       wash.start(now + 0.04);
-      wash.stop(now + 1.02);
-      this.playTribalDrum(ctx, now + 0.06, 118, 36, 0.45, 0.22, true);
+      wash.stop(now + 0.9);
       return;
     }
 
@@ -1208,24 +1207,7 @@ export class SoundEffects {
         },
       ]);
 
-      const rumbleNoise = ctx.createBufferSource();
-      rumbleNoise.buffer = this.getNoiseBuffer(ctx);
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(150, now);
-      lp.frequency.exponentialRampToValueAtTime(460, now + 0.45);
-      lp.frequency.exponentialRampToValueAtTime(120, now + 0.95);
-      const rGain = ctx.createGain();
-      rGain.gain.setValueAtTime(0.001, now);
-      rGain.gain.linearRampToValueAtTime(0.26, now + 0.08);
-      rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.98);
-      rumbleNoise.connect(lp);
-      lp.connect(rGain);
-      rGain.connect(this.out(ctx));
-      rumbleNoise.start(now);
-      rumbleNoise.stop(now + 1.0);
-
-      // Rising earthen marimba steps
+      // Rising earthen marimba steps (no earth-crashing rumble)
       const notes = [196, 246.94, 293.66, 392, 493.88];
       notes.forEach((freq, idx) => {
         this.playWoodTap(ctx, now + 0.08 + idx * 0.075, freq, 0.18, 0.1);
@@ -1974,6 +1956,8 @@ export class SoundEffects {
     worldX?: number,
     worldZ?: number,
   ): void {
+    // Erode and Landbridge intentionally omit the heavy rock-crashing crumble audio
+    if (kind === 'erode' || kind === 'landbridge') return;
     const nowMs = performance.now();
     if (nowMs - this.lastCrumbleAtMs < 90) return;
     this.lastCrumbleAtMs = nowMs;
@@ -1998,15 +1982,11 @@ export class SoundEffects {
     const targetNode: AudioNode = panner ?? this.out(ctx);
 
     // 1. Sub-bass tectonic heave
-    const heaveDur = kind === 'volcano' ? 1.15 : kind === 'landbridge' ? 0.82 : 0.68;
+    const heaveDur = kind === 'volcano' ? 1.15 : 0.68;
     const subOsc = ctx.createOscillator();
     const subGain = ctx.createGain();
     subOsc.type = 'triangle';
-    if (kind === 'landbridge') {
-      subOsc.frequency.setValueAtTime(48, now);
-      subOsc.frequency.exponentialRampToValueAtTime(92, now + heaveDur * 0.72);
-      subOsc.frequency.exponentialRampToValueAtTime(42, now + heaveDur);
-    } else if (kind === 'volcano') {
+    if (kind === 'volcano') {
       subOsc.frequency.setValueAtTime(64, now);
       subOsc.frequency.exponentialRampToValueAtTime(28, now + heaveDur);
     } else {

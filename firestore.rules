@@ -24,7 +24,7 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.uid is string;
     }
 
     function isVerifiedUser() {
@@ -33,7 +33,8 @@ service cloud.firestore {
 
     function isCreatorOwner() {
       return isVerifiedUser()
-        && request.auth.token.email == 'jparkerriffs@gmail.com';
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'jparkerriffs@gmail.com';
     }
 
     function isValidOptionalClanTag(tag) {
@@ -289,7 +290,7 @@ service cloud.firestore {
     function isValidStagingGenerals(generals) {
       return generals is list
         && generals.size() == 8
-        && generals.hasOnly(['', 'black_wizard', 'red', 'sunlight_wizard', 'green_wizard', 'solar_warlord', 'jade_oracle', 'iron_dreadlord', 'glacier_sovereign', 'arcane_sage', 'thor', 'azure_general', 'void_sovereign']);
+        && generals.hasOnly(['', 'blue', 'black_wizard', 'red', 'sunlight_wizard', 'green_wizard', 'solar_warlord', 'jade_oracle', 'iron_dreadlord', 'glacier_sovereign', 'arcane_sage', 'thor', 'azure_general', 'void_sovereign']);
     }
 
     function isValidStagingBools(flags) {
@@ -424,7 +425,7 @@ service cloud.firestore {
           || (isMatchMakerMod() && existing().banned == true)
         );
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid
         && isValidLobbyPlayer(incoming())
@@ -438,7 +439,7 @@ service cloud.firestore {
           || (!isCreatorOwner() && isStarterRankPair(incoming().rank, incoming().iconId))
         );
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(playerId)
         && isValidLobbyPlayer(incoming())
         && incoming().uid == existing().uid
@@ -589,7 +590,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid
         && existing().get('banned', false) == false;
@@ -778,16 +779,16 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(hutId);
       allow list: if isSignedIn() && existing().status == 'open';
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(hutId)
         && isNotBanned()
         && isValidNewHutCreate(incoming());
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(hutId)
         && isValidHutUpdate(existing(), incoming());
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(hutId)
         && (existing().hostUid == request.auth.uid || isCreatorOwner())
         && existing().status == 'open';
@@ -795,7 +796,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow get: if isSignedIn() && isValidId(hutId) && isValidId(messageId);
         allow list: if isSignedIn() && isValidId(hutId) && existing().createdAt > timestamp.value(0);
-        allow create: if isVerifiedUser()
+        allow create: if isSignedIn()
           && isValidId(hutId)
           && isValidId(messageId)
           && isValidChatMessage(incoming())
@@ -812,7 +813,7 @@ service cloud.firestore {
     match /lobbyMessages/{messageId} {
       allow get: if isSignedIn() && isValidId(messageId);
       allow list: if isSignedIn() && existing().createdAt > timestamp.value(0);
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(messageId)
         && isValidChatMessage(incoming())
         && canPostChat()
@@ -843,13 +844,13 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.completedWorldNumbers is list
-        && data.completedWorldNumbers.size() <= 25
+        && data.completedWorldNumbers.size() <= 128
         && (
           data.completedWorldNumbers.size() == 0
           || (
             data.completedWorldNumbers[0] is int
             && data.completedWorldNumbers[0] >= 1
-            && data.completedWorldNumbers[0] <= 25
+            && data.completedWorldNumbers[0] <= 1000
           )
         )
         && data.aiTrainingRuns is int
@@ -928,13 +929,13 @@ service cloud.firestore {
         && playerId == request.auth.uid;
       allow list: if false;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid
         && isValidCampaignProgress(incoming())
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid
         && isValidCampaignProgress(incoming())
@@ -947,7 +948,7 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid;
     }
@@ -960,13 +961,13 @@ service cloud.firestore {
       allow list: if isSignedIn()
         && existing().ownerUid == request.auth.uid;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(levelId)
         && isValidCampaignLevel(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(levelId)
         && isValidCampaignLevel(incoming())
         && existing().ownerUid == request.auth.uid
@@ -987,7 +988,7 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(levelId)
         && existing().ownerUid == request.auth.uid;
     }
@@ -1028,6 +1029,7 @@ service cloud.firestore {
           'clanTag',
           'wins',
           'losses',
+          'gamesPlayed',
           'clanWins',
           'clanLosses',
           'updatedAt'
@@ -1050,6 +1052,9 @@ service cloud.firestore {
         && data.losses is int
         && data.losses >= 0
         && data.losses <= 100000
+        && data.get('gamesPlayed', 0) is int
+        && data.get('gamesPlayed', 0) >= 0
+        && data.get('gamesPlayed', 0) <= 200000
         && data.clanWins is int
         && data.clanWins >= 0
         && data.clanWins <= 100000
@@ -1354,13 +1359,13 @@ service cloud.firestore {
         && playerId == request.auth.uid;
       allow list: if false;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid
         && isValidPlayerPreferences(incoming())
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid
         && isValidPlayerPreferences(incoming())
@@ -1372,7 +1377,7 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid;
     }
@@ -1383,7 +1388,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(playerId);
       allow list: if isSignedIn() && existing().updatedAt > timestamp.value(0);
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid
         && isValidPlayerRanking(incoming())
@@ -1392,11 +1397,12 @@ service cloud.firestore {
         && matchesPersistedClanTag(incoming().clanTag)
         && incoming().wins == 0
         && incoming().losses == 0
+        && incoming().get('gamesPlayed', 0) == 0
         && incoming().clanWins == 0
         && incoming().clanLosses == 0
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(playerId)
         && playerId == request.auth.uid
         && isValidPlayerRanking(incoming())
@@ -1411,6 +1417,7 @@ service cloud.firestore {
         )
         && incoming().wins == existing().wins
         && incoming().losses == existing().losses
+        && incoming().get('gamesPlayed', 0) == existing().get('gamesPlayed', 0)
         && incoming().clanWins == existing().clanWins
         && incoming().clanLosses == existing().clanLosses
         && incoming().updatedAt == request.time
@@ -1455,7 +1462,7 @@ service cloud.firestore {
           || isClanStaff()
         );
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(clanId)
         && isValidClan(incoming())
         && incoming().leaderUid == request.auth.uid
@@ -1470,7 +1477,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isNotBanned();
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(clanId)
         && isValidClan(incoming())
         && incoming().leaderUid == existing().leaderUid
@@ -1510,7 +1517,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(clanId)
         && (existing().leaderUid == request.auth.uid || isClanStaff());
 
@@ -1518,7 +1525,7 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(clanId) && isValidId(memberUid);
         allow list: if isSignedIn() && isValidId(clanId) && existing().joinedAt > timestamp.value(0);
 
-        allow create: if isVerifiedUser()
+        allow create: if isSignedIn()
           && isValidId(clanId)
           && isValidId(memberUid)
           && memberUid == request.auth.uid
@@ -1539,7 +1546,7 @@ service cloud.firestore {
 
         allow update: if false;
 
-        allow delete: if isVerifiedUser()
+        allow delete: if isSignedIn()
           && isValidId(clanId)
           && isValidId(memberUid)
           && (
@@ -1561,7 +1568,7 @@ service cloud.firestore {
       allow list: if isSignedIn()
         && request.auth.uid in existing().participants;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(messageId)
         && isValidPrivateMessage(incoming())
         && incoming().fromUid == request.auth.uid
@@ -1571,7 +1578,7 @@ service cloud.firestore {
 
       allow update: if false;
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(messageId)
         && (existing().fromUid == request.auth.uid || isCreatorOwner());
     }
@@ -1581,7 +1588,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(postId);
       allow list: if isSignedIn() && existing().createdAt > timestamp.value(0);
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(postId)
         && isValidForumPost(incoming())
         && incoming().authorUid == request.auth.uid
@@ -1592,7 +1599,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isNotBanned();
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(postId)
         && isValidForumPost(incoming())
         && incoming().authorUid == existing().authorUid
@@ -1618,7 +1625,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(postId)
         && (existing().authorUid == request.auth.uid || isCreatorOwner());
 
@@ -1626,7 +1633,7 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(postId) && isValidId(replyId);
         allow list: if isSignedIn() && isValidId(postId) && existing().createdAt > timestamp.value(0);
 
-        allow create: if isVerifiedUser()
+        allow create: if isSignedIn()
           && isValidId(postId)
           && isValidId(replyId)
           && isValidForumReply(incoming())
@@ -1638,7 +1645,7 @@ service cloud.firestore {
 
         allow update: if false;
 
-        allow delete: if isVerifiedUser()
+        allow delete: if isSignedIn()
           && isValidId(postId)
           && isValidId(replyId)
           && (existing().authorUid == request.auth.uid || isCreatorOwner());
@@ -1750,7 +1757,7 @@ service cloud.firestore {
           || isMapStaff()
         );
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(submissionId)
         && isNotBanned()
         && isValidMapSubmission(incoming())
@@ -1764,7 +1771,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(submissionId)
         && isMapStaff()
         && isValidMapSubmission(incoming())
@@ -1782,7 +1789,7 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(submissionId)
         && (
           isMapStaff()
@@ -1834,7 +1841,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(streamerUid);
       allow list: if isSignedIn() && existing().isLive == true;
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(streamerUid)
         && streamerUid == request.auth.uid
         && isNotBanned()
@@ -1845,7 +1852,7 @@ service cloud.firestore {
         && incoming().isLive == true
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(streamerUid)
         && streamerUid == request.auth.uid
         && isNotBanned()
@@ -1855,7 +1862,7 @@ service cloud.firestore {
         && matchesPersistedClanTag(incoming().clanTag)
         && incoming().updatedAt == request.time;
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(streamerUid)
         && (streamerUid == request.auth.uid || isMatchMakerMod());
     }
@@ -1968,7 +1975,7 @@ service cloud.firestore {
     match /armageddonRuns/{runId} {
       allow get, list: if isSignedIn();
 
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isNotBanned()
         && isValidArmageddonRun(incoming())
         && incoming().uid == request.auth.uid
@@ -1978,7 +1985,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isNotBanned()
         && isValidArmageddonRun(incoming())
         && incoming().uid == existing().uid

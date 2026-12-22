@@ -165,6 +165,7 @@ interface MultiplayerLobbyProps {
   onLaunchGame: (hut: HutRoom) => void;
   onSpectatePlayer?: (player: LobbyPlayer, hut: HutRoom | null) => void;
   onLaunchSinglePlayer: () => void;
+  onLaunchShamansRift: () => void;
   onOpenLevelEditor: () => void;
   onOpenCommunitySite: (initialTab?: PortalTabId) => void;
   onProfileSync?: (profile: LobbyPlayer | null, isCreator: boolean) => void;
@@ -208,6 +209,7 @@ export function MultiplayerLobby({
   onLaunchGame,
   onSpectatePlayer,
   onLaunchSinglePlayer,
+  onLaunchShamansRift,
   onOpenLevelEditor,
   onOpenCommunitySite,
   onProfileSync,
@@ -1080,6 +1082,7 @@ export function MultiplayerLobby({
               email,
               availability.ipHash,
             );
+            void updatePlayerDisplayName(cred.user.uid, username).catch(() => {});
           } catch {
             // A racing signup claimed the name/IP — remove the fresh account
             // so the slot stays open for a retry.
@@ -1099,7 +1102,7 @@ export function MultiplayerLobby({
             // Verification email is best-effort; user can resend later.
           }
           setStatusBanner(
-            'Account created! We sent a verification link to your email — verify it to unlock cloud saves and ranked features.',
+            'Account created! We sent a verification link to your email.',
           );
         } else {
           const resolvedEmail = await lookupEmailByUsername(username);
@@ -1554,6 +1557,21 @@ export function MultiplayerLobby({
       setBusyAction(false);
     }
   }, [busyAction, profile, activeHutId, activeHut, onLaunchSinglePlayer]);
+
+  const handleLaunchShamansRift = useCallback(async () => {
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      if (profile && activeHutId && activeHut?.status === 'open') {
+        await leaveHut(activeHutId, profile.uid).catch(() => {});
+        setActiveHutId(null);
+        setActiveHut(null);
+      }
+      onLaunchShamansRift();
+    } finally {
+      setBusyAction(false);
+    }
+  }, [busyAction, profile, activeHutId, activeHut, onLaunchShamansRift]);
 
   const handleSendChat = useCallback(
     async (e: FormEvent) => {
@@ -2237,6 +2255,7 @@ export function MultiplayerLobby({
             onCreateHut={handleCreateHutClick}
             onJoinHut={handleJoinHutClick}
             onLaunchSinglePlayer={handleLaunchSinglePlayer}
+            onLaunchShamansRift={handleLaunchShamansRift}
             onOpenArmageddonHut={handleOpenArmageddonHutClick}
             onOpenArmageddonLeaderboard={() => setArmageddonLeaderboardOpen(true)}
           />

@@ -1232,7 +1232,7 @@ export class RoundWorldEngine {
   }
 
   private getMaxCamDist(): number {
-    return this.currentRadius * 3.8;
+    return this.currentRadius * 2.45;
   }
 
   private setGlobeOrientationImmediate(surfaceDir: THREE.Vector3): void {
@@ -3863,6 +3863,13 @@ export class RoundWorldEngine {
     this.oceanUniforms.uAmbientLight.value =
       lerp(specA.oceanAmbient, specB.oceanAmbient, t) * stormDim;
 
+    // Sync poptb-hd atmospheric distance haze tint & strength with sky and weather
+    const initHazeStrength = 0.22 + (this.weatherConfig.rain ? 0.10 : 0) + (this.weatherConfig.thunder ? 0.07 : 0) + (this.weatherConfig.snow ? 0.11 : 0);
+    this.terrainUniforms.uHazeColor.value.copy(this.oceanUniforms.uSkyReflectColor.value);
+    this.oceanUniforms.uHazeColor.value.copy(this.oceanUniforms.uSkyReflectColor.value);
+    this.terrainUniforms.uHazeStrength.value = initHazeStrength;
+    this.oceanUniforms.uHazeStrength.value = initHazeStrength + 0.03;
+
     this.atmoUniforms.uSunDir.value.copy(this.sunDir);
     this._blendColorA.set(specA.atmoDay);
     this._blendColorB.set(specB.atmoDay);
@@ -4282,6 +4289,21 @@ export class RoundWorldEngine {
       dt
     );
     this.oceanUniforms.uLightningFlash.value = lightningFlash;
+
+    // Sync poptb-hd atmospheric distance haze tint & density across terrain & ocean
+    const targetHazeStrength = 0.22 + overcastBoost * 0.16 + snowCoverNow * 0.08;
+    this.terrainUniforms.uHazeColor.value.copy(this.oceanUniforms.uSkyReflectColor.value);
+    if (lightningFlash > 0.01) {
+      this.terrainUniforms.uHazeColor.value.lerp(this._color.set('#cfe4ff'), Math.min(0.45, lightningFlash * 0.45));
+    }
+    this.oceanUniforms.uHazeColor.value.copy(this.terrainUniforms.uHazeColor.value);
+    this.terrainUniforms.uHazeStrength.value = THREE.MathUtils.damp(
+      this.terrainUniforms.uHazeStrength.value,
+      targetHazeStrength,
+      2.6,
+      dt
+    );
+    this.oceanUniforms.uHazeStrength.value = this.terrainUniforms.uHazeStrength.value + 0.03;
 
     // 5. Higher outer atmosphere scattering uniforms
     this.atmoUniforms.uSunDir.value.copy(this.sunDir);

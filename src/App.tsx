@@ -7,6 +7,7 @@ import { GameHud } from './components/GameHud';
 import { InGameChat } from './components/InGameChat';
 import { LevelEditorHud } from './components/LevelEditorHud';
 import { MultiplayerLobby } from './components/MultiplayerLobby';
+import { ShamansRiftView } from './components/ShamansRiftView';
 import { enterGameFullScreen } from './utils/fullscreen';
 import { auth } from './firebase';
 import { EdgeScrollState } from './game/cameraController';
@@ -138,7 +139,7 @@ export default function App() {
   const noticeTimerRef = useRef<number | null>(null);
 
   const [screen, setScreen] = useState<
-    'lobby' | 'portal' | 'campaign' | 'playing' | 'editor'
+    'lobby' | 'portal' | 'campaign' | 'playing' | 'editor' | 'shamans_rift'
   >('lobby');
   const [portalInitialTab, setPortalInitialTab] = useState<PortalTabId>('main');
   const [lobbyProfile, setLobbyProfile] = useState<LobbyPlayer | null>(null);
@@ -296,6 +297,12 @@ export default function App() {
     setLoadError(null);
     setNotice(null);
     setScreen('campaign');
+  }, []);
+
+  const handleLaunchShamansRiftFromLobby = useCallback(() => {
+    setLoadError(null);
+    setNotice(null);
+    setScreen('shamans_rift');
   }, []);
 
   const handlePlayCampaignLevel = useCallback(
@@ -459,9 +466,15 @@ export default function App() {
     (player: LobbyPlayer, hut: HutRoom | null) => {
       setLoadError(null);
       const mapName = hut?.mapName || player.inGameMapName || 'Pressured Point';
-      const levelMap =
-        mapName === FIRST_LEVEL_NAME &&
-        (!hut || hut.mapPack === 'Bastion Ridge Official')
+      const isArmageddon = mapName === ARMAGEDDON_MAP_NAME;
+      const dailyDateKey = getDailyArmageddonDateKey();
+      const armageddonLevel = isArmageddon
+        ? createArmageddonChallengeLevel(dailyDateKey)
+        : null;
+      const levelMap = armageddonLevel
+        ? armageddonLevel.level
+        : mapName === FIRST_LEVEL_NAME &&
+            (!hut || hut.mapPack === 'Bastion Ridge Official')
           ? createDefaultLevelHeightmap(FIRST_LEVEL_NAME)
           : (getPublishedLevelHeightmapByName(mapName) ??
             getFirstLevelHeightmap());
@@ -470,13 +483,30 @@ export default function App() {
         generalVariant: hut
           ? getPlayerGeneralForHut(hut, player.uid)
           : undefined,
-        minActiveTribes: hut?.maxPlayers ?? 8,
-        initialTeamAlliances: hut
-          ? buildInGameTeamAlliancesForHut(hut, player.uid)
-          : undefined,
-        teamSpawnOrder: hut
-          ? buildInGameTeamSpawnOrderForHut(hut, player.uid)
-          : undefined,
+        minActiveTribes: isArmageddon ? 8 : (hut?.maxPlayers ?? 8),
+        initialTeamAlliances: isArmageddon
+          ? { 1: 1, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1 }
+          : hut
+            ? buildInGameTeamAlliancesForHut(hut, player.uid)
+            : undefined,
+        teamSpawnOrder: isArmageddon
+          ? undefined
+          : hut
+            ? buildInGameTeamSpawnOrderForHut(hut, player.uid)
+            : undefined,
+        armageddonChallenge: armageddonLevel
+          ? {
+              dateKey: dailyDateKey,
+              seed: getDailyArmageddonSeed(dailyDateKey),
+              seedCode: formatArmageddonSeedCode(
+                getDailyArmageddonSeed(dailyDateKey),
+              ),
+              squadSize: Math.max(1, Math.min(8, hut?.playerCount ?? 1)),
+              squadNames: [player.displayName],
+              templePos: armageddonLevel.templePos,
+              durationSeconds: ARMAGEDDON_DURATION_SECONDS,
+            }
+          : null,
         spectatorMode: true,
       };
       setSpectatorInfo({ playerName: player.displayName, mapName });
@@ -1277,6 +1307,7 @@ export default function App() {
           onLaunchGame={handleLaunchMultiplayerGame}
           onSpectatePlayer={handleSpectatePlayer}
           onLaunchSinglePlayer={handleLaunchSinglePlayerFromLobby}
+          onLaunchShamansRift={handleLaunchShamansRiftFromLobby}
           onOpenLevelEditor={handleOpenLevelEditor}
           onOpenCommunitySite={handleOpenCommunitySite}
           onProfileSync={handleProfileSync}
@@ -1292,6 +1323,14 @@ export default function App() {
           loadError={loadError}
           onDismissError={handleDismissError}
         />
+      </ErrorBoundary>
+    );
+  }
+
+  if (screen === 'shamans_rift') {
+    return (
+      <ErrorBoundary onReset={() => setScreen('lobby')}>
+        <ShamansRiftView onExit={() => setScreen('lobby')} />
       </ErrorBoundary>
     );
   }

@@ -415,7 +415,7 @@
         },
         "completedWorldNumbers": {
           "type": "array",
-          "description": "Bounded list of completed campaign world numbers (1..25, max 25 items)."
+          "description": "Bounded list of completed campaign world numbers (1..1000, max 128 items)."
         },
         "aiTrainingRuns": {
           "type": "integer",
@@ -543,6 +543,7 @@
         "clanTag": { "type": "string", "minLength": 0, "maxLength": 5 },
         "wins": { "type": "integer" },
         "losses": { "type": "integer" },
+        "gamesPlayed": { "type": "integer" },
         "clanWins": { "type": "integer" },
         "clanLosses": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }

@@ -659,10 +659,16 @@ export function createPlanetBridge(
     if (active) {
       // Free the engine camera from the flat RTS camera so left-drag rotates
       // the whole planet and the player can scout enemy activity.
+      const focus = camControllerRef?.getFocusPosition();
+      if (focus) {
+        flatToDir(focus.x, focus.z, _dir);
+      } else {
+        _dir.set(0.2, 1, 0.2).normalize();
+      }
       engine.setCameraMode('orbit');
       engine.setExternalCameraDrive(false);
       engine.setRtsMode(false);
-      engine.focusCameraOnDir(new THREE.Vector3(0.2, 1, 0.2).normalize(), 3.6, 0.18);
+      engine.focusCameraOnDir(_dir, 1.12, 0.16);
     } else {
       engine.setRtsMode(true);
       engine.setExternalCameraDrive(true);

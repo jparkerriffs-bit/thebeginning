@@ -476,7 +476,9 @@ export function createKnightManager(
   const warriorAtlas = createSpecialistSpriteAtlas('warrior', visualTeam);
   const firewarriorAtlas = createSpecialistSpriteAtlas('firewarrior', visualTeam);
   const usesFullTeam1BraveSheet = (k: KnightState) =>
-    visualTeam === 1 && k.role === 'knight' && !k.ghostGeneral;
+    (visualTeam === 1 || visualTeam === 3 || visualTeam === 4) &&
+    k.role === 'knight' &&
+    !k.ghostGeneral;
   const getAnimationFrameCount = (
     k: KnightState,
     state: KnightAnimState,

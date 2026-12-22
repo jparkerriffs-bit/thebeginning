@@ -35,6 +35,9 @@ const ATLAS_ROWS = 16;
 const BOTTOM_PAD = 2;
 
 export const TEAM2_KNIGHT_SHEET_URL = '/assets/aistudio/Knights_Sheet__1__8700c11c.png';
+/** Team 1 (Blue Water Shaman) HD tribe sheet for rival teams swapped to Blue. */
+const TEAM1_KNIGHT_SHEET_URL =
+  '/assets/aistudio/blue_shaman_knights_hd2x_spritesheet.png';
 /** Team 3 (Sunlight Wizard) ships its own HD tribe sheet, so it needs no palette remap. */
 const TEAM3_KNIGHT_SHEET_URL =
   '/assets/aistudio/yellow_shaman_knights_hd2x_spritesheet.png';
@@ -333,6 +336,7 @@ const ENEMY_KNIGHT_RECTS: Record<
 export interface EnemyKnightSpriteFrameCache {
   lastSlot: number;
   lastFlip: boolean;
+  lastVersion?: number;
 }
 
 export interface EnemyKnightSpriteAtlas {
@@ -490,14 +494,15 @@ export function getKnightPaletteForTeam(
   return null;
 }
 
-const DEDICATED_SHEET_BY_TEAM: Partial<Record<RivalKnightTeamId, string>> = {
+const DEDICATED_SHEET_BY_TEAM: Partial<Record<1 | RivalKnightTeamId, string>> = {
+  1: TEAM1_KNIGHT_SHEET_URL,
   3: TEAM3_KNIGHT_SHEET_URL,
   4: TEAM4_KNIGHT_SHEET_URL,
 };
 
 /** Palette remaps for teams still sharing the legacy rival sheet. */
 const PALETTE_BY_TEAM: Partial<
-  Record<RivalKnightTeamId, Map<number, readonly [number, number, number]>>
+  Record<1 | RivalKnightTeamId, Map<number, readonly [number, number, number]>>
 > = {
   5: TEAM5_SOLAR_PALETTE,
   6: TEAM6_JADE_PALETTE,
@@ -506,7 +511,7 @@ const PALETTE_BY_TEAM: Partial<
 };
 
 export function createEnemyKnightSpriteAtlas(
-  team: RivalKnightTeamId = 2,
+  team: 1 | RivalKnightTeamId = 2,
 ): EnemyKnightSpriteAtlas {
   const dedicatedSheetUrl = DEDICATED_SHEET_BY_TEAM[team];
   // Tribe sheets are exported at ~2x, so they need 2x cells to keep the same
@@ -557,6 +562,7 @@ export function createEnemyKnightSpriteAtlas(
   });
 
   let stateSlots = buildStateSlots(ENEMY_KNIGHT_RECTS);
+  let atlasVersion = 0;
 
   const paletteMap = dedicatedSheetUrl ? null : (PALETTE_BY_TEAM[team] ?? null);
 
@@ -564,6 +570,9 @@ export function createEnemyKnightSpriteAtlas(
 
   const sheetImg = new Image();
   sheetImg.decoding = 'async';
+  sheetImg.onerror = () => {
+    console.error(`Failed to load rival Knight sprite sheet: ${sheetImg.src}`);
+  };
   sheetImg.onload = () => {
     if (disposed || !ctx) return;
     if (dedicatedSheetUrl) {
@@ -572,6 +581,7 @@ export function createEnemyKnightSpriteAtlas(
       stateSlots = buildStateSlots(
         buildKnightSheetRects(extractKnightSheetRows(sheetImg)),
       );
+      atlasVersion++;
     }
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = false;
@@ -638,9 +648,16 @@ export function createEnemyKnightSpriteAtlas(
     // Source sprites for dirs 1..3 naturally face RIGHT (SE, E, NE),
     // matching computeEnemyCameraFacing which passes flipX=false when facing RIGHT and flipX=true when facing LEFT.
     const shouldFlip = dir > 0 && dir < 4 && flipX;
-    if (slot === cache.lastSlot && shouldFlip === cache.lastFlip) return;
+    if (
+      slot === cache.lastSlot &&
+      shouldFlip === cache.lastFlip &&
+      cache.lastVersion === atlasVersion
+    ) {
+      return;
+    }
     cache.lastSlot = slot;
     cache.lastFlip = shouldFlip;
+    cache.lastVersion = atlasVersion;
 
     const col = slot % ATLAS_COLS;
     const row = Math.floor(slot / ATLAS_COLS);
