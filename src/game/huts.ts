@@ -4010,10 +4010,19 @@ export function createHutSystem(
 
     group.add(hutGroup);
 
-    const doorDist =
-      kind === 'firewarrior_hut'
-        ? FIREWARRIOR_HUT_FOOTPRINT_WORLD / 2 + 0.75
-        : HUT_FOOTPRINT_WORLD / 2 + 0.65;
+    // Stage-0 construction uses procedural footings at the back of the footprint.
+    // Completed buildings (stage 1+) use 3DS models whose actual front door differs.
+    const isHutOrWarrior = kind === 'hut' || kind === 'warrior_hut';
+    const isFirewarrior = kind === 'firewarrior_hut';
+    const isTower = kind === 'guard_tower';
+    const hasModel = hasSuppliedBuildingModel(kind, 1, 1);
+    // Measured 3DS model front Z extents from building center:
+    // hut1/2/3: 1.25, warrior_train: 1.25, fw_train: 1.57, tower: 0.73
+    const modelFrontZ = isFirewarrior ? 1.57 : isTower ? 0.73 : 1.25;
+    const proceduralFrontZ = isFirewarrior
+      ? FIREWARRIOR_HUT_FOOTPRINT_WORLD / 2 + 0.75
+      : HUT_FOOTPRINT_WORLD / 2 + 0.65;
+    const doorDist = hasModel ? modelFrontZ : proceduralFrontZ;
     const doorPosition = isRotatableFrontKind
       ? new THREE.Vector3(
           sx + Math.sin(facingYaw) * doorDist,
@@ -4021,8 +4030,8 @@ export function createHutSystem(
           sz + Math.cos(facingYaw) * doorDist,
         )
       : orientation === 'horizontal'
-        ? new THREE.Vector3(sx, y, sz + 1.8)
-        : new THREE.Vector3(sx + 1.8, y, sz);
+        ? new THREE.Vector3(sx, y, sz + doorDist)
+        : new THREE.Vector3(sx + doorDist, y, sz);
 
     const maxWoodHp = computeMaxWoodHp(kind, 0, woodRequired);
     const trainingRequired =
@@ -4151,11 +4160,9 @@ export function createHutSystem(
 
     group.add(hutGroup);
 
-    const doorPosition = new THREE.Vector3(
-      sx,
-      y,
-      sz + HUT_FOOTPRINT_WORLD / 2 + 0.65,
-    );
+    const hasModel = hasSuppliedBuildingModel('hut', stage, team);
+    const doorDist = hasModel ? 1.25 : HUT_FOOTPRINT_WORLD / 2 + 0.65;
+    const doorPosition = new THREE.Vector3(sx, y, sz + doorDist);
 
     const maxWoodHp = computeMaxWoodHp('hut', stage, HUT_WOOD_COST);
     const entity: HutEntity = {
@@ -4271,11 +4278,9 @@ export function createHutSystem(
 
     group.add(hutGroup);
 
-    const doorPosition = new THREE.Vector3(
-      sx,
-      y,
-      sz + HUT_FOOTPRINT_WORLD / 2 + 0.65,
-    );
+    const hasModel = hasSuppliedBuildingModel('guard_tower', 1, team);
+    const doorDist = hasModel ? 0.73 : HUT_FOOTPRINT_WORLD / 2 + 0.65;
+    const doorPosition = new THREE.Vector3(sx, y, sz + doorDist);
     const maxWoodHp = computeMaxWoodHp('guard_tower', 1, GUARD_TOWER_WOOD_COST);
     const entity: HutEntity = {
       id,
@@ -4469,14 +4474,15 @@ export function createHutSystem(
         : kind === 'firewarrior_hut'
           ? FIREWARRIOR_TRAIN_MANA_COST
           : 0;
-    const doorPosition = new THREE.Vector3(
-      sx,
-      y,
-      sz +
-        (kind === 'firewarrior_hut'
-          ? FIREWARRIOR_HUT_FOOTPRINT_WORLD / 2 + 0.75
-          : HUT_FOOTPRINT_WORLD / 2 + 0.65),
-    );
+    const hasModel = hasSuppliedBuildingModel(kind, 1, 1);
+    const isFirewarrior = kind === 'firewarrior_hut';
+    const isTower = kind === 'guard_tower';
+    const modelFrontZ = isFirewarrior ? 1.57 : isTower ? 0.73 : 1.25;
+    const proceduralFrontZ = isFirewarrior
+      ? FIREWARRIOR_HUT_FOOTPRINT_WORLD / 2 + 0.75
+      : HUT_FOOTPRINT_WORLD / 2 + 0.65;
+    const doorDist = hasModel ? modelFrontZ : proceduralFrontZ;
+    const doorPosition = new THREE.Vector3(sx, y, sz + doorDist);
     const maxWoodHp = computeMaxWoodHp(kind, 0, woodRequired);
 
     const entity: HutEntity = {
