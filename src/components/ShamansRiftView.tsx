@@ -190,7 +190,10 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
     engineRef.current?.panCameraTo(wx, wz);
   };
 
-  const handleSpellClick = (id: RiftSpellId) => {
+  const handleSpellClick = (id: RiftSpellId, event: React.MouseEvent<HTMLButtonElement>) => {
+    // Blur so the button keeps no keyboard focus: no hotkeys, and Space/E/Q
+    // can never re-trigger (re-select) the spell.
+    event.currentTarget.blur();
     engineRef.current?.selectSpell(id);
   };
 
@@ -421,7 +424,7 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
               >
                 <div>
                   <div className="font-semibold text-teal-200">The Swamp Altar</div>
-                  <div className="text-[10px] text-slate-400">Tidal Surge + Fire Waves</div>
+                  <div className="text-[10px] text-slate-400">Elder Dragon · Tidal Surge + Fire Waves</div>
                 </div>
                 <span className="font-mono-data tabular-nums text-xs font-bold text-teal-300">
                   {hud.objectives.swampAltar.alive
@@ -612,8 +615,8 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                       key={sp.id}
                       type="button"
                       disabled={isRelicLocked}
-                      onClick={() => handleSpellClick(sp.id)}
-                      title={`${sp.name} [${sp.hotkey}] — ${sp.shortDesc}`}
+                      onClick={(e) => handleSpellClick(sp.id, e)}
+                      title={`${sp.name} — ${sp.shortDesc}`}
                       className={`relative flex flex-col justify-between overflow-hidden rounded-md border px-2 py-1.5 text-left transition-all cursor-pointer disabled:cursor-not-allowed ${
                         isSelected
                           ? 'border-sky-300 bg-sky-950/90 shadow-[0_0_14px_rgba(56,189,248,0.45)]'
@@ -624,10 +627,7 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                               : 'border-white/10 bg-slate-900/70 opacity-70'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-mono-data rounded bg-black/50 px-1 py-0.5 text-[10px] font-bold text-amber-300">
-                          {sp.hotkey}
-                        </span>
+                      <div className="flex items-center justify-end gap-1">
                         <span className="font-mono-data tabular-nums text-[10px] font-semibold text-sky-300">
                           {sp.id === 'cataclysm'
                             ? sp.relicType
@@ -664,8 +664,8 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
             </div>
             <div>
               <span className="font-semibold text-white">WASD / Edge</span> Pan ·{' '}
-              <span className="font-semibold text-white">1–5</span> Spells ·{' '}
-              <span className="font-semibold text-white">Space</span> Center
+              <span className="font-semibold text-white">Space</span> Center ·{' '}
+              <span className="font-semibold text-white">Click</span> Spells
             </div>
           </div>
 

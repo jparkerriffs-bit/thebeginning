@@ -22,7 +22,6 @@ export const RIFT_SHAMAN_OPTIONS: readonly RiftShamanOption[] = [
 
 export interface RiftSpellHudItem {
   id: RiftSpellId;
-  hotkey: string;
   name: string;
   shortDesc: string;
   manaCost: number;

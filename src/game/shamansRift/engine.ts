@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEffects } from '../audio';
+import { SPELL_BY_ID } from '../constants';
 import { createRtsCameraController, RtsCameraController } from '../cameraController';
 import {
   EnemyKnightAnimState,
@@ -10,10 +11,10 @@ import {
   createEnemyKnightSpriteAtlas,
 } from '../enemyKnightSprites';
 import {
-  FireGiant3DModel,
-  animateFireGiant3DModel,
-  createFireGiant3DModel,
-} from '../fireGiantModel';
+  ElderDragon3DModel,
+  animateElderDragon3DModel,
+  createElderDragon3DModel,
+} from '../elderDragonModel';
 import {
   GeneralAnimState,
   GeneralFacingDir,
@@ -124,7 +125,6 @@ function detectSoftwareWebGL(): boolean {
 
 interface SpellConfig {
   id: RiftSpellId;
-  hotkey: string;
   name: string;
   shortDesc: string;
   manaCost: number;
@@ -164,58 +164,53 @@ const ERODE_STEP_STRENGTH = 0.145;
 const SPELL_CONFIGS: Record<RiftSpellId, SpellConfig> = {
   blast: {
     id: 'blast',
-    hotkey: '1',
     name: 'Blast',
     shortDesc: 'Homing/splash knockback orb · Parry & mid-air Blast Trick',
     manaCost: 14,
     cooldownSec: 0.8,
     castRange: 34,
     radius: 5.4,
-    ringColor: 0x38bdf8,
+    ringColor: SPELL_BY_ID.blast.colorHex,
   },
   lightning: {
     id: 'lightning',
-    hotkey: '2',
     name: 'Lightning',
     shortDesc: 'Telegraphed chain sky strike with up to 2 bounces',
     manaCost: 34,
     cooldownSec: 10.0,
     castRange: 42,
     radius: LIGHTNING_SPLASH_RADIUS,
-    ringColor: 0x67e8f9,
+    ringColor: SPELL_BY_ID.lightning.colorHex,
   },
   landbridge: {
     id: 'landbridge',
-    hotkey: '3',
     name: 'Landbridge',
     shortDesc: 'Point-to-point earthen causeway orb across water & cliffs',
     manaCost: 22,
     cooldownSec: 2.0,
     castRange: 40,
     radius: 4.2,
-    ringColor: 0x84cc16,
+    ringColor: SPELL_BY_ID.landbridge.colorHex,
   },
   erode: {
     id: 'erode',
-    hotkey: '4',
     name: 'Erode',
     shortDesc: '5s progressive weathering & ocean-floor flood',
     manaCost: 22,
     cooldownSec: 2.0,
     castRange: 46,
     radius: 10.5,
-    ringColor: 0x06b6d4,
+    ringColor: SPELL_BY_ID.erode.colorHex,
   },
   cataclysm: {
     id: 'cataclysm',
-    hotkey: '5',
     name: 'Cataclysm Relic',
     shortDesc: 'Global Volcano or Earthquake from Vault',
     manaCost: 0,
     cooldownSec: 1.5,
     castRange: 999,
     radius: 17.0,
-    ringColor: 0xf43f5e,
+    ringColor: SPELL_BY_ID.volcano.colorHex,
   },
 };
 
@@ -599,6 +594,8 @@ export class ShamansRiftEngine {
   private hasHoverPoint = false;
   private spellPreviewRing: THREE.Mesh;
   private castRangeRing: THREE.Mesh;
+  private castRangeInnerRing: THREE.Mesh;
+  private castRangeRingCurrent = 0;
   private bridgePreviewMesh: THREE.Mesh;
   private moveMarkerRing: THREE.Mesh;
   private moveMarkerLife = 0;
@@ -673,7 +670,7 @@ export class ShamansRiftEngine {
     attackCooldown: 0,
     swingAnim: 0,
     altarMesh: new THREE.Group(),
-    guardianModel: null as FireGiant3DModel | null,
+    guardianModel: null as ElderDragon3DModel | null,
     guardianGroup: new THREE.Group(),
     hpBar: null as HpBarHandle | null,
   };
@@ -832,7 +829,7 @@ export class ShamansRiftEngine {
     this.redGlowTex = createTeamSelectionGlowTexture(2);
 
     // 6. Targeting Rings & Move Marker
-    const ringGeo = new THREE.RingGeometry(0.84, 1.0, 44);
+    const ringGeo = new THREE.RingGeometry(0.75, 1.0, 32);
     ringGeo.rotateX(-Math.PI / 2);
     this.spellPreviewRing = new THREE.Mesh(
       ringGeo,
@@ -848,14 +845,16 @@ export class ShamansRiftEngine {
     this.spellPreviewRing.renderOrder = 15;
     this.scene.add(this.spellPreviewRing);
 
-    const castRangeGeo = new THREE.RingGeometry(0.985, 1.0, 64);
+    // Regular-game spell-range aura (src/game/general.ts): outer + inner rings
+    // in the spell's color around the selected General/Shaman.
+    const castRangeGeo = new THREE.RingGeometry(0.955, 1.0, 96);
     castRangeGeo.rotateX(-Math.PI / 2);
     this.castRangeRing = new THREE.Mesh(
       castRangeGeo,
       new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.36,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -863,6 +862,22 @@ export class ShamansRiftEngine {
     this.castRangeRing.visible = false;
     this.castRangeRing.renderOrder = 13;
     this.scene.add(this.castRangeRing);
+
+    const castRangeInnerGeo = new THREE.RingGeometry(0.84, 0.865, 96);
+    castRangeInnerGeo.rotateX(-Math.PI / 2);
+    this.castRangeInnerRing = new THREE.Mesh(
+      castRangeInnerGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.castRangeInnerRing.visible = false;
+    this.castRangeInnerRing.renderOrder = 13;
+    this.scene.add(this.castRangeInnerRing);
 
     const bridgeGeo = new THREE.PlaneGeometry(1, 1);
     bridgeGeo.rotateX(-Math.PI / 2);
@@ -928,6 +943,10 @@ export class ShamansRiftEngine {
   // --- Public HUD API ---
 
   selectSpell(spellId: RiftSpellId | null): void {
+    // Matches general.ts selectSpell: no arming a spell while dead or finished.
+    if (spellId !== null && (!this.blueShaman.alive || this.matchResult !== 'playing')) {
+      return;
+    }
     if (spellId === 'cataclysm' && !this.blueShaman.relic) {
       this.activeSpell = null;
       this.emitHud();
@@ -1097,6 +1116,10 @@ export class ShamansRiftEngine {
     this.activeErodeHazards = [];
     this.castRangeRing.geometry.dispose();
     (this.castRangeRing.material as THREE.Material).dispose();
+    this.castRangeInnerRing.geometry.dispose();
+    (this.castRangeInnerRing.material as THREE.Material).dispose();
+    this.swampAltar.guardianModel?.dispose();
+    this.swampAltar.guardianModel = null;
 
     this.envTarget.dispose();
     this.trees.dispose();
@@ -1300,7 +1323,7 @@ export class ShamansRiftEngine {
       this.scene.add(g);
     }
 
-    // 3. The Swamp Altar + Real Articulated 3D Giant Boss (FireGiant3DModel)
+    // 3. The Swamp Altar + Real Articulated 3D Elder Dragon Boss (ElderDragon3DModel)
     {
       const altar = this.swampAltar.altarMesh;
       const slab = new THREE.Mesh(
@@ -1328,13 +1351,14 @@ export class ShamansRiftEngine {
       altar.position.set(this.swampAltar.x, y, this.swampAltar.z);
       this.scene.add(altar);
 
-      // Authentic articulated 3D Giant Boss model from src/game/fireGiantModel.ts
-      const giant = createFireGiant3DModel(0.72);
-      this.swampAltar.guardianModel = giant;
-      this.swampAltar.guardianGroup.add(giant.root);
+      // MOBA-instance boss: the Elder Dragon (src/game/elderDragonModel.ts).
+      // The regular game's Fire Giant is untouched outside Shamans Rift.
+      const dragon = createElderDragon3DModel(0.95);
+      this.swampAltar.guardianModel = dragon;
+      this.swampAltar.guardianGroup.add(dragon.root);
 
       const hpBar = createHpBar(5.2, 0.48, 0x14b8a6);
-      hpBar.group.position.y = 8.4;
+      hpBar.group.position.y = 7.6;
       this.swampAltar.guardianGroup.add(hpBar.group);
       this.swampAltar.hpBar = hpBar;
 
@@ -1894,20 +1918,31 @@ export class ShamansRiftEngine {
     });
   }
 
+  // Matches general.ts getEffectiveSpellRange: flat spell range (Cataclysm is
+  // global), with no elevation bonus.
   private getEffectiveSpellCastRange(
-    shaman: ShamanEntity,
+    _shaman: ShamanEntity,
     spellId: RiftSpellId,
-    targetX?: number,
-    targetZ?: number,
+    _targetX?: number,
+    _targetZ?: number,
   ): number {
-    const cfg = SPELL_CONFIGS[spellId];
-    if (spellId === 'cataclysm') return cfg.castRange;
-    const refY =
-      targetX !== undefined && targetZ !== undefined
-        ? Math.max(this.terrain.waterY, this.terrain.getHeight(targetX, targetZ))
-        : this.terrain.waterY + 1.3;
-    const elevDiff = Math.max(0, shaman.y - refY);
-    return cfg.castRange + elevDiff * 1.8;
+    return SPELL_CONFIGS[spellId].castRange;
+  }
+
+  // Matches general.ts Erode/Earthquake/Volcano land validation: the target
+  // (or its immediate area) must be land/shoreline, not open water.
+  private hasLandNear(x: number, z: number, radius: number): boolean {
+    if (this.terrain.getHeight(x, z) > this.terrain.waterY + 0.15) return true;
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * Math.PI * 2;
+      if (
+        this.terrain.getHeight(x + Math.cos(ang) * radius, z + Math.sin(ang) * radius) >
+        this.terrain.waterY + 0.15
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private launchShamanAirborne(
@@ -2105,15 +2140,29 @@ export class ShamansRiftEngine {
       }
     }
 
+    // Matches general.ts tryCastActiveSpellAt: an out-of-range target never
+    // casts (the caller queues a walk-into-range pending order instead) and
+    // costs no mana/cooldown. Land-only spells reject open water.
     const effRange = this.getEffectiveSpellCastRange(shaman, spellId, tx, tz);
     const dist = Math.hypot(tx - shaman.x, tz - shaman.z);
-    let castX = tx;
-    let castZ = tz;
-    if (dist > effRange && spellId !== 'cataclysm') {
-      const ratio = effRange / dist;
-      castX = shaman.x + (tx - shaman.x) * ratio;
-      castZ = shaman.z + (tz - shaman.z) * ratio;
+    if (
+      spellId !== 'cataclysm' &&
+      !performedBlastTrick &&
+      dist > effRange + 0.25
+    ) {
+      return false;
     }
+    if (spellId === 'erode' && !this.hasLandNear(tx, tz, cfg.radius * 0.85)) {
+      return false;
+    }
+    if (
+      spellId === 'cataclysm' &&
+      this.terrain.getHeight(tx, tz) <= this.terrain.waterY + 0.3
+    ) {
+      return false;
+    }
+    const castX = tx;
+    const castZ = tz;
 
     shaman.mana -= cfg.manaCost;
     shaman.cooldowns[spellId] = cfg.cooldownSec;
@@ -3490,118 +3539,10 @@ export class ShamansRiftEngine {
       return;
     }
 
+    // Matches the regular game: a General/Shaman never shoots on its own —
+    // combat from a Shaman only happens through an explicit spell cast
+    // (player click, walk-into-range pending order, or AI spell order).
     s.attackCooldown -= dt;
-    if (s.attackCooldown <= 0) {
-      this.tryShamanAutoAttack(s);
-    }
-  }
-
-  private tryShamanAutoAttack(s: ShamanEntity): void {
-    const enemyTeam: RiftTeam = s.team === 'blue' ? 'red' : 'blue';
-    let bestDist = Infinity;
-    let targetAction: (() => void) | null = null;
-    let tx = 0;
-    let ty = 0;
-    let tz = 0;
-
-    const enemyShaman = enemyTeam === 'blue' ? this.blueShaman : this.redShaman;
-    if (enemyShaman.alive) {
-      const d = Math.hypot(enemyShaman.x - s.x, enemyShaman.z - s.z);
-      const effRange = this.getEffectiveRange(s.baseAttackRange, s.y, enemyShaman.y);
-      if (d <= effRange && d < bestDist) {
-        bestDist = d;
-        tx = enemyShaman.x;
-        ty = enemyShaman.y + 2.0;
-        tz = enemyShaman.z;
-        targetAction = () => this.damageShaman(enemyShaman, s.attackDamage, s.team);
-      }
-    }
-
-    for (const m of this.minions) {
-      if (m.team !== enemyTeam || m.hp <= 0) continue;
-      const d = Math.hypot(m.x - s.x, m.z - s.z);
-      const effRange = this.getEffectiveRange(s.baseAttackRange, s.y, m.y);
-      if (d <= effRange && d < bestDist) {
-        bestDist = d;
-        tx = m.x;
-        ty = m.y + 1.4;
-        tz = m.z;
-        targetAction = () => this.damageMinion(m, s.attackDamage, s.team);
-      }
-    }
-
-    if (this.vault.alive) {
-      const vy = this.terrain.getHeight(this.vault.x, this.vault.z);
-      const d = Math.hypot(this.vault.x - s.x, this.vault.z - s.z);
-      const effRange = this.getEffectiveRange(s.baseAttackRange, s.y, vy);
-      if (d <= effRange && d < bestDist) {
-        bestDist = d;
-        tx = this.vault.x;
-        ty = vy + 2.4;
-        tz = this.vault.z;
-        targetAction = () => this.damageVault(s.attackDamage * 1.15, s.team);
-      }
-    }
-
-    if (this.swampAltar.alive) {
-      const gy = this.terrain.getHeight(this.swampAltar.gx, this.swampAltar.gz);
-      const d = Math.hypot(this.swampAltar.gx - s.x, this.swampAltar.gz - s.z);
-      const effRange = this.getEffectiveRange(s.baseAttackRange, s.y, gy);
-      if (d <= effRange && d < bestDist) {
-        bestDist = d;
-        tx = this.swampAltar.gx;
-        ty = gy + 3.4;
-        tz = this.swampAltar.gz;
-        targetAction = () => this.damageSwampGuardian(s.attackDamage * 1.1, s.team);
-      }
-    }
-
-    for (const w of this.wildmen) {
-      if (!w.alive) continue;
-      const d = Math.hypot(w.x - s.x, w.z - s.z);
-      const effRange = this.getEffectiveRange(s.baseAttackRange, s.y, w.y);
-      if (d <= effRange && d < bestDist) {
-        bestDist = d;
-        tx = w.x;
-        ty = w.y + 1.3;
-        tz = w.z;
-        targetAction = () => this.damageWildman(w, s.attackDamage * 1.15, s.team);
-      }
-    }
-
-    for (const t of this.towers) {
-      if (!t.alive || t.team !== enemyTeam) continue;
-      const d = Math.hypot(t.x - s.x, t.z - s.z);
-      const effRange = this.getEffectiveRange(s.baseAttackRange + 1.5, s.y, t.y);
-      if (d <= effRange && d < bestDist) {
-        bestDist = d;
-        tx = t.x;
-        ty = t.y + 4.2;
-        tz = t.z;
-        targetAction = () => this.damageTower(t, s.attackDamage * 0.9, s.team);
-      }
-    }
-
-    const enemyNx = this.nexuses[enemyTeam];
-    const dNx = Math.hypot(enemyNx.x - s.x, enemyNx.z - s.z);
-    if (dNx <= this.getEffectiveRange(s.baseAttackRange + 3.2, s.y, enemyNx.y) && dNx < bestDist) {
-      tx = enemyNx.x;
-      ty = enemyNx.y + 3.8;
-      tz = enemyNx.z;
-      targetAction = () => this.damageNexus(enemyNx, s.attackDamage);
-    }
-
-    if (targetAction) {
-      s.attackCooldown = 0.88;
-      s.castAnimTimer = Math.max(s.castAnimTimer, 0.35);
-      const fLen = Math.hypot(tx - s.x, tz - s.z) || 1;
-      s.faceDirX = (tx - s.x) / fLen;
-      s.faceDirZ = (tz - s.z) / fLen;
-      const boltColor = s.team === 'blue' ? 0x38bdf8 : 0xf97316;
-      this.spawnProjectile(s.team, s.x, s.y + 2.5, s.z, tx, ty, tz, 34, boltColor, 0.42);
-      if (s.team === 'blue') this.sfx.playFirewarriorBlast();
-      targetAction();
-    }
   }
 
   private stepRedShamanAi(ai: ShamanEntity, dt: number): void {
@@ -4054,7 +3995,7 @@ export class ShamansRiftEngine {
       }
     }
 
-    // 3. Swamp Altar & Articulated Giant Boss
+    // 3. Swamp Altar & Articulated Elder Dragon Boss
     {
       const sa = this.swampAltar;
       const ay = this.terrain.getHeight(sa.x, sa.z);
@@ -4094,7 +4035,7 @@ export class ShamansRiftEngine {
         }
 
         if (sa.guardianModel) {
-          animateFireGiant3DModel(
+          animateElderDragon3DModel(
             sa.guardianModel,
             this.simTime,
             this.simTime * 2.4,
@@ -4109,7 +4050,7 @@ export class ShamansRiftEngine {
           sa.hp = sa.maxHp;
           sa.guardianGroup.visible = true;
           sa.hpBar?.setRatio(1);
-          this.pushBanner('The Swamp Guardian has awakened at the Swamp Altar!', 'gold');
+          this.pushBanner('The Elder Dragon has awakened at the Swamp Altar!', 'gold');
         }
       }
     }
@@ -4300,7 +4241,7 @@ export class ShamansRiftEngine {
       this.camCtrl.triggerShake(this.swampAltar.x, this.swampAltar.z, 1.2, 0.9);
       this.spawnBurst(this.swampAltar.x, this.terrain.waterY + 3.5, this.swampAltar.z, 0x2dd4bf, 36, 14);
       this.pushBanner(
-        `TIDAL SURGE! Sea level +0.5m — Next 3 ${team === 'blue' ? 'Blue' : 'Red'} waves upgraded to Firewarriors!`,
+        `ELDER DRAGON SLAIN! Tidal Surge — sea level +0.5m, next 3 ${team === 'blue' ? 'Blue' : 'Red'} waves upgraded to Firewarriors!`,
         'gold',
       );
     }
@@ -4692,14 +4633,28 @@ export class ShamansRiftEngine {
         this.hasHoverPoint ? this.hoverWorld.z : undefined,
       );
 
-      // Authentic main-game cast-range circle around Shaman
+      // Regular-game spell-range aura around the Shaman: outer + inner rings
+      // in the spell color, radius smoothly damped to the spell's range.
       if (this.activeSpell !== 'cataclysm') {
+        this.castRangeRingCurrent = THREE.MathUtils.damp(
+          this.castRangeRingCurrent,
+          castRange,
+          10,
+          dt,
+        );
         const cy = Math.max(this.terrain.waterY + 0.16, this.blueShaman.y + 0.22);
-        this.castRangeRing.visible = true;
-        this.castRangeRing.position.set(this.blueShaman.x, cy, this.blueShaman.z);
-        this.castRangeRing.scale.set(castRange, castRange, 1);
+        for (const ring of [this.castRangeRing, this.castRangeInnerRing]) {
+          ring.visible = true;
+          ring.position.set(this.blueShaman.x, cy, this.blueShaman.z);
+          ring.scale.set(this.castRangeRingCurrent, this.castRangeRingCurrent, 1);
+          (ring.material as THREE.MeshBasicMaterial).color.setHex(cfg.ringColor);
+        }
+        (this.castRangeRing.material as THREE.MeshBasicMaterial).opacity =
+          0.32 + Math.sin(this.simTime * 4.2) * 0.08;
+        (this.castRangeInnerRing.material as THREE.MeshBasicMaterial).opacity = 0.18;
       } else {
         this.castRangeRing.visible = false;
+        this.castRangeInnerRing.visible = false;
       }
 
       if (this.hasHoverPoint) {
@@ -4707,12 +4662,9 @@ export class ShamansRiftEngine {
           this.hoverWorld.x - this.blueShaman.x,
           this.hoverWorld.z - this.blueShaman.z,
         );
-        const outOfRange = this.activeSpell !== 'cataclysm' && hoverDist > castRange;
-        const baseColor =
-          this.activeSpell === 'blast' && this.shamanVariant !== 'blue'
-            ? 0xf97316
-            : cfg.ringColor;
-        const indicatorColor = outOfRange ? 0xef5b5b : baseColor;
+        const outOfRange =
+          this.activeSpell !== 'cataclysm' && hoverDist > castRange + 0.25;
+        const indicatorColor = outOfRange ? 0xef5b5b : cfg.ringColor;
 
         if (this.activeSpell === 'landbridge') {
           this.spellPreviewRing.visible = false;
@@ -4735,8 +4687,12 @@ export class ShamansRiftEngine {
             this.terrain.getHeight(this.hoverWorld.x, this.hoverWorld.z) + 0.3,
           );
           this.spellPreviewRing.position.set(this.hoverWorld.x, y, this.hoverWorld.z);
-          this.spellPreviewRing.scale.set(cfg.radius, cfg.radius, 1);
-          (this.spellPreviewRing.material as THREE.MeshBasicMaterial).color.setHex(indicatorColor);
+          // Regular-game cursor ring: effectRadius * 0.42, red when out of range.
+          const cursorScale = cfg.radius * 0.42;
+          this.spellPreviewRing.scale.set(cursorScale, cursorScale, 1);
+          const previewMat = this.spellPreviewRing.material as THREE.MeshBasicMaterial;
+          previewMat.color.setHex(indicatorColor);
+          previewMat.opacity = outOfRange ? 0.55 : 0.9;
         }
       } else {
         this.spellPreviewRing.visible = false;
@@ -4744,6 +4700,7 @@ export class ShamansRiftEngine {
       }
     } else {
       this.castRangeRing.visible = false;
+      this.castRangeInnerRing.visible = false;
       this.spellPreviewRing.visible = false;
       this.bridgePreviewMesh.visible = false;
     }
@@ -4847,12 +4804,9 @@ export class ShamansRiftEngine {
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key === '1') this.selectSpell('blast');
-    else if (e.key === '2') this.selectSpell('lightning');
-    else if (e.key === '3') this.selectSpell('landbridge');
-    else if (e.key === '4') this.selectSpell('erode');
-    else if (e.key === '5') this.selectSpell('cataclysm');
-    else if (e.key === 'Escape') {
+    // No spell hotkeys in the MOBA: spells are armed by clicking their HUD
+    // buttons only, so Q/E stay purely camera rotation.
+    if (e.key === 'Escape') {
       this.activeSpell = null;
       this.pendingSpellOrder = null;
       this.emitHud();
@@ -4902,7 +4856,6 @@ export class ShamansRiftEngine {
             : cfg.name;
       return {
         id,
-        hotkey: cfg.hotkey,
         name: displayName,
         shortDesc: cfg.shortDesc,
         manaCost: cfg.manaCost,
