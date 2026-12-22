@@ -4296,6 +4296,8 @@ export function createRtsEngine(
       onLoseQuarterMana: () =>
         knightManager.loseManaFraction(GENERAL_DEATH_MANA_LOSS_RATIO),
       onGainMana: (amount) => knightManager.addMana(amount),
+      getMana: () => knightManager.getTotalMana(),
+      spendMana: (amount) => knightManager.spendMana(amount),
       onConvertWildman: (wx, wz) => {
         if (knightManager.getTotalPopulation() < MAX_TRIBE_POPULATION) {
           knightManager.spawnKnightAt(wx, wz, null);
@@ -4635,12 +4637,13 @@ export function createRtsEngine(
           }
           return false;
         },
-        onFirewarriorBlast: (origin, targetPos, dummyNoDamage) => {
+        onFirewarriorBlast: (origin, targetPos, dummyNoDamage, inTower) => {
           generalSystem.launchFirewarriorBlast(
             1,
             origin,
             targetPos,
             dummyNoDamage,
+            inTower,
           );
           sfx.at(origin, () => sfx.playFirewarriorBlast());
         },

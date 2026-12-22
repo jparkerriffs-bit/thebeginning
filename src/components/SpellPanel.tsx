@@ -333,23 +333,6 @@ export function SpellPanel({
     ? containerBox.h
     : Math.round(SHEET_H * panelScale);
 
-  // Border (1.5px * 2 = 3px) subtracted for inner content box
-  const innerBoxW = Math.max(96, panelW - 3);
-  const innerBoxH = Math.max(180, panelH - 3);
-  const pad = Math.max(2, Math.round(3 * panelScale));
-  const baseGap = Math.max(2, Math.round(3 * panelScale));
-  const tileSize = Math.max(
-    24,
-    Math.floor(
-      Math.min(
-        (innerBoxW - pad * 2 - baseGap * 2) / 3,
-        (innerBoxH - pad * 2 - baseGap * 5) / 6,
-      ),
-    ),
-  );
-  const colGap = Math.max(baseGap, (innerBoxW - pad * 2 - tileSize * 3) / 2);
-  const rowGap = Math.max(baseGap, (innerBoxH - pad * 2 - tileSize * 6) / 5);
-
   const hoveredSlot = hoveredKey
     ? PANEL_SPELL_SLOTS.find((s) => s.key === hoveredKey) ?? null
     : null;
@@ -412,6 +395,8 @@ export function SpellPanel({
               'linear-gradient(180deg, rgba(4, 6, 11, 0.42) 0%, rgba(4, 6, 11, 0.6) 100%)',
           }}
         />
+        {/* CSS grid fills the whole frame edge-to-edge at any panel size */}
+        <div className="absolute inset-0 grid grid-cols-3 grid-rows-6 gap-[3px] p-[3px]">
         {PANEL_SPELL_SLOTS.map((slot, slotIdx) => {
           const spellId = slot.spellId;
           const isUnlocked = Boolean(spellId);
@@ -435,24 +420,13 @@ export function SpellPanel({
             isUnlocked && spellId !== undefined &&
             general.chargingSpellIds.includes(spellId);
 
-          const col = slotIdx % 3;
-          const row = Math.floor(slotIdx / 3);
-          const leftStyle = `${Math.round(pad + col * (tileSize + colGap))}px`;
-          const topStyle = `${Math.round(pad + row * (tileSize + rowGap))}px`;
-          const widthStyle = `${tileSize}px`;
-          const heightStyle = `${tileSize}px`;
-
           if (slot.blank) {
             return (
               <div
                 key={slot.key}
                 aria-hidden="true"
-                className="absolute"
+                className="h-full w-full min-h-0"
                 style={{
-                  left: leftStyle,
-                  top: topStyle,
-                  width: widthStyle,
-                  height: heightStyle,
                   backgroundColor: 'rgba(8, 10, 15, 0.88)',
                   backgroundImage:
                     'linear-gradient(180deg, rgba(14, 17, 24, 0.9) 0%, rgba(7, 9, 14, 0.95) 100%)',
@@ -517,15 +491,11 @@ export function SpellPanel({
                 }
               }}
               style={{
-                left: leftStyle,
-                top: topStyle,
-                width: widthStyle,
-                height: heightStyle,
-                backgroundColor: 'rgba(8, 10, 15, 0.9)',
+                backgroundColor: 'rgba(74, 72, 64, 0.95)',
                 boxShadow: tileBoxShadow,
                 forcedColorAdjust: 'none',
               }}
-              className={`absolute overflow-hidden transition-[filter,box-shadow] duration-150 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
+              className={`relative h-full w-full min-h-0 overflow-hidden transition-[filter,box-shadow] duration-150 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
                 isActive
                   ? 'z-10 cursor-pointer'
                   : isUnlocked
@@ -552,7 +522,9 @@ export function SpellPanel({
                     className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                     style={{
                       filter: iconFilter,
-                      transform: 'scale(1.04)',
+                      // Crop most of the light margin baked around each
+                      // stone slab icon so it fills its tile edge-to-edge.
+                      transform: 'scale(1.08)',
                     }}
                   />
                 ) : null}
@@ -721,6 +693,7 @@ export function SpellPanel({
             </button>
           );
         })}
+        </div>
       </div>
 
       {/* Crisp Contextual Hover Readout */}

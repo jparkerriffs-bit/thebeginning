@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import {
   animateFireball3DModel,
   createFireball3DModel,
@@ -50,6 +50,8 @@ import {
   FIREWARRIOR_BLAST_BASE_RANGE,
   FIREWARRIOR_BLAST_BUILDING_WOOD_DAMAGE,
   FIREWARRIOR_BLAST_COOLDOWN,
+  FIREWARRIOR_BLAST_DAMAGE_VS_WARRIOR,
+  FIREWARRIOR_BLAST_TOWER_UNIT_DAMAGE,
   FIREWARRIOR_BLAST_FALL_DAMAGE,
   FIREWARRIOR_BLAST_HILL_BONUS_PER_Y,
   FIREWARRIOR_BLAST_KNOCKBACK_SPEED,
@@ -419,6 +421,9 @@ export interface GeneralUpdateContext {
   ) => boolean;
   onLoseQuarterMana: () => number;
   onGainMana?: (amount: number) => void;
+  /** Classic direct casting: current tribe mana pool and spending. */
+  getMana: () => number;
+  spendMana: (amount: number) => boolean;
   onConvertWildman?: (x: number, z: number) => void;
   /** Enemy Convert impacts hypnotise nearby followers and disrupt monuments. */
   onEnemyConvertImpact?: (x: number, z: number, radius: number) => void;
@@ -572,6 +577,7 @@ export interface GeneralSystem {
     origin: THREE.Vector3,
     targetPos: THREE.Vector3,
     dummyNoDamage?: boolean,
+    inTower?: boolean,
   ) => void;
   pushEnemy: (
     enemyId: string,
@@ -903,6 +909,7 @@ interface ActiveFireball {
   hooks?: SpellCastHooks;
   earthquakeOrientation?: EarthquakeOrientation;
   dummyNoDamage?: boolean;
+  inTower?: boolean;
   castDelay?: number;
   isWaterThemed?: boolean;
 }
@@ -1163,7 +1170,7 @@ export function createGeneralSystem(
     if (!p) return true;
     if ((p.attackPercentage ?? 100) <= 0) return false;
     // max_attacks in the original data counts simultaneous attack waves,
-    // not lifetime raids — values of 0/1 mean "no cap" for our purposes.
+    // not lifetime raids â€” values of 0/1 mean "no cap" for our purposes.
     const maxAtk = p.maxAttacks ?? 0;
     return maxAtk <= 1 || aiTeamRaidCounts[team] < maxAtk;
   };
@@ -1320,7 +1327,7 @@ export function createGeneralSystem(
   });
 
   // =========================================================================
-  // 1. THE GENERAL (PLAYER AVATAR — AUTHENTIC 8-DIRECTIONAL SPRITE ATLAS)
+  // 1. THE GENERAL (PLAYER AVATAR â€” AUTHENTIC 8-DIRECTIONAL SPRITE ATLAS)
   // =========================================================================
   const generalRoot = new THREE.Group();
   worldGroup.add(generalRoot);
@@ -1455,7 +1462,7 @@ export function createGeneralSystem(
   // =========================================================================
   // 2. MYSTICAL FORCE AURA (INDICATES SELECTED SPELL'S EXACT RANGE BOUNDARY)
   // Attached directly to worldGroup & conformed to the ground so it ALWAYS sits
-  // on the terrain surface — never floating at tower elevation when garrisoned!
+  // on the terrain surface â€” never floating at tower elevation when garrisoned!
   // =========================================================================
   const extractFlatRingCoords = (geo: THREE.BufferGeometry): Float32Array => {
     const posAttr = geo.attributes.position as THREE.BufferAttribute;
@@ -1980,7 +1987,7 @@ export function createGeneralSystem(
   team4BeamCore.position.y = 7;
   team4ReincarnateBeamGroup.add(team4BeamCore);
 
-  // Teams 5–8 (Solar Warlord, Jade Oracle, Iron Dreadlord, Glacier Sovereign) reincarnation beams
+  // Teams 5â€“8 (Solar Warlord, Jade Oracle, Iron Dreadlord, Glacier Sovereign) reincarnation beams
   const extraBeamColors: Record<ExtraRivalTeamId, [number, number]> = {
     5: [0xff9d2e, 0xffe4a3],
     6: [0x22e0b4, 0xb8fff0],
@@ -2123,6 +2130,8 @@ export function createGeneralSystem(
     }
   };
   let lastGainManaCallback: ((amount: number) => void) | null = null;
+  let lastGetManaCallback: (() => number) | null = null;
+  let lastSpendManaCallback: ((amount: number) => boolean) | null = null;
   let lastExitGuardTowerCallback: ((towerId: string) => void) | null = null;
   let garrisonedTowerId: string | null = null;
   let garrisonedBuildingKind: 'guard_tower' | 'hut' | null = null;
@@ -3671,18 +3680,16 @@ export function createGeneralSystem(
   // is four per spell slot, matching the classic maximum.
   const grantSpellCharge = (spellId: SpellId): boolean => {
     const def = SPELL_BY_ID[spellId];
-    if (!def) return false;
-    const cap = Math.min(4, def.maxCharges);
-    if (spellCharges[spellId] >= cap) return false;
-    spellCharges[spellId] = Math.min(cap, spellCharges[spellId] + 1);
-    spellChargeMana[spellId] = 0;
+    if (!def || !lastGainManaCallback) return false;
+    // Classic model: a worship grant banks enough mana for one casting.
+    lastGainManaCallback(def.manaCost);
     return true;
   };
 
   const revokeSpellCharge = (spellId: SpellId): boolean => {
-    if (spellCharges[spellId] <= 0) return false;
-    spellCharges[spellId] -= 1;
-    return true;
+    const def = SPELL_BY_ID[spellId];
+    if (!def) return false;
+    return lastSpendManaCallback?.(def.manaCost) ?? false;
   };
 
   const unlockSpellCharging = (spellId: SpellId): void => {
@@ -3697,6 +3704,10 @@ export function createGeneralSystem(
       spellCooldowns[def.id] = 0;
     }
   };
+
+// Classic Populous model: one shared mana pool pays spell costs
+// directly at cast time, capped so idle tribes cannot hoard forever.
+const CLASSIC_MANA_POOL_CAP = 6000;
 
   /**
    * Computes population- and spell-cost-aware channeling efficiency for a spell:
@@ -4587,7 +4598,7 @@ export function createGeneralSystem(
       onNotice?.(
         armageddonConfig
           ? 'ARMAGEDDON CONQUERED! Fire Giant Temple toppled & Boss Tribe eliminated!'
-          : 'Team 2 eliminated! All Red Knights and the Red Wizard are gone — Victory!',
+          : 'Team 2 eliminated! All Red Knights and the Red Wizard are gone â€” Victory!',
       );
     }
   };
@@ -4868,7 +4879,7 @@ export function createGeneralSystem(
     spawnEnemy(team4GenX, team4GenZ, true, false, 0, 4);
     spawnRivalKnightsNearSpawn(4, team4SpawnPoint, RIVAL_STARTING_KNIGHTS);
 
-    // Teams 5–8 (Solar Warlord, Jade Oracle, Iron Dreadlord, Glacier Sovereign) — spawned wherever placed!
+    // Teams 5â€“8 (Solar Warlord, Jade Oracle, Iron Dreadlord, Glacier Sovereign) â€” spawned wherever placed!
     for (const tid of EXTRA_RIVAL_TEAMS) {
       const cfg = extraTeams?.[tid];
       if (!cfg) {
@@ -5713,6 +5724,7 @@ export function createGeneralSystem(
     hooks?: SpellCastHooks,
     eqOrient?: EarthquakeOrientation,
     dummyNoDamage = false,
+    inTower = false,
   ) => {
     const startPos = new THREE.Vector3(
       casterPos.x,
@@ -6121,6 +6133,7 @@ export function createGeneralSystem(
       hooks,
       earthquakeOrientation: eqOrient,
       dummyNoDamage,
+      inTower,
       castDelay: isEarthquake ? 0.34 : 0,
       isWaterThemed: isWaterSpell,
     };
@@ -6133,6 +6146,7 @@ export function createGeneralSystem(
     origin: THREE.Vector3,
     targetPos: THREE.Vector3,
     dummyNoDamage = false,
+    inTower = false,
   ) => {
     launchBlastFireball(
       casterTeam === 1 ? 'player' : 'enemy',
@@ -6147,6 +6161,7 @@ export function createGeneralSystem(
       undefined,
       undefined,
       dummyNoDamage,
+      inTower,
     );
   };
 
@@ -6227,12 +6242,10 @@ export function createGeneralSystem(
     return true;
   };
 
-  const getEffectiveSpellRange = (spellId: SpellId): number => {
-    const base = SPELL_BY_ID[spellId].range;
-    return garrisonedTowerId && garrisonedBuildingKind === 'guard_tower'
-      ? base + GENERAL_TOWER_SPELL_RANGE_BONUS
-      : base;
-  };
+  // Classic Populous: spells can be cast anywhere on the map â€” mana is
+  // the only limiter, never distance.
+  const getEffectiveSpellRange = (_spellId: SpellId): number =>
+    Number.POSITIVE_INFINITY;
 
   const exitGuardTower = (
     doorPosOverride?: THREE.Vector3,
@@ -6517,7 +6530,7 @@ export function createGeneralSystem(
       );
       lastPlayWaveHornCallback?.();
       lastNoticeCallback?.(
-        'FIRE GIANT TEMPLE TOPPLED! The Fire Giant can no longer reincarnate — finish it off!',
+        'FIRE GIANT TEMPLE TOPPLED! The Fire Giant can no longer reincarnate â€” finish it off!',
       );
       if (!hasLiveTeamGeneral(2)) {
         endGameForTeam('team2', lastNoticeCallback ?? undefined);
@@ -6575,12 +6588,7 @@ export function createGeneralSystem(
     }
 
     parriesCount++;
-    if (spellCharges.blast < SPELL_BY_ID.blast.maxCharges) {
-      spellCharges.blast = Math.min(
-        SPELL_BY_ID.blast.maxCharges,
-        spellCharges.blast + 1,
-      );
-    }
+    lastGainManaCallback?.(SPELL_BY_ID.blast.manaCost);
     spawnSpellVfx('blast_trick', fb.currentPos);
     spawnIncantationLabel(
       fb.spellKind === 'earthquake' ? 'QUAKE PARRIED!' : 'SPELL PARRIED!',
@@ -6608,12 +6616,7 @@ export function createGeneralSystem(
     activeLightningStrikes.splice(idx, 1);
 
     parriesCount++;
-    if (spellCharges.blast < SPELL_BY_ID.blast.maxCharges) {
-      spellCharges.blast = Math.min(
-        SPELL_BY_ID.blast.maxCharges,
-        spellCharges.blast + 1,
-      );
-    }
+    lastGainManaCallback?.(SPELL_BY_ID.blast.manaCost);
     spawnSpellVfx('blast_trick', reflectFrom);
     spawnIncantationLabel('LIGHTNING PARRIED!', reflectFrom, '#7ef6ff', 2.6);
     lastPlaySpellParryCallback?.();
@@ -6778,9 +6781,10 @@ export function createGeneralSystem(
     const s = terrain.sampleHeight(castPos.x, castPos.z);
     if (s) castPos.y = s.y;
 
-    // Spend 1 stored charge!
+    // Classic direct casting: pay the spell's mana cost from the pool.
+    lastSpendManaCallback?.(def.manaCost);
     spellCharges[spellId] = Math.max(0, spellCharges[spellId] - 1);
-    spellCooldowns[spellId] = def.cooldown;
+    spellCooldowns[spellId] = 0;
 
     // BLAST TRICK (Fall Damage Cancel): Casting ANY spell mid-air cancels incoming 700 fall damage!
     let blastTrickTriggered = false;
@@ -6898,12 +6902,8 @@ export function createGeneralSystem(
       const parriedNearTarget = parrySpellsNearPoint(castPos, 6.2);
       const totalParried = parriedNearSelf + parriedNearTarget;
 
-      // Lightning uses the same crisp travel delay timing as Blast
-      const castDist = Math.hypot(
-        castPos.x - generalRoot.position.x,
-        castPos.z - generalRoot.position.z,
-      );
-      const strikeDelay = Math.max(0.16, castDist / BLAST_FIREBALL_SPEED);
+      // Classic Lightning strikes instantly at the clicked point.
+      const strikeDelay = 0.05;
       queueLightningStrike(
         'player',
         launchOrigin,
@@ -6935,14 +6935,14 @@ export function createGeneralSystem(
       const spawnedMsg = hooks.onSpawnGhostArmy?.(castPos.x, castPos.z);
       notice =
         spawnedMsg ||
-        `"Tusa!" Ghost Army summoned — 6 spectral Knights materialize!`;
+        `"Tusa!" Ghost Army summoned â€” 6 spectral Knights materialize!`;
     } else if (spellId === 'tornado') {
       spawnTornadoCyclone(castPos, dx, dz, 1, hooks);
-      notice = `"Joo-wai!" Roaming Tornado unleashed — sweeping up structures along its path!`;
+      notice = `"Joo-wai!" Roaming Tornado unleashed â€” sweeping up structures along its path!`;
     } else if (spellId === 'swarm') {
       spawnSpellVfx('convert', castPos);
       spawnSwarmCloud(castPos, def.effectRadius, 1, hooks);
-      notice = `"Vunaga!" Swarm unleashed — flushing enemies out of Huts and scattering defenders!`;
+      notice = `"Vunaga!" Swarm unleashed â€” flushing enemies out of Huts and scattering defenders!`;
     } else if (spellId === 'erode') {
       // Check Earthquake + Erode combo: casting Erode onto recently fractured high ground compounds erosion!
       let comboMult = 1.0;
@@ -6981,7 +6981,7 @@ export function createGeneralSystem(
       notice =
         comboMult > 1.05
           ? `"Kwa-sa!" Earthquake + Erode combo! Fractured ground is crumbling rapidly over 5s!`
-          : `"Kwa-sa!" Erode weathering the land unevenly over 5s — foundations cracking and sinking!`;
+          : `"Kwa-sa!" Erode weathering the land unevenly over 5s â€” foundations cracking and sinking!`;
     } else if (spellId === 'flatten') {
       const flatRes = terrain.castFlatten(castPos.x, castPos.z, def.effectRadius);
       spawnSpellVfx(flatRes.bridgeCollapsed ? 'water_splash' : 'landbridge', castPos);
@@ -7092,8 +7092,8 @@ export function createGeneralSystem(
           casted: false,
           notice:
             activeSpell === 'volcano'
-              ? `Volcano ("Paarataankaa") can only be cast on land — cannot erupt in open water.`
-              : `Earthquake ("Lakaii") only affects land — cannot be cast on open water.`,
+              ? `Volcano ("Paarataankaa") can only be cast on land â€” cannot erupt in open water.`
+              : `Earthquake ("Lakaii") only affects land â€” cannot be cast on open water.`,
         };
       }
     } else if (activeSpell === 'erode') {
@@ -7116,18 +7116,17 @@ export function createGeneralSystem(
       if (!hasLandInArea) {
         return {
           casted: false,
-          notice: `Erode ("Kwa-sa") requires land or shoreline within its area — cannot erode open sea.`,
+          notice: `Erode ("Kwa-sa") requires land or shoreline within its area â€” cannot erode open sea.`,
         };
       }
     }
 
-    if (spellCharges[activeSpell] <= 0) {
-      spellChargingEnabled[activeSpell] = true;
-      const pct = Math.round((spellChargeMana[activeSpell] / def.manaCost) * 100);
+    const poolManaNow = lastGetManaCallback?.() ?? 0;
+    if (poolManaNow < def.manaCost) {
       return {
         casted: false,
         noCharges: true,
-        notice: `${def.name} has 0/${def.maxCharges} charges (${pct}% of ${def.displayManaCost.toLocaleString()} Mana).`,
+        notice: `Not enough Mana for ${def.name} â€” needs ${def.displayManaCost.toLocaleString()}, you have ${Math.round(poolManaNow * MANA_DISPLAY_MULTIPLIER).toLocaleString()}.`,
       };
     }
 
@@ -7149,28 +7148,53 @@ export function createGeneralSystem(
           return {
             casted: false,
             outOfRange: true,
-            notice: `Cannot reach target for ${def.name} — path blocked.`,
+            notice: `Cannot reach target for ${def.name} â€” path blocked.`,
           };
         }
       }
       return {
         casted: false,
         outOfRange: true,
-        notice: `Target outside ${def.name} Range ${def.rangeDisplay} — Water Shaman moving into range to cast.`,
-      };
-    }
-
-    if (spellCooldowns[activeSpell] > 0.05) {
-      return {
-        casted: false,
-        onCooldown: true,
-        notice: `${def.name} is recharging (${spellCooldowns[activeSpell].toFixed(1)}s).`,
+        notice: `Target outside ${def.name} Range ${def.rangeDisplay} â€” Water Shaman moving into range to cast.`,
       };
     }
 
     pendingSpellOrder = null;
     pendingSpellRing.visible = false;
-    return executeSpellCast(activeSpell, targetPoint, hooks, homingTarget);
+    let resolvedHoming = homingTarget;
+    if (
+      !resolvedHoming &&
+      (activeSpell === 'blast' || activeSpell === 'convert')
+    ) {
+      let bestDist = def.effectRadius;
+      let best: BlastHomingTarget | null = null;
+      for (const e of enemies.values()) {
+        if (!e.alive) continue;
+        const d = Math.hypot(
+          e.root.position.x - targetPoint.x,
+          e.root.position.z - targetPoint.z,
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          best = { kind: 'enemy', id: e.id };
+        }
+      }
+      if (!best) {
+        for (const w of wildmen.values()) {
+          if (w.hp <= 0) continue;
+          const d = Math.hypot(
+            w.root.position.x - targetPoint.x,
+            w.root.position.z - targetPoint.z,
+          );
+          if (d < bestDist) {
+            bestDist = d;
+            best = { kind: 'wildman', id: w.id };
+          }
+        }
+      }
+      resolvedHoming = best;
+    }
+    return executeSpellCast(activeSpell, targetPoint, hooks, resolvedHoming);
   };
 
   const getEnemyGeneralTitle = (team: RivalTeamId): string =>
@@ -7201,11 +7225,8 @@ export function createGeneralSystem(
     const deathPos = deadGeneral.root.position.clone();
 
     if (killerTeam === 1) {
-      const consumedDirectly =
-        status === 'alive' ? allocateSpellMana(claimedMana) : 0;
-      const overflowMana = Math.max(0, claimedMana - consumedDirectly);
-      if (overflowMana > 0) {
-        lastGainManaCallback?.(overflowMana);
+      if (status === 'alive') {
+        lastGainManaCallback?.(claimedMana);
       }
       spawnIncantationLabel(
         `+${displayClaimed.toLocaleString()} MANA!`,
@@ -7450,7 +7471,7 @@ export function createGeneralSystem(
     `Team ${team}'s ${RIVAL_TEAM_NAMES[team].genLabel}`;
 
   /**
-   * Jörmungandr coastal fire-breath sweep: kills followers and Wildmen caught on
+   * JÃ¶rmungandr coastal fire-breath sweep: kills followers and Wildmen caught on
    * the burning shoreline and scorches / kills Generals standing in the fire.
    */
   const handleJormungandFireImpact = (
@@ -7468,7 +7489,7 @@ export function createGeneralSystem(
     let generalsKilled = 0;
     let playerGeneralKilled = false;
 
-    // 1. Player General caught in Jörmungandr's dragonfire on the shore
+    // 1. Player General caught in JÃ¶rmungandr's dragonfire on the shore
     if (status === 'alive') {
       const dx = generalRoot.position.x - worldX;
       const dz = generalRoot.position.z - worldZ;
@@ -7491,7 +7512,7 @@ export function createGeneralSystem(
           reincarnateBeamGroup.visible = true;
           lastPlayDeathCallback?.();
           lastNoticeCallback?.(
-            'Jörmungandr’s sky fire incinerated your Water Shaman!',
+            'JÃ¶rmungandrâ€™s sky fire incinerated your Water Shaman!',
           );
         } else {
           triggerGeneralScream(true);
@@ -7529,7 +7550,7 @@ export function createGeneralSystem(
         if (enemy.isGeneral) {
           generalsKilled++;
           lastNoticeCallback?.(
-            `Jörmungandr’s sky fire slew the ${getTeamLabel(enemy.team)}!`,
+            `JÃ¶rmungandrâ€™s sky fire slew the ${getTeamLabel(enemy.team)}!`,
           );
         } else {
           enemyFollowersKilled++;
@@ -7725,7 +7746,7 @@ export function createGeneralSystem(
     } else {
       endGameForTeam('team1');
       context.onNotice(
-        `${fallPrefix} All Team 1 Knights and the Water Shaman are gone — Game Over.`,
+        `${fallPrefix} All Team 1 Knights and the Water Shaman are gone â€” Game Over.`,
       );
     }
   };
@@ -7743,6 +7764,8 @@ export function createGeneralSystem(
     lastPlayDeathCallback = context.onPlayDeath;
     lastPlayGeneralScreamCallback = context.onPlayGeneralScream ?? null;
     lastGainManaCallback = context.onGainMana ?? null;
+    lastGetManaCallback = context.getMana;
+    lastSpendManaCallback = context.spendMana;
     lastExitGuardTowerCallback = context.onGeneralExitGuardTower ?? null;
     lastPlaySpellParryCallback = context.onPlaySpellParry ?? null;
     lastPlayCounterSculptCallback = context.onPlayCounterSculpt ?? null;
@@ -8034,8 +8057,10 @@ export function createGeneralSystem(
     lastFollowerManaPerMinute = context.followerManaRatePerMinute;
     lastManaPerMinute = lastGeneralManaPerMinute + lastFollowerManaPerMinute;
 
-    const activeChargingSpells = generalAlive ? getChargingSpellIds() : [];
-    const hasSpellDemand = activeChargingSpells.length > 0;
+    // Classic Populous: generated mana banks into the tribe pool (capped);
+    // spells pay their cost from the pool at cast time. Training huts keep
+    // their flow share (50/50 while both are active, as before).
+    const hasSpellDemand = generalAlive;
     const hasTrainingDemand = context.activeTrainingHutCount > 0;
 
     for (const def of SPELL_DEFINITIONS) {
@@ -8063,34 +8088,27 @@ export function createGeneralSystem(
         lastSpellManaSharePct = 0;
         lastTrainingManaSharePct = 100;
       }
+      let bankedPerMin = 0;
       if (spellManaShare > 0) {
-        allocateSpellMana(spellManaShare, lastManaPerMinute);
+        const room = Math.max(0, CLASSIC_MANA_POOL_CAP - context.getMana());
+        const banked = Math.min(spellManaShare, room);
+        if (banked > 0) context.onGainMana?.(banked);
+        bankedPerMin = dt > 0 ? (banked * 60) / dt : 0;
       }
       if (trainingManaShare > 0) {
         context.onAllocateTrainingMana(trainingManaShare);
       }
 
-      // Exact Even Sub-Division across active charging spells & active training huts
-      const spellPoolPerMin =
-        lastManaPerMinute * (lastSpellManaSharePct / 100);
       const trainingPoolPerMin =
         lastManaPerMinute * (lastTrainingManaSharePct / 100);
-      let effectiveSpellFlowPerMin = 0;
-      if (activeChargingSpells.length > 0) {
-        const equalSharePerMin = spellPoolPerMin / activeChargingSpells.length;
-        for (const sid of activeChargingSpells) {
-          lastSpellChargeRatesPerMinute[sid] = equalSharePerMin;
-          effectiveSpellFlowPerMin += equalSharePerMin;
-        }
-      }
-      lastSpellManaUsedPerMinute = effectiveSpellFlowPerMin;
+      lastSpellManaUsedPerMinute = bankedPerMin;
       lastTrainingManaUsedPerMinute = hasTrainingDemand ? trainingPoolPerMin : 0;
       lastManaUsedPerMinute =
         lastSpellManaUsedPerMinute + lastTrainingManaUsedPerMinute;
       lastManaStrainRatio = 0;
       lastManaWasted = false;
     } else {
-      // Neither spells nor training huts are active -> mana is wasted
+      // General dead and no training huts active -> generated mana is wasted
       lastSpellManaSharePct = 0;
       lastTrainingManaSharePct = 0;
       lastSpellManaUsedPerMinute = 0;
@@ -8100,10 +8118,19 @@ export function createGeneralSystem(
       lastManaWasted = true;
     }
 
-    // Tick spell cooldowns & animation timers
-    for (const def of SPELL_DEFINITIONS) {
-      if (spellCooldowns[def.id] > 0) {
-        spellCooldowns[def.id] = Math.max(0, spellCooldowns[def.id] - dt);
+    // Classic charge mirror: HUD charges show how many castings of each
+    // spell the current mana pool affords (capped at maxCharges). No
+    // cooldowns â€” the pool itself is the limiter.
+    {
+      const poolManaNow = context.getMana();
+      for (const def of SPELL_DEFINITIONS) {
+        const affordable = Math.floor(poolManaNow / def.manaCost);
+        spellCharges[def.id] = Math.min(def.maxCharges, affordable);
+        spellChargeMana[def.id] =
+          spellCharges[def.id] >= def.maxCharges
+            ? def.manaCost
+            : poolManaNow % def.manaCost;
+        spellCooldowns[def.id] = 0;
       }
     }
     castAnimTimer = Math.max(0, castAnimTimer - dt);
@@ -8217,7 +8244,7 @@ export function createGeneralSystem(
                 );
               }
             } else if (wasCancelled) {
-              context.onNotice('Blast Trick landed safely — 0 fall damage!');
+              context.onNotice('Blast Trick landed safely â€” 0 fall damage!');
             }
           }
         }
@@ -8326,8 +8353,8 @@ export function createGeneralSystem(
                 syncGeneralSample();
                 context.onNotice(
                   enteredKind === 'hut'
-                    ? 'Water Shaman entered Hut — casting spells safely from cover!'
-                    : 'Water Shaman entered Guard Tower — spell casting range increased!',
+                    ? 'Water Shaman entered Hut â€” casting spells safely from cover!'
+                    : 'Water Shaman entered Guard Tower â€” spell casting range increased!',
                 );
               } else {
                 pendingEnterTower = null;
@@ -8362,7 +8389,7 @@ export function createGeneralSystem(
             if (swarmCount >= HUT_SWARM_ENEMY_COUNT) {
               exitGuardTower(undefined, true);
               context.onNotice(
-                'Enemies swarmed your Hut — Water Shaman forced out into the open!',
+                'Enemies swarmed your Hut â€” Water Shaman forced out into the open!',
               );
             } else {
               generalRoot.position.copy(garrisonedTowerPos);
@@ -8445,7 +8472,7 @@ export function createGeneralSystem(
                 pendingSpellOrder = null;
                 pendingSpellRing.visible = false;
                 context.onNotice(
-                  `Target is unreachable — outside ${def.name} Range ${def.rangeDisplay}.`,
+                  `Target is unreachable â€” outside ${def.name} Range ${def.rangeDisplay}.`,
                 );
               }
             } else if (order.homingTarget && order.repathTimer <= 0) {
@@ -8626,9 +8653,9 @@ export function createGeneralSystem(
         }
         hoverRing.visible = hovered && !selected && !garrisonedTowerId;
 
-        // Mystical Force Spell Range Aura around the General — ALWAYS projected on the ground
+        // Mystical Force Spell Range Aura around the General â€” ALWAYS projected on the ground
         // surface (even when garrisoned high atop a Guard Tower or airborne from Blast!)
-        if (activeSpell) {
+        if (activeSpell && Number.isFinite(getEffectiveSpellRange(activeSpell))) {
           setSpellAuraVisible(true);
           auraCurrentRadius = THREE.MathUtils.damp(
             auraCurrentRadius,
@@ -9137,7 +9164,7 @@ export function createGeneralSystem(
       }
     }
 
-    // Teams 5–8 General Reincarnation at each active tribe's Spawn Area
+    // Teams 5â€“8 General Reincarnation at each active tribe's Spawn Area
     for (const tid of EXTRA_RIVAL_TEAMS) {
       const slot = extraReincarnateBeams[tid];
       if (!slot.active || !slot.reincarnating) continue;
@@ -10537,7 +10564,7 @@ export function createGeneralSystem(
 
         // Smart Earthquake Target Selection:
         // Put Earthquakes INSIDE enemy bases (clusters of Huts / Training Huts),
-        // NOT on isolated Guard Towers — unless there are many Guard Towers garrisoned with Firewarriors!
+        // NOT on isolated Guard Towers â€” unless there are many Guard Towers garrisoned with Firewarriors!
         let bestEarthquakeBldg: AiBuildingInfo | null = null;
         let bestEarthquakeScore = 0;
         let nearHostileBldg: AiBuildingInfo | null = null;
@@ -10621,7 +10648,7 @@ export function createGeneralSystem(
           }
         }
 
-        // 1. EARTHQUAKE ("Lakaii!") — cast inside enemy bases (Huts/Training Huts) or dense Firewarrior tower nests!
+        // 1. EARTHQUAKE ("Lakaii!") â€” cast inside enemy bases (Huts/Training Huts) or dense Firewarrior tower nests!
         const hasBaseQuakeTarget = Boolean(bestEarthquakeBldg);
         const hasDenseArmyTarget = Boolean(
           targetPos &&
@@ -10665,7 +10692,7 @@ export function createGeneralSystem(
             aiEqOri,
           );
         } else if (
-          // 2. LIGHTNING ("Shoka!") — long-range strike on enemy General, troops, or buildings!
+          // 2. LIGHTNING ("Shoka!") â€” long-range strike on enemy General, troops, or buildings!
           canAttackNow &&
           e.aiSpellCharges.lightning >= 1 &&
           e.lightningCooldown <= 0 &&
@@ -10713,7 +10740,7 @@ export function createGeneralSystem(
             e.team,
           );
         } else if (
-          // 3. BLAST ("Ta-ka!") — fast tactical fireball to knock foes back or drown them!
+          // 3. BLAST ("Ta-ka!") â€” fast tactical fireball to knock foes back or drown them!
           canAttackNow &&
           e.aiSpellCharges.blast >= 1 &&
           e.blastCooldown <= 0 &&
@@ -11280,7 +11307,7 @@ export function createGeneralSystem(
             }
           }
         } else {
-          // AI Knight (Builder) — Human-Like Sustainable Wood Farming, Row-Grid Building & Fast 199-Pop Boom!
+          // AI Knight (Builder) â€” Human-Like Sustainable Wood Farming, Row-Grid Building & Fast 199-Pop Boom!
           const runAiWoodHarvest = (worker: EnemyEntity): boolean => {
             if (!context.findNearestWoodSource) return false;
             if (!worker.targetWoodId || !worker.targetWoodPos || !worker.targetWoodKind) {
@@ -12614,9 +12641,14 @@ export function createGeneralSystem(
               d,
             );
             enemy.lastAttackerTeam = casterTeam;
+            // Original: SW_BLAST_DAMAGE=100, SW_BLAST_DAMAGE_TOWER=400, SW_BLAST_DAMAGE_WARR=5
+            const baseFwDmg = fb.inTower ? FIREWARRIOR_BLAST_TOWER_UNIT_DAMAGE : FIREWARRIOR_BLAST_UNIT_DAMAGE;
+            const roleAdjusted = enemy.role === 'warrior'
+              ? Math.min(baseFwDmg, FIREWARRIOR_BLAST_DAMAGE_VS_WARRIOR)
+              : baseFwDmg;
             const fwDmg = isFireGiantBoss(enemy)
-              ? FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff * 0.6
-              : FIREWARRIOR_BLAST_UNIT_DAMAGE * falloff;
+              ? roleAdjusted * falloff * 0.6
+              : roleAdjusted * falloff;
             const diedDirect = damageEnemy(enemy.id, fwDmg, casterTeam);
             if (!diedDirect) {
               launchEnemyAirborne(
@@ -13418,7 +13450,7 @@ export function createGeneralSystem(
         }
         // Caster General is completely immune! Surrounding followers & enemies take the strike.
 
-        // 1. Opposing Enemies (skip allied tribes) — direct hit if within kill radius OR inside the struck grid tile!
+        // 1. Opposing Enemies (skip allied tribes) â€” direct hit if within kill radius OR inside the struck grid tile!
         for (const enemy of Array.from(enemies.values())) {
           if (!enemy.alive || allyTeams[enemy.team]) continue;
           const dx = enemy.root.position.x - impactPos.x;
@@ -14522,7 +14554,7 @@ export function createGeneralSystem(
 
       if (tor.damageTick >= 0.45) {
         tor.damageTick = 0;
-        // Authentic Populous: Tornado is indiscriminate — tears up ANY buildings, uproots trees, and flings ALL units!
+        // Authentic Populous: Tornado is indiscriminate â€” tears up ANY buildings, uproots trees, and flings ALL units!
         tor.hooks.onDamageBuildingsInRadius?.(
           tor.pos.x,
           tor.pos.z,
@@ -14617,7 +14649,7 @@ export function createGeneralSystem(
       }
     }
 
-    // Update active Swarm clouds ("Vunaga!" — non-lethal Populous panic: flushes huts/towers, interrupts & scatters units)
+    // Update active Swarm clouds ("Vunaga!" â€” non-lethal Populous panic: flushes huts/towers, interrupts & scatters units)
     for (let i = activeSwarmHazards.length - 1; i >= 0; i--) {
       const sw = activeSwarmHazards[i];
       sw.age += dt;
@@ -15965,3 +15997,4 @@ export function createGeneralSystem(
     dispose,
   };
 }
+

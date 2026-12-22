@@ -394,14 +394,18 @@ export const Minimap: React.FC<MinimapProps> = ({
         style={{ width: `${mapWidth}px`, height: `${mapHeight}px` }}
         className="block cursor-crosshair"
       />
-      {/* Stone tablet cover frame (segmented stone bars + meander corners) */}
-      <StoneMinimapFrame />
-      <span
-        className="pointer-events-none absolute text-[9px] font-semibold tracking-wider text-white/70 uppercase"
-        style={{ left: '11%', top: '12.5%' }}
-      >
-        N
-      </span>
+      {/* Floating minimaps keep the CSS stone frame; docked minimaps use
+          the minimapcover.png artwork behind the canvas (which has its
+          own baked-in N), so no overlay is drawn for them. */}
+      {!docked && <StoneMinimapFrame />}
+      {!docked && (
+        <span
+          className="pointer-events-none absolute text-[9px] font-semibold tracking-wider text-white/70 uppercase"
+          style={{ left: '11%', top: '12.5%' }}
+        >
+          N
+        </span>
+      )}
     </div>
   );
 };

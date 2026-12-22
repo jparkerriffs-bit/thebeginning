@@ -3,11 +3,26 @@ import {
   BLAST_GRAVITY,
   computeCombatDamage,
   ENEMY_WEAK_SCALE,
+  FIREWARRIOR_FIGHT_DAMAGE,
+  KNIGHT_FIGHT_DAMAGE,
+  KNIGHT_MOVE_SPEED,
+  PREACHER_ATTACK_COOLDOWN,
+  PREACHER_FIGHT_DAMAGE,
+  PREACHER_MAX_HP,
+  PREACHER_MOVE_SPEED,
+  PREACHER_ROLE_DESCRIPTION,
+  SPY_ATTACK_COOLDOWN,
+  SPY_FIGHT_DAMAGE,
+  SPY_MAX_HP,
+  SPY_MOVE_SPEED,
+  SPY_ROLE_DESCRIPTION,
+  WARRIOR_FIGHT_DAMAGE,
   FIREWARRIOR_ACTIVE_MANA_PER_MINUTE,
   FIREWARRIOR_ACTIVE_MANA_RATE,
   FIREWARRIOR_ATTACK_COOLDOWN,
   FIREWARRIOR_BLAST_BASE_RANGE,
   FIREWARRIOR_BLAST_COOLDOWN,
+  FIREWARRIOR_BLAST_TOWER_COOLDOWN,
   FIREWARRIOR_BLAST_HILL_BONUS_PER_Y,
   FIREWARRIOR_BLAST_MAX_HILL_BONUS,
   FIREWARRIOR_BLAST_TOWER_BONUS,
@@ -122,7 +137,7 @@ export interface KnightAirborneState {
   fromHostileBlast: boolean;
 }
 
-export type GhostUnitKind = 'knight' | 'warrior' | 'firewarrior' | 'general';
+export type GhostUnitKind = 'knight' | 'warrior' | 'firewarrior' | 'preacher' | 'spy' | 'general';
 
 export interface KnightState {
   id: string;
@@ -274,6 +289,7 @@ export interface KnightGuardContext {
     origin: THREE.Vector3,
     targetPos: THREE.Vector3,
     dummyNoDamage?: boolean,
+    inTower?: boolean,
   ) => void;
   onThreeBellAlarm?: (towerId: string) => void;
   onPlayPunch?: (worldPos: THREE.Vector3) => void;
@@ -601,59 +617,55 @@ export function createKnightManager(
   };
 
   const getRoleMaxHp = (role: FollowerRole): number =>
-    role === 'warrior'
-      ? WARRIOR_MAX_HP
-      : role === 'firewarrior'
-        ? FIREWARRIOR_MAX_HP
-        : KNIGHT_MAX_HP;
-  const getRoleStrength = (role: FollowerRole): number =>
-    role === 'warrior'
-      ? WARRIOR_STRENGTH
-      : role === 'firewarrior'
-        ? FIREWARRIOR_STRENGTH
-        : KNIGHT_STRENGTH;
+    role === 'warrior' ? WARRIOR_MAX_HP
+    : role === 'firewarrior' ? FIREWARRIOR_MAX_HP
+    : role === 'preacher' ? PREACHER_MAX_HP
+    : role === 'spy' ? SPY_MAX_HP
+    : KNIGHT_MAX_HP;
+  // Original combat uses FIGHT_DAMAGE per role (constant.dat). We expose it as strength.
+  const getRoleFightDamage = (role: FollowerRole): number =>
+    role === 'warrior' ? WARRIOR_FIGHT_DAMAGE
+    : role === 'firewarrior' ? FIREWARRIOR_FIGHT_DAMAGE
+    : role === 'preacher' ? PREACHER_FIGHT_DAMAGE
+    : role === 'spy' ? SPY_FIGHT_DAMAGE
+    : KNIGHT_FIGHT_DAMAGE;
+  const getRoleStrength = (role: FollowerRole): number => getRoleFightDamage(role);
   const getRoleWeakScale = (role: FollowerRole): number =>
-    role === 'warrior'
-      ? WARRIOR_WEAK_SCALE
-      : role === 'firewarrior'
-        ? FIREWARRIOR_WEAK_SCALE
-        : KNIGHT_WEAK_SCALE;
+    role === 'warrior' ? WARRIOR_WEAK_SCALE
+    : role === 'firewarrior' ? FIREWARRIOR_WEAK_SCALE
+    : 2;
   const getRoleMoveSpeed = (role: FollowerRole): number =>
-    role === 'warrior'
-      ? WARRIOR_MOVE_SPEED
-      : role === 'firewarrior'
-        ? FIREWARRIOR_MOVE_SPEED
-        : MOVE_SPEED;
+    role === 'warrior' ? WARRIOR_MOVE_SPEED
+    : role === 'firewarrior' ? FIREWARRIOR_MOVE_SPEED
+    : role === 'preacher' ? PREACHER_MOVE_SPEED
+    : role === 'spy' ? SPY_MOVE_SPEED
+    : KNIGHT_MOVE_SPEED;
   const getRoleAttackCooldown = (role: FollowerRole): number =>
-    role === 'warrior'
-      ? WARRIOR_ATTACK_COOLDOWN
-      : role === 'firewarrior'
-        ? FIREWARRIOR_ATTACK_COOLDOWN
-        : KNIGHT_ATTACK_COOLDOWN;
+    role === 'warrior' ? WARRIOR_ATTACK_COOLDOWN
+    : role === 'firewarrior' ? FIREWARRIOR_ATTACK_COOLDOWN
+    : role === 'preacher' ? PREACHER_ATTACK_COOLDOWN
+    : role === 'spy' ? SPY_ATTACK_COOLDOWN
+    : KNIGHT_ATTACK_COOLDOWN;
   const getRoleActiveManaRate = (role: FollowerRole): number =>
-    role === 'warrior'
-      ? WARRIOR_ACTIVE_MANA_RATE
-      : role === 'firewarrior'
-        ? FIREWARRIOR_ACTIVE_MANA_RATE
-        : KNIGHT_ACTIVE_MANA_RATE;
+    role === 'warrior' ? WARRIOR_ACTIVE_MANA_RATE
+    : role === 'firewarrior' ? FIREWARRIOR_ACTIVE_MANA_RATE
+    : role === 'preacher' || role === 'spy' ? WARRIOR_ACTIVE_MANA_RATE
+    : KNIGHT_ACTIVE_MANA_RATE;
   const getRoleActiveManaPerMinute = (role: FollowerRole): number =>
-    role === 'warrior'
-      ? WARRIOR_ACTIVE_MANA_PER_MINUTE
-      : role === 'firewarrior'
-        ? FIREWARRIOR_ACTIVE_MANA_PER_MINUTE
-        : KNIGHT_ACTIVE_MANA_PER_MINUTE;
+    role === 'warrior' ? WARRIOR_ACTIVE_MANA_PER_MINUTE
+    : role === 'firewarrior' ? FIREWARRIOR_ACTIVE_MANA_PER_MINUTE
+    : role === 'preacher' || role === 'spy' ? WARRIOR_ACTIVE_MANA_PER_MINUTE
+    : KNIGHT_ACTIVE_MANA_PER_MINUTE;
   const getRolePortraitUrl = (role: FollowerRole): string =>
-    role === 'warrior'
-      ? warriorAtlas.portraitUrl
-      : role === 'firewarrior'
-        ? firewarriorAtlas.portraitUrl
-        : knightAtlas.portraitUrl;
+    role === 'warrior' ? warriorAtlas.portraitUrl
+    : role === 'firewarrior' ? firewarriorAtlas.portraitUrl
+    : knightAtlas.portraitUrl;
   const getRoleDescription = (role: FollowerRole): string =>
-    role === 'warrior'
-      ? WARRIOR_ROLE_DESCRIPTION
-      : role === 'firewarrior'
-        ? FIREWARRIOR_ROLE_DESCRIPTION
-        : KNIGHT_ROLE_DESCRIPTION;
+    role === 'warrior' ? WARRIOR_ROLE_DESCRIPTION
+    : role === 'firewarrior' ? FIREWARRIOR_ROLE_DESCRIPTION
+    : role === 'preacher' ? PREACHER_ROLE_DESCRIPTION
+    : role === 'spy' ? SPY_ROLE_DESCRIPTION
+    : KNIGHT_ROLE_DESCRIPTION;
   const getFirewarriorBlastRange = (
     worldY: number,
     inTower: boolean,
@@ -3594,12 +3606,16 @@ export function createKnightManager(
       k: KnightState,
       originPos: THREE.Vector3,
       targetPos: THREE.Vector3,
+      inTower = false,
     ): boolean => {
       if (k.role !== 'firewarrior' || !guardContext.onFirewarriorBlast) {
         return false;
       }
       if (k.fireBlastCooldown > 0) return false;
-      k.fireBlastCooldown = FIREWARRIOR_BLAST_COOLDOWN;
+      // Original: SW_FIRE_RATE=25 (ground), SW_BLAST_RATE_TOWER=100 (tower)
+      k.fireBlastCooldown = inTower
+        ? FIREWARRIOR_BLAST_TOWER_COOLDOWN
+        : FIREWARRIOR_BLAST_COOLDOWN;
       k.punchAnimTimer = 0.42;
       setKnightFacingToward(
         k,
@@ -3609,7 +3625,7 @@ export function createKnightManager(
       if (!k.inHutId) {
         applyKnightPose(k, 'attack', 0);
       }
-      guardContext.onFirewarriorBlast(originPos.clone(), targetPos, k.isGhost);
+      guardContext.onFirewarriorBlast(originPos.clone(), targetPos, k.isGhost, inTower);
       return true;
     };
 
@@ -3814,7 +3830,7 @@ export function createKnightManager(
                   garrisonHut.position.z,
                 );
                 if (
-                  tryFirewarriorRangedBlast(k, towerOrigin, bestTarget.position)
+                  tryFirewarriorRangedBlast(k, towerOrigin, bestTarget.position, true)
                 ) {
                   applyKnightPose(k, 'attack', 0);
                 }
@@ -3856,7 +3872,7 @@ export function createKnightManager(
                 garrisonHut.position.y + 2.6,
                 garrisonHut.position.z,
               );
-              tryFirewarriorRangedBlast(k, hutOrigin, bestTarget.position);
+              tryFirewarriorRangedBlast(k, hutOrigin, bestTarget.position, true);
             }
           }
           continue;

@@ -168,61 +168,106 @@ export function getSprogRequired(
 }
 
 // ============================================================================
-// GENERAL, KNIGHT, WARRIOR, FIREWARRIOR, REINCARNATION, GUARD & SPELLS CONSTANTS
+// GENERAL, KNIGHT, WARRIOR, FIREWARRIOR, PREACHER, SPY, REINCARNATION, GUARD & SPELLS
+// Values mapped from the supplied Populous: The Beginning constant.dat reference
+// (New_Constants.dat draft). Original units scaled to this engine.
 // ============================================================================
-export type FollowerRole = 'knight' | 'warrior' | 'firewarrior';
+export type FollowerRole = 'knight' | 'warrior' | 'firewarrior' | 'preacher' | 'spy';
 
-export const GENERAL_LIFE_RATING = 14;
+// Original P3 life/damage use 1000-scale units; engine uses 1/100 for HP+damage.
+const P3_LIFE = (v: number) => v / 100;
+const P3_DMG = (v: number) => v / 100;
+// Original speed units are engine-specific; preserve relative ratios from P3.
+const P3_SPEED = (v: number) => (v / 70) * 6.2;
+
+export const GENERAL_LIFE_RATING = P3_LIFE(2000); // P3CONST_LIFE_SHAMEN=2000
 export const GENERAL_MAX_HP = GENERAL_LIFE_RATING;
-export const GENERAL_STRENGTH = 3;
-export const GENERAL_WEAK_SCALE = 5;
+export const GENERAL_FIGHT_DAMAGE = P3_DMG(60); // P3CONST_FIGHT_DAMAGE_SHAMAN=60
+export const GENERAL_STRENGTH = 3; // legacy compat
+export const GENERAL_WEAK_SCALE = 5; // legacy compat
 export const GENERAL_ATTACK_COOLDOWN = 1.05;
-export const GENERAL_MOVE_SPEED = 6.2;
+export const GENERAL_MOVE_SPEED = P3_SPEED(58); // MEDICINE_MAN_SPEED=58
 export const GENERAL_REINCARNATION_SECONDS = 4.5;
-export const GENERAL_DEATH_MANA_LOSS_RATIO = 0.25; // Quarter of Mana taken by killing tribe
+export const GENERAL_DEATH_MANA_LOSS_RATIO = 0.25; // P3CONST_SHAMEN_DEAD_MANA_%_LOST/GAIN=25
 
-export const KNIGHT_LIFE_RATING = 6;
+export const KNIGHT_LIFE_RATING = P3_LIFE(1000); // P3CONST_LIFE_BRAVE=1000
 export const KNIGHT_MAX_HP = KNIGHT_LIFE_RATING;
-export const KNIGHT_STRENGTH = 3;
-export const KNIGHT_WEAK_SCALE = 2;
+export const KNIGHT_FIGHT_DAMAGE = P3_DMG(60); // P3CONST_FIGHT_DAMAGE_BRAVE=60
+export const KNIGHT_STRENGTH = 3; // legacy compat
+export const KNIGHT_WEAK_SCALE = 2; // legacy compat
 export const KNIGHT_ATTACK_COOLDOWN = 0.9;
+export const KNIGHT_MOVE_SPEED = P3_SPEED(70); // BRAVE_SPEED=70
 export const KNIGHT_ROLE_DESCRIPTION =
-  'Builder and mana generator; weak in combat unless attacking in large groups';
+  'Builder and mana generator (original Brave: life 1000, fight 60, speed 70).';
 
-// Warrior: Main melee attack force — strong in combat & knocking down buildings, cannot build/chop
-export const WARRIOR_LIFE_RATING = 12;
+// Warrior (original)
+export const WARRIOR_LIFE_RATING = P3_LIFE(1800); // P3CONST_LIFE_WARR=1800
 export const WARRIOR_MAX_HP = WARRIOR_LIFE_RATING;
-export const WARRIOR_STRENGTH = 14;
-export const WARRIOR_WEAK_SCALE = 6;
+export const WARRIOR_FIGHT_DAMAGE = P3_DMG(360); // P3CONST_FIGHT_DAMAGE_WARR=360
+export const WARRIOR_STRENGTH = 14; // legacy compat
+export const WARRIOR_WEAK_SCALE = 6; // legacy compat
 export const WARRIOR_ATTACK_COOLDOWN = 0.85;
-export const WARRIOR_MOVE_SPEED = 5.35;
+export const WARRIOR_MOVE_SPEED = P3_SPEED(59); // WARRIOR_SPEED=59
 export const WARRIOR_BUILDING_DAMAGE_PER_HIT = 0.65;
-export const WARRIOR_CALL_TO_ARMS_RADIUS = 24.0; // Blue sight/rally circle around a Warrior-garrisoned Guard Tower
+export const WARRIOR_CALL_TO_ARMS_RADIUS = 24.0;
 export const WARRIOR_ALARM_DURATION = 14.0;
 export const WARRIOR_ROLE_DESCRIPTION =
-  'Heavy melee attacker & siege breaker; cannot chop or build. Garrison in Guard Towers for Call to Arms [B].';
+  'Heavy melee attacker (original Warrior: life 1800, fight 360, speed 59).';
 
-// Firewarrior: Ranged AoE Blast specialist — slower & weak in melee, excels on hills & in Guard Towers
-export const FIREWARRIOR_LIFE_RATING = 4;
+// Firewarrior / Super Warrior (original)
+export const FIREWARRIOR_LIFE_RATING = P3_LIFE(700); // P3CONST_LIFE_SWARR=700
 export const FIREWARRIOR_MAX_HP = FIREWARRIOR_LIFE_RATING;
-export const FIREWARRIOR_STRENGTH = 3;
-export const FIREWARRIOR_WEAK_SCALE = 4;
+export const FIREWARRIOR_FIGHT_DAMAGE = P3_DMG(60); // P3CONST_FIGHT_DAMAGE_SWARR=60
+export const FIREWARRIOR_STRENGTH = 3; // legacy compat
+export const FIREWARRIOR_WEAK_SCALE = 4; // legacy compat
 export const FIREWARRIOR_ATTACK_COOLDOWN = 1.05;
-export const FIREWARRIOR_MOVE_SPEED = 4.15;
+export const FIREWARRIOR_MOVE_SPEED = P3_SPEED(55); // SUPER_WARRIOR_SPEED=55
 export const FIREWARRIOR_BLAST_BASE_RANGE = 13.5;
 export const FIREWARRIOR_BLAST_TOWER_BONUS = 6.5;
 export const FIREWARRIOR_BLAST_HILL_BONUS_PER_Y = 0.75;
 export const FIREWARRIOR_BLAST_MAX_HILL_BONUS = 5.5;
-export const FIREWARRIOR_BLAST_COOLDOWN = 1.85;
+export const FIREWARRIOR_BLAST_COOLDOWN = 25 / 12; // P3CONST_SW_FIRE_RATE=25 (ticks)
+export const FIREWARRIOR_BLAST_TOWER_COOLDOWN = 100 / 12; // P3CONST_SW_BLAST_RATE_TOWER=100
 export const FIREWARRIOR_BLAST_AOE_RADIUS = 3.1;
-export const FIREWARRIOR_BLAST_UNIT_DAMAGE = 1.65;
+export const FIREWARRIOR_BLAST_UNIT_DAMAGE = P3_DMG(100); // P3CONST_SW_BLAST_DAMAGE=100
+export const FIREWARRIOR_BLAST_TOWER_UNIT_DAMAGE = P3_DMG(400); // P3CONST_SW_BLAST_DAMAGE_TOWER=400
 export const FIREWARRIOR_BLAST_BUILDING_WOOD_DAMAGE = 0.48;
-export const FIREWARRIOR_BLAST_KNOCKBACK_SPEED = 8.4; // Blast-like horizontal knockback away from impact/caster
-export const FIREWARRIOR_BLAST_LAUNCH_VY = 9.2; // Blast-like airborne arc
-export const FIREWARRIOR_BLAST_FALL_DAMAGE = 1.65; // Landing fall damage scaled by proximity
+export const FIREWARRIOR_BLAST_DAMAGE_VS_WARRIOR = P3_DMG(5); // P3CONST_SW_BLAST_DAMAGE_WARR=5
+export const FIREWARRIOR_BLAST_KNOCKBACK_SPEED = 8.4;
+export const FIREWARRIOR_BLAST_LAUNCH_VY = 9.2;
+export const FIREWARRIOR_BLAST_FALL_DAMAGE = 1.65;
+export const FIREWARRIOR_ALT_BAND_SUPER_INCR = [80, 90, 100, 110, 120, 130, 140, 150] as const; // P3 ALT_BAND_*_SUPER_INCR
 export const FIREWARRIOR_ROLE_DESCRIPTION =
-  'Ranged AoE Blast caster; weak in melee, cannot chop or build. Gains extra range on hills and inside Guard Towers.';
+  'Ranged firewarrior (original: life 700, fight 60, SW blast dmg 100, fire rate 25, tower rate 100/dmg 400).';
 
+// Preacher (original): converts enemy units by preaching
+export const PREACHER_LIFE_RATING = P3_LIFE(1100); // P3CONST_LIFE_PREACH=1100
+export const PREACHER_MAX_HP = PREACHER_LIFE_RATING;
+export const PREACHER_FIGHT_DAMAGE = P3_DMG(60); // P3CONST_FIGHT_DAMAGE_PREACH=60
+export const PREACHER_MOVE_SPEED = P3_SPEED(58); // RELIGIOUS_SPEED=58
+export const PREACHER_ATTACK_COOLDOWN = 1.0;
+export const PREACHER_CONV_FREQ = 200; // P3CONST_PREACHEE_CONV_FREQ
+export const PREACHER_CONV_CHANCE = 3; // P3CONST_PREACHEE_CONV_CHANCE (1 in N)
+export const PREACHER_ROLE_DESCRIPTION =
+  'Preacher (original: life 1100, fight 60, speed 58, conv freq 200, 1-in-3 chance).';
+
+// Spy (original): disguises and infiltrates
+export const SPY_LIFE_RATING = P3_LIFE(600); // P3CONST_LIFE_SPY=600
+export const SPY_MAX_HP = SPY_LIFE_RATING;
+export const SPY_FIGHT_DAMAGE = P3_DMG(60); // P3CONST_FIGHT_DAMAGE_SPY=60
+export const SPY_MOVE_SPEED = P3_SPEED(66); // SPY_SPEED=66
+export const SPY_ATTACK_COOLDOWN = 1.0;
+export const SPY_DISGUISE_DELAY = 63; // P3CONST_SPY_DISGUISE_DELAY
+export const SPY_ROLE_DESCRIPTION =
+  'Spy (original: life 600, fight 60, speed 66, disguise delay 63).';
+
+// Guard tower / drum tower radii (original DT radius values)
+export const GUARD_TOWER_BRAVE_DT_RADIUS = 5;
+export const GUARD_TOWER_WARRIOR_DT_RADIUS = 8;
+export const GUARD_TOWER_RELIGIOUS_DT_RADIUS = 5;
+export const GUARD_TOWER_SPY_DT_RADIUS = 10;
+export const GUARD_TOWER_SUPER_WARRIOR_DT_RADIUS = 8;
+export const GUARD_TOWER_MEDICINE_MAN_DT_RADIUS = 5;
 export const GUARD_RING_RADIUS = 2.35;
 export const GUARD_AGGRO_RADIUS = 8.0;
 
@@ -270,19 +315,18 @@ export const BLAST_SPEED_BOOST_VY = 8.4;
 export const BLAST_GENERAL_HOSTILE_VY = 11.8; // Hang-time window for mid-air Blast Trick cancel
 
 /**
- * Computes melee combat damage from attacker Strength vs defender Weak Scale.
- * Larger attacking groups gain a coordination bonus so weak units like Knights
- * can overcome stronger foes when attacking in numbers.
+ * Original Populous melee model (constant.dat): each unit type has
+ * FIGHT_DAMAGE_* and LIFE_*. Damage is attacker-driven; no rank/defense
+ * table exists in the supplied constants. We apply FIGHT_DAMAGE as the
+ * per-hit base (already scaled by P3_DMG) and keep defender/group args for
+ * call-site compatibility (no artificial group bonus).
  */
 export function computeCombatDamage(
-  attackerStrength: number,
-  defenderWeakScale: number,
-  attackingGroupSize = 1,
+  attackerFightDamage: number,
+  _defenderWeakScale: number,
+  _attackingGroupSize = 1,
 ): number {
-  const base = attackerStrength / Math.max(1, defenderWeakScale * 2.2);
-  const groupMultiplier =
-    1 + Math.min(1.6, Math.max(0, attackingGroupSize - 1) * 0.22);
-  return Math.max(0.25, base * groupMultiplier);
+  return Math.max(0.05, attackerFightDamage);
 }
 
 export const LIGHTNING_STRIKE_DAMAGE = 999; // One-shot lethal strike on any unshielded enemy follower or Enemy General

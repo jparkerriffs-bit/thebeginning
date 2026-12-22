@@ -258,9 +258,13 @@ export function GameHud({
     }
     const availH = Math.max(420, window.innerHeight - 8);
     // Exact stacked height at scale s = dockW / 206:
-    // minimap (117.4*s) + tabs (26*s) + header (46.5*s + 18) + unitStrip (55*s + 12) + spellPanel (405*s) + 4 gaps (16)
-    // = 650*s + 46 — solving for s lets the 3x6 square-tile SpellPanel touch the bottom cleanly at every resolution
-    const exactScale = Math.max(0.62, (availH - 46) / 650);
+    // minimap (117.4*s) + tabs (37.8*s: tabsbar.png at native aspect) + header (64.4*s: world.png panel at
+    // its native 1740x544 aspect) + stone unitStrip (~99*s + 3: compact
+    // tablets at ~1.95x tile width + ManaBar artwork at native 1223x192
+    // aspect) + spellPanel (405*s) + 4 gaps (16) = ~724*s + 19 — solving
+    // for s lets the 3x6 square-tile SpellPanel keep its exact sheet
+    // aspect (206x405) and fill its area cleanly.
+    const exactScale = Math.max(0.62, (availH - 19) / 724);
     // Safety cap only for ultra-narrow portrait windows (never clips 16:9, 16:10, or 4:3)
     const maxWidthScale = Math.max(0.75, (window.innerWidth * 0.28) / 206);
     const uiScale = Math.min(exactScale, maxWidthScale);
@@ -1624,6 +1628,15 @@ export function GameHud({
           className="relative shrink-0"
           style={{ width: `${dockW}px`, height: `${minimapH}px` }}
         >
+          {/* Stone minimap cover artwork sits BEHIND the minimap canvas:
+              the canvas fills the cover's inner window, leaving the stone
+              frame (with its baked-in N) visible around the edges. */}
+          <img
+            src="/spellpanel/minimapcover.png"
+            alt=""
+            draggable={false}
+            className="pointer-events-none absolute inset-0 h-full w-full"
+          />
           <div className="absolute inset-0 flex items-center justify-center">
             <Minimap
               snapshot={minimap}
@@ -1633,215 +1646,114 @@ export function GameHud({
               height={Math.round(minimapH * 0.8616)}
             />
           </div>
-          <img
-            src="/spellpanel/minimapcover.png"
-            alt=""
-            draggable={false}
-            className="pointer-events-none absolute inset-0 h-full w-full"
-          />
         </div>
 
-        {/* 2. Three Switchable Tabs (Build | Spells | Total Population) — hidden in Spectator Mode */}
+        {/* 2. Three Switchable Tabs (Build | Spells | Total Population) — hidden in Spectator Mode.
+            Artwork: BUILDSPELLSPOP.png stone tab bar (cropped to tabsbar.png),
+            with one transparent click button over each baked tab. */}
         {!isSpectator && (
-        <div
-          role="tablist"
-          aria-label="Command panel tabs"
-          className="grid w-full shrink-0 grid-cols-[repeat(3,minmax(0,1fr))] gap-1"
-        >
-          {(
-            [
-              {
-                id: 'build' as const,
-                label: 'Build',
-                title: 'Build Panel — Huts & Defenses',
-                img: '/spellpanel/build.png',
-              },
-              {
-                id: 'spells' as const,
-                label: 'Spells',
-                title: 'Spell Panel — Water Shaman Magic',
-                img: '/spellpanel/spells.png',
-              },
-              {
-                id: 'population' as const,
-                label: 'Pop',
-                title: 'Total Population — Idle, Selected, In-Hut & Working Followers',
-                img: '/spellpanel/pop.png',
-              },
-            ] as const
-          ).map((tab) => {
-            const active = activeDockTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                title={tab.title}
-                aria-selected={active}
-                onClick={() => setActiveDockTab(tab.id)}
-                style={{
-                  paddingTop: `${tabPadY}px`,
-                  paddingBottom: `${tabPadY}px`,
-                  fontSize: `${tabFontSize}px`,
-                  backgroundColor: 'rgba(6, 9, 15, 0.62)',
-                  backgroundImage: active
-                    ? 'linear-gradient(180deg, rgba(226, 179, 82, 0.26) 0%, rgba(12, 22, 38, 0.76) 100%)'
-                    : 'linear-gradient(180deg, rgba(16, 26, 44, 0.44) 0%, rgba(5, 8, 14, 0.72) 100%)',
-                  backdropFilter: 'blur(3px)',
-                  boxShadow: active
-                    ? '0 0 8px rgba(246, 201, 89, 0.28)'
-                    : 'none',
-                }}
-                className={`relative inline-flex min-w-0 items-center justify-center gap-0.5 overflow-visible whitespace-nowrap rounded-t-[3px] px-0.5 font-bold tracking-wide uppercase opacity-[0.84] transition-[opacity,filter] duration-150 hover:opacity-[0.98] hover:brightness-115 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
-                  active ? 'text-[#ffe699]' : 'text-[#b5c6d8]'
-                }`}
-              >
-                <img
-                  src={tab.img}
-                  alt=""
-                  draggable={false}
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-                />
-                {tab.id === 'build' && (
-                  <Home
-                    style={{ width: `${tabIconSize}px`, height: `${tabIconSize}px` }}
-                    className={`shrink-0 ${
-                      active ? 'text-[#f6c959]' : 'text-[#829db8]'
-                    }`}
-                    aria-hidden="true"
-                  />
-                )}
-                {tab.id === 'spells' && (
-                  <svg
-                    aria-hidden="true"
-                    width={tabIconSize}
-                    height={tabIconSize}
-                    viewBox="0 0 20 20"
-                    className="shrink-0"
-                  >
-                    <path
-                      d="M10 1.2 L11.4 7.6 L16.2 3.8 L12.4 8.6 L18.8 10 L12.4 11.4 L16.2 16.2 L11.4 12.4 L10 18.8 L8.6 12.4 L3.8 16.2 L7.6 11.4 L1.2 10 L7.6 8.6 L3.8 3.8 L8.6 7.6 Z"
-                      fill={active ? '#f6c959' : '#829db8'}
-                    />
-                  </svg>
-                )}
-                {tab.id === 'population' && (
-                  <svg
-                    aria-hidden="true"
-                    width={Math.round(tabIconSize * 1.15)}
-                    height={tabIconSize}
-                    viewBox="0 0 24 20"
-                    className="shrink-0"
-                  >
-                    {[5, 12, 19].map((cx) => (
-                      <g key={cx} fill={active ? '#f6c959' : '#829db8'}>
-                        <circle cx={cx} cy="4.2" r="2" />
-                        <path
-                          d={`M${cx - 2.6} 7.2 L${cx + 2.6} 7.2 L${cx + 1.8} 13 L${cx + 2.3} 18.4 L${cx + 0.6} 18.4 L${cx} 13.8 L${cx - 0.6} 18.4 L${cx - 2.3} 18.4 L${cx - 1.8} 13 Z`}
-                        />
-                      </g>
-                    ))}
-                  </svg>
-                )}
-                <span className="shrink-0">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        )}
-
-        {/* 3. Header Strip: Globe Focus + 2D General Portrait + Enemy & Ally Tribe Color Bars */}
-        {general && (
           <div
-            className="relative flex w-full shrink-0 items-center justify-between gap-2 rounded-[3px] p-1.5 opacity-[0.84] transition-opacity duration-150 hover:opacity-[0.96]"
-            onPointerLeave={() => setHoveredTribeBar(null)}
+            role="tablist"
+            aria-label="Command panel tabs"
+            className="relative w-full shrink-0 select-none"
             style={{
-              backgroundColor: 'rgba(6, 9, 15, 0.64)',
-              backgroundImage:
-                'linear-gradient(180deg, rgba(16, 30, 52, 0.4) 0%, rgba(7, 10, 16, 0.7) 48%, rgba(4, 6, 11, 0.8) 100%)',
-              backdropFilter: 'blur(3px)',
-              borderStyle: 'solid',
-              borderWidth: '1.5px',
-              borderTopColor: generalSelected
-                ? 'rgba(247, 210, 106, 0.82)'
-                : 'rgba(68, 126, 192, 0.48)',
-              borderLeftColor: generalSelected
-                ? 'rgba(230, 184, 76, 0.68)'
-                : 'rgba(54, 102, 160, 0.36)',
-              borderRightColor: 'rgba(3, 5, 10, 0.88)',
-              borderBottomColor: 'rgba(2, 4, 8, 0.94)',
-              boxShadow: generalSelected
-                ? '0 0 10px rgba(246, 201, 89, 0.25), 0 6px 14px rgba(2, 5, 12, 0.52)'
-                : 'inset 0 0 0 1px rgba(20, 38, 66, 0.42), 0 6px 14px rgba(2, 5, 12, 0.52)',
+              aspectRatio: '1910 / 350',
+              backgroundImage: 'url(/spellpanel/tabsbar.png)',
+              backgroundSize: '100% 100%',
+              backgroundRepeat: 'no-repeat',
+              backgroundPosition: 'center',
+              forcedColorAdjust: 'none',
             }}
           >
-            {/* Left: Globe Focus Button */}
+            {(
+              [
+                {
+                  id: 'build' as const,
+                  label: 'Build',
+                  title: 'Build Panel — Huts & Defenses',
+                },
+                {
+                  id: 'spells' as const,
+                  label: 'Spells',
+                  title: 'Spell Panel — Water Shaman Magic',
+                },
+                {
+                  id: 'population' as const,
+                  label: 'Pop',
+                  title: 'Total Population — Idle, Selected, In-Hut & Working Followers',
+                },
+              ] as const
+            ).map((tab, tabIdx) => {
+              const active = activeDockTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  title={tab.title}
+                  aria-label={tab.label}
+                  aria-selected={active}
+                  onClick={() => setActiveDockTab(tab.id)}
+                  className="absolute top-0 h-full cursor-pointer focus-visible:outline-2 focus-visible:outline-[#7cd6ff]"
+                  style={{
+                    left: `${tabIdx * 33.35}%`,
+                    width: '33.3%',
+                    backgroundColor: 'transparent',
+                    border: 'none',
+                    forcedColorAdjust: 'none',
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 rounded-[4px] transition-[background-color,box-shadow] duration-150 ${
+                      active
+                        ? 'bg-[#ffe699]/10 shadow-[inset_0_0_0_2px_rgba(246,201,89,0.85),0_0_10px_rgba(246,201,89,0.4)]'
+                        : 'hover:bg-white/5'
+                    }`}
+                  />
+                  <span className="sr-only">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 3. Header Strip: world.png stone panel — baked globe cell,
+            portrait cell + HP slot, and four tribe rows */}
+        {general && (
+          <div
+            className="relative w-full shrink-0 select-none"
+            onPointerLeave={() => setHoveredTribeBar(null)}
+            style={{
+              aspectRatio: '1740 / 544',
+              backgroundImage: 'url(/spellpanel/world.png)',
+              backgroundSize: '100% 100%',
+              backgroundRepeat: 'no-repeat',
+              backgroundPosition: 'center',
+              forcedColorAdjust: 'none',
+            }}
+          >
+            {/* Left: Globe Focus Button over the baked globe cell */}
             <button
               type="button"
               onClick={onFocusPrimary}
               title="Center camera on active unit or settlement"
               aria-label="Center camera on tribe"
-              className="flex shrink-0 items-center justify-center rounded-[2px] transition-[filter,transform] duration-150 hover:brightness-120 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#7cd6ff]"
+              className="absolute cursor-pointer transition-[filter,transform] duration-150 hover:brightness-115 active:scale-95 focus-visible:outline-2 focus-visible:outline-[#7cd6ff]"
               style={{
-                width: `${portraitSize}px`,
-                height: `${portraitSize}px`,
-                backgroundColor: 'rgba(9, 13, 20, 0.88)',
-                backgroundImage:
-                  'radial-gradient(circle at 42% 38%, rgba(44, 104, 168, 0.32) 0%, rgba(10, 14, 22, 0.95) 75%)',
-                borderStyle: 'solid',
-                borderWidth: '1.5px',
-                borderTopColor: '#7b6745',
-                borderLeftColor: '#655438',
-                borderRightColor: '#050609',
-                borderBottomColor: '#040508',
+                left: '5%',
+                top: '15%',
+                width: '19.5%',
+                height: '65%',
+                backgroundColor: 'transparent',
+                border: 'none',
+                forcedColorAdjust: 'none',
               }}
-            >
-              <svg
-                aria-hidden="true"
-                width={globeIconSize}
-                height={globeIconSize}
-                viewBox="0 0 28 28"
-                className="block"
-              >
-                <defs>
-                  <radialGradient id="hud-globe-sea" cx="38%" cy="32%" r="65%">
-                    <stop offset="0%" stopColor="#66d4ff" />
-                    <stop offset="52%" stopColor="#1b6db8" />
-                    <stop offset="100%" stopColor="#091f3e" />
-                  </radialGradient>
-                </defs>
-                <circle
-                  cx="14"
-                  cy="14"
-                  r="11.2"
-                  fill="url(#hud-globe-sea)"
-                  stroke="#d9aa43"
-                  strokeWidth="1.2"
-                />
-                <path
-                  d="M7.5 10.5 C9.5 8 13.5 7.5 15.2 9.5 C16.4 11 14 13.5 11.8 14 C9.6 14.5 7 13 7.5 10.5 Z"
-                  fill="#44c974"
-                  opacity="0.9"
-                />
-                <path
-                  d="M15.8 13.8 C18.2 12.6 21.2 14.2 20.6 17 C20 19.6 16.5 21.2 14.4 19.6 C13 18.4 13.6 15 15.8 13.8 Z"
-                  fill="#37b867"
-                  opacity="0.9"
-                />
-                <ellipse
-                  cx="10.5"
-                  cy="9.2"
-                  rx="3.4"
-                  ry="1.8"
-                  fill="#ffffff"
-                  opacity="0.26"
-                  transform="rotate(-24 10.5 9.2)"
-                />
-              </svg>
-            </button>
+            />
 
-            {/* Center: Interactive 2D Water Shaman Sprite Portrait + HP bar */}
-            <div className="flex flex-col items-center gap-[3px]">
+            {/* Center: Interactive 2D Water Shaman Sprite Portrait + HP bar,
+                positioned over the panel's baked portrait cell / HP slot */}
+            <div className="contents">
               <button
                 type="button"
                 onClick={() => {
@@ -1856,22 +1768,19 @@ export function GameHud({
                 }}
                 title={`${general.generalName || 'Water Shaman'} — Left-click: Select & Open Spells · Right-click: Pan Camera & Open Spells`}
                 aria-label={`${general.generalName || 'Water Shaman'} portrait — left-click to select General and open Spells, right-click to pan camera to General and open Spells`}
-                className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-[2px] transition-[filter,transform] duration-150 hover:brightness-115 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
+                className={`absolute flex items-center justify-center overflow-hidden rounded-[4px] transition-[filter,transform] duration-150 hover:brightness-115 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
                   general.status === 'reincarnating' ? 'opacity-70' : ''
                 }`}
                 style={{
-                  width: `${portraitSize}px`,
-                  height: `${portraitSize}px`,
-                  backgroundColor: 'rgba(9, 13, 20, 0.86)',
-                  backgroundImage: generalSelected
-                    ? 'radial-gradient(circle at 50% 45%, rgba(246, 201, 89, 0.34) 0%, rgba(18, 28, 44, 0.92) 72%)'
-                    : 'radial-gradient(circle at 50% 45%, rgba(52, 98, 152, 0.26) 0%, rgba(10, 13, 20, 0.94) 74%)',
-                  borderStyle: 'solid',
-                  borderWidth: '1.5px',
-                  borderTopColor: generalSelected ? '#ffe07d' : '#7b6745',
-                  borderLeftColor: generalSelected ? '#e6b84c' : '#655438',
-                  borderRightColor: '#050609',
-                  borderBottomColor: '#040508',
+                  left: '29.5%',
+                  top: '15.5%',
+                  width: '18.5%',
+                  height: '64%',
+                  backgroundColor: 'transparent',
+                  border: generalSelected
+                    ? '2px solid rgba(255, 224, 125, 0.85)'
+                    : 'none',
+                  forcedColorAdjust: 'none',
                 }}
               >
                 <GeneralPortraitSprite
@@ -1893,10 +1802,15 @@ export function GameHud({
                 ) : null}
               </button>
 
-              {/* Compact Wizard HP bar directly below portrait */}
+              {/* Compact Wizard HP bar in the panel's baked bottom slot */}
               <div
-                className="overflow-hidden rounded-[1px] bg-[#121822] border border-white/15"
-                style={{ width: `${portraitSize}px`, height: `${hpBarH}px` }}
+                className="absolute overflow-hidden rounded-[2px] bg-[#121822]/70"
+                style={{
+                  left: '29.5%',
+                  top: '81.5%',
+                  width: '18.5%',
+                  height: '6%',
+                }}
               >
                 <div
                   className={`h-full transition-all duration-150 ${
@@ -2062,7 +1976,14 @@ export function GameHud({
                   <div
                     role="group"
                     aria-label="8 Tribes Diplomacy and Population"
-                    className="grid min-w-0 flex-1 grid-cols-2 gap-[2px]"
+                    className="absolute grid grid-cols-2 grid-rows-4 gap-[2px]"
+                    style={{
+                      left: '53.2%',
+                      top: '11.5%',
+                      width: '41.8%',
+                      height: '71.5%',
+                      forcedColorAdjust: 'none',
+                    }}
                   >
                     {tribeEntries.map((entry) => {
                       const isAlly =
@@ -2117,7 +2038,7 @@ export function GameHud({
                             }
                           }}
                           style={{
-                            height: `${tribeBarH}px`,
+                            height: '100%',
                             backgroundImage: isAlive ? entry.fill : entry.dimFill,
                             borderStyle: 'solid',
                             borderWidth: '1px',
