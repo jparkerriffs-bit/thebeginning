@@ -215,7 +215,6 @@ export class ShamansRiftTerrain {
     this.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     this.generateBaseArchipelago();
-    this.resetToBase();
 
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -249,6 +248,8 @@ export class ShamansRiftTerrain {
     this.waterMesh = new THREE.Mesh(this.waterGeometry, waterMat);
     this.waterMesh.position.y = 0;
     this.waterMesh.receiveShadow = true;
+
+    this.resetToBase();
   }
 
   private generateBaseArchipelago(): void {
@@ -330,7 +331,9 @@ export class ShamansRiftTerrain {
   resetToBase(): void {
     this.waterLevel = 0;
     this.targetWaterLevel = 0;
-    this.waterMesh.position.y = 0;
+    if (this.waterMesh) {
+      this.waterMesh.position.y = 0;
+    }
     this.heights.set(this.baseHeights);
     this.modifiedFrom.set(this.baseHeights);
     this.modifiedAt.fill(-9999);
