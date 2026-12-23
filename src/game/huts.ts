@@ -63,6 +63,14 @@ import {
   createSpawnPillarStoneTexture,
 } from './textures';
 import { WoodResourceSystem } from './trees';
+import {
+  attachChimneySmokePuffs,
+  createCoastalBoatProps,
+  createCommunalFirePit,
+  createGuardPostCairnCampfire,
+  createHutSideProps,
+  createWeaponRackProp,
+} from './buildingDecor';
 
 export type BuildingKind =
   | 'hut'
@@ -1863,12 +1871,66 @@ export function createSuppliedModelBuildingVisual(
   team: BuildingTeam,
   orientation: BuildingOrientation = 'horizontal',
   woodProgress = 1,
+  nearWater = false,
 ): { group: THREE.Group; animParts: HutAnimatedParts } {
   const group = new THREE.Group();
   const animParts: HutAnimatedParts = { smokePuffs: [] };
 
+  // Theme Guard Posts as stone trail cairns + crackling council campfires
+  if (kind === 'guard_tower' && stage >= 1) {
+    const cairnFire = createGuardPostCairnCampfire(team);
+    group.add(cairnFire.group);
+    animParts.fireFlameOuter = cairnFire.fireFlameOuter;
+    animParts.fireFlameInner = cairnFire.fireFlameInner;
+    animParts.brazierFlames = cairnFire.brazierFlames;
+    animParts.smokePuffs = cairnFire.smokePuffs;
+    return { group, animParts };
+  }
+
   if (hasSuppliedBuildingModel(kind, stage, team)) {
     attachBuildingModel(group, kind, stage, team);
+
+    if (stage >= 1) {
+      if (kind === 'hut') {
+        // Non-blocking hut props: stacked firewood + hand-thrown clay pots
+        group.add(createHutSideProps());
+        if (nearWater) {
+          group.add(createCoastalBoatProps());
+        }
+        // Communal hearth fire pit outside upgraded huts (and cozy embers on larger villages)
+        if (stage >= 2) {
+          const hearth = createCommunalFirePit(stage === 3 ? 0.88 : 0.72, stage * 1.7 + team);
+          hearth.group.position.set(0.05, 0, 2.05);
+          group.add(hearth.group);
+          animParts.fireFlameOuter = hearth.fireFlameOuter;
+          animParts.fireFlameInner = hearth.fireFlameInner;
+          animParts.brazierFlames = hearth.brazierFlames;
+        }
+        const chimneyY = stage === 1 ? 2.35 : stage === 2 ? 2.85 : 3.35;
+        animParts.smokePuffs = attachChimneySmokePuffs(group, 0, chimneyY, 0, 12);
+      } else if (kind === 'warrior_hut' || kind === 'firewarrior_hut') {
+        // Weapon racks beside Warrior & Firewarrior/Archer lodges + central hearth fire
+        const rack = createWeaponRackProp(team, kind === 'firewarrior_hut');
+        rack.position.set(kind === 'firewarrior_hut' ? 2.25 : 1.95, 0, 0.75);
+        rack.rotation.y = -0.45;
+        group.add(rack);
+
+        const hearth = createCommunalFirePit(0.92, team * 2.1);
+        hearth.group.position.set(-1.65, 0, 1.65);
+        group.add(hearth.group);
+        animParts.fireFlameOuter = hearth.fireFlameOuter;
+        animParts.fireFlameInner = hearth.fireFlameInner;
+        animParts.brazierFlames = hearth.brazierFlames;
+        animParts.smokePuffs = attachChimneySmokePuffs(
+          group,
+          0,
+          kind === 'firewarrior_hut' ? 3.2 : 2.75,
+          0,
+          10,
+        );
+      }
+    }
+
     return { group, animParts };
   }
 
@@ -2435,33 +2497,50 @@ export function createHutSystem(
   const ghostPadBasePos = new Float32Array(
     (ghostPadGeo.attributes.position as THREE.BufferAttribute).array as Float32Array,
   );
+  const ghostPadFlatCoords = new Float32Array(
+    (ghostPadBasePos.length / 3) * 2,
+  );
+  for (let i = 0, j = 0; i < ghostPadBasePos.length; i += 3, j += 2) {
+    ghostPadFlatCoords[j] = ghostPadBasePos[i];
+    ghostPadFlatCoords[j + 1] = ghostPadBasePos[i + 2];
+  }
   const ghostPadMat = new THREE.MeshBasicMaterial({
-    color: 0xe6d4a8,
+    color: 0xffffff,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.2,
     side: THREE.DoubleSide,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
   const ghostPad = new THREE.Mesh(ghostPadGeo, ghostPadMat);
-  ghostPad.position.y = 0.06;
-  ghostPad.renderOrder = 2;
-  ghostFootprintGroup.add(ghostPad);
+  ghostPad.position.y = 0.14;
+  ghostPad.visible = false;
+  ghostPad.renderOrder = 6;
+  ghostPad.frustumCulled = false;
+  ghostPad.userData.sphereConform = {
+    flatCoords: ghostPadFlatCoords,
+    cx: 0,
+    cz: 0,
+    scale: 1,
+    lift: 0.24,
+    dirty: true,
+  };
+  group.add(ghostPad);
 
   const halfFoot = HUT_FOOTPRINT_WORLD * 0.5;
   const doorGapHalf = 0.72;
   // White perimeter graphic with an unmistakable recessed front doorway notch on +Z (front)
   const ghostBorderPoints = [
-    new THREE.Vector3(-doorGapHalf, 0.09, halfFoot),
-    new THREE.Vector3(-halfFoot, 0.09, halfFoot),
-    new THREE.Vector3(-halfFoot, 0.09, -halfFoot),
-    new THREE.Vector3(halfFoot, 0.09, -halfFoot),
-    new THREE.Vector3(halfFoot, 0.09, halfFoot),
-    new THREE.Vector3(doorGapHalf, 0.09, halfFoot),
-    new THREE.Vector3(doorGapHalf, 0.09, halfFoot - 0.52),
-    new THREE.Vector3(-doorGapHalf, 0.09, halfFoot - 0.52),
+    new THREE.Vector3(-doorGapHalf, 0.18, halfFoot),
+    new THREE.Vector3(-halfFoot, 0.18, halfFoot),
+    new THREE.Vector3(-halfFoot, 0.18, -halfFoot),
+    new THREE.Vector3(halfFoot, 0.18, -halfFoot),
+    new THREE.Vector3(halfFoot, 0.18, halfFoot),
+    new THREE.Vector3(doorGapHalf, 0.18, halfFoot),
+    new THREE.Vector3(doorGapHalf, 0.18, halfFoot - 0.52),
+    new THREE.Vector3(-doorGapHalf, 0.18, halfFoot - 0.52),
   ];
   const ghostBorderGeo = new THREE.BufferGeometry().setFromPoints(ghostBorderPoints);
   const ghostBorderMat = new THREE.LineBasicMaterial({
@@ -2470,7 +2549,7 @@ export function createHutSystem(
     opacity: 0.96,
   });
   const ghostBorderLine = new THREE.LineLoop(ghostBorderGeo, ghostBorderMat);
-  ghostBorderLine.renderOrder = 3;
+  ghostBorderLine.renderOrder = 7;
   ghostFootprintGroup.add(ghostBorderLine);
 
   // Bright white front-facing graphic: glowing doorway threshold bar + outward front chevron arrow
@@ -2662,6 +2741,7 @@ export function createHutSystem(
     pad: THREE.Mesh;
     padGeo: THREE.PlaneGeometry;
     padBase: Float32Array;
+    padFlatCoords: Float32Array;
     padMat: THREE.MeshBasicMaterial;
     border: THREE.LineLoop;
     borderMat: THREE.LineBasicMaterial;
@@ -2679,20 +2759,35 @@ export function createHutSystem(
     const padBase = new Float32Array(
       (padGeo.attributes.position as THREE.BufferAttribute).array as Float32Array,
     );
+    const padFlatCoords = new Float32Array((padBase.length / 3) * 2);
+    for (let vi = 0, vj = 0; vi < padBase.length; vi += 3, vj += 2) {
+      padFlatCoords[vj] = padBase[vi];
+      padFlatCoords[vj + 1] = padBase[vi + 2];
+    }
     const padMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.2,
       side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
     const pad = new THREE.Mesh(padGeo, padMat);
-    pad.position.y = 0.06;
-    pad.renderOrder = 2;
-    slotGroup.add(pad);
+    pad.position.y = 0.14;
+    pad.visible = false;
+    pad.renderOrder = 6;
+    pad.frustumCulled = false;
+    pad.userData.sphereConform = {
+      flatCoords: padFlatCoords,
+      cx: 0,
+      cz: 0,
+      scale: 1,
+      lift: 0.24,
+      dirty: true,
+    };
+    dragGhostGroup.add(pad);
 
     const borderMat = new THREE.LineBasicMaterial({
       color: 0xffffff,
@@ -2700,7 +2795,7 @@ export function createHutSystem(
       opacity: 0.94,
     });
     const border = new THREE.LineLoop(ghostBorderGeo, borderMat);
-    border.renderOrder = 3;
+    border.renderOrder = 7;
     slotGroup.add(border);
     dragGhostGroup.add(slotGroup);
     dragGhostSlots.push({
@@ -2708,6 +2803,7 @@ export function createHutSystem(
       pad,
       padGeo,
       padBase,
+      padFlatCoords,
       padMat,
       border,
       borderMat,
@@ -2964,9 +3060,23 @@ export function createHutSystem(
   };
 
 
+  const isNearShoreline = (x: number, z: number): boolean => {
+    const seaWord = activeTerrain.getLevelMap().seaLevelWord;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const s = activeTerrain.sampleHeight(x + Math.cos(a) * 8.5, z + Math.sin(a) * 8.5);
+      if (s && s.word <= seaWord + 3) return true;
+    }
+    return false;
+  };
+
   const rebuildBuildingVisual = (building: HutEntity) => {
     disposeGeometriesOnly(building.visualContainer);
     const visualTeam = resolveVisualTeam(building.team);
+    const nearWater =
+      building.kind === 'hut' &&
+      building.stage >= 1 &&
+      isNearShoreline(building.position.x, building.position.z);
     const built =
       building.stage === 0
         ? buildStage0ConstructionFrame(
@@ -2982,6 +3092,7 @@ export function createHutSystem(
             visualTeam,
             building.orientation,
             1,
+            nearWater,
           );
     building.visualContainer.add(built.group);
     building.animParts = built.animParts;
@@ -3643,7 +3754,10 @@ export function createHutSystem(
 
   const clearDragGhostVisuals = () => {
     dragGhostGroup.visible = false;
-    for (const slot of dragGhostSlots) slot.group.visible = false;
+    for (const slot of dragGhostSlots) {
+      slot.group.visible = false;
+      slot.pad.visible = false;
+    }
     placementDragStart = null;
     placementDragPoints = [];
   };
@@ -3653,6 +3767,7 @@ export function createHutSystem(
     clearDragGhostVisuals();
     if (!kind) {
       ghostGroup.visible = false;
+      ghostPad.visible = false;
       lastPreviewWorldPoint = null;
     } else {
       syncGhostAppearance();
@@ -3678,6 +3793,7 @@ export function createHutSystem(
   const updatePlacementPreview = (worldPoint: THREE.Vector3 | null): boolean => {
     if (!placementKind || !worldPoint) {
       ghostGroup.visible = false;
+      ghostPad.visible = false;
       lastPlacementBlocker = null;
       return false;
     }
@@ -3700,23 +3816,60 @@ export function createHutSystem(
         : 1;
     const yaw = isWallKind ? 0 : buildingFacingToYaw(placementFacing);
 
-    // Conform ghost pad vertices to actual terrain relief & detect gentle slopes to auto-level
-    const spread = conformPadToTerrain(
-      ghostPadGeo,
-      ghostPadBasePos,
-      sx,
-      sz,
-      baseY,
-      padScale,
-      yaw,
-    );
+    // Update sphere-conforming 20% white footprint square (curved planet) & flat relief pad
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    for (let i = 0, j = 0; i < ghostPadBasePos.length; i += 3, j += 2) {
+      const lx = ghostPadBasePos[i];
+      const lz = ghostPadBasePos[i + 2];
+      ghostPadFlatCoords[j] = lx * cosY + lz * sinY;
+      ghostPadFlatCoords[j + 1] = -lx * sinY + lz * cosY;
+    }
+    const padSpec = ghostPad.userData.sphereConform as
+      | { cx: number; cz: number; scale: number; dirty: boolean }
+      | undefined;
+    if (padSpec) {
+      padSpec.cx = sx;
+      padSpec.cz = sz;
+      padSpec.scale = padScale;
+      padSpec.dirty = true;
+    }
+    let spread = 0;
+    if (ghostPad.matrixAutoUpdate) {
+      ghostPad.position.set(sx, baseY + 0.12, sz);
+      ghostPad.rotation.y = yaw;
+      ghostPad.scale.set(padScale, 1, padScale);
+      spread = conformPadToTerrain(
+        ghostPadGeo,
+        ghostPadBasePos,
+        sx,
+        sz,
+        baseY,
+        padScale,
+        yaw,
+      );
+    } else {
+      // Compute terrain spread without clobbering sphere-projected vertices
+      let minDy = 0;
+      let maxDy = 0;
+      for (let i = 0; i < ghostPadBasePos.length; i += 3) {
+        const lx = ghostPadBasePos[i] * padScale;
+        const lz = ghostPadBasePos[i + 2] * padScale;
+        const wx = sx + lx * cosY + lz * sinY;
+        const wz = sz - lx * sinY + lz * cosY;
+        const s = activeTerrain.sampleHeight(wx, wz);
+        const dy = s ? s.y - baseY : 0;
+        if (dy < minDy) minDy = dy;
+        if (dy > maxDy) maxDy = dy;
+      }
+      spread = maxDy - minDy;
+    }
 
     ghostGroup.visible = true;
+    ghostPad.visible = true;
     ghostGroup.position.set(sx, baseY, sz);
-    ghostPadMat.color.setHex(
-      check.valid ? (spread > 0.16 ? 0xd9f7ff : 0xffffff) : 0xe84848,
-    );
-    ghostPadMat.opacity = check.valid ? 0.44 : 0.48;
+    ghostPadMat.color.setHex(check.valid ? 0xffffff : 0xe84848);
+    ghostPadMat.opacity = check.valid ? 0.2 : 0.28;
     ghostBorderMat.color.setHex(check.valid ? 0xffffff : 0xff5252);
     ghostFrontMat.color.setHex(check.valid ? 0xffffff : 0xff6b6b);
     ghostDoorApronMat.color.setHex(check.valid ? 0xf2f6fa : 0xe84848);
@@ -3817,29 +3970,53 @@ export function createHutSystem(
     placementDragPoints = pts;
     const isMulti = pts.length > 1;
     dragGhostGroup.visible = isMulti;
+    const dragCosY = Math.cos(yaw);
+    const dragSinY = Math.sin(yaw);
     for (let i = 0; i < MAX_DRAG_GHOSTS; i++) {
       const slot = dragGhostSlots[i];
       if (!isMulti || i >= pts.length) {
         slot.group.visible = false;
+        slot.pad.visible = false;
         continue;
       }
       const p = pts[i];
       slot.group.visible = true;
+      slot.pad.visible = true;
       slot.group.position.set(p.x, p.y, p.z);
       slot.group.rotation.y = yaw;
-      slot.pad.scale.set(padScale, 1, padScale);
       slot.border.scale.set(padScale, 1, padScale);
-      conformPadToTerrain(
-        slot.padGeo,
-        slot.padBase,
-        p.x,
-        p.z,
-        p.y,
-        padScale,
-        yaw,
-      );
+
+      for (let vi = 0, vj = 0; vi < slot.padBase.length; vi += 3, vj += 2) {
+        const lx = slot.padBase[vi];
+        const lz = slot.padBase[vi + 2];
+        slot.padFlatCoords[vj] = lx * dragCosY + lz * dragSinY;
+        slot.padFlatCoords[vj + 1] = -lx * dragSinY + lz * dragCosY;
+      }
+      const slotSpec = slot.pad.userData.sphereConform as
+        | { cx: number; cz: number; scale: number; dirty: boolean }
+        | undefined;
+      if (slotSpec) {
+        slotSpec.cx = p.x;
+        slotSpec.cz = p.z;
+        slotSpec.scale = padScale;
+        slotSpec.dirty = true;
+      }
+      if (slot.pad.matrixAutoUpdate) {
+        slot.pad.position.set(p.x, p.y + 0.12, p.z);
+        slot.pad.rotation.y = yaw;
+        slot.pad.scale.set(padScale, 1, padScale);
+        conformPadToTerrain(
+          slot.padGeo,
+          slot.padBase,
+          p.x,
+          p.z,
+          p.y,
+          padScale,
+          yaw,
+        );
+      }
       slot.padMat.color.setHex(p.valid ? 0xffffff : 0xe84848);
-      slot.padMat.opacity = p.valid ? 0.42 : 0.46;
+      slot.padMat.opacity = p.valid ? 0.2 : 0.28;
       slot.borderMat.color.setHex(p.valid ? 0xffffff : 0xff5252);
     }
 
@@ -4094,6 +4271,7 @@ export function createHutSystem(
     } else {
       placementKind = null;
       ghostGroup.visible = false;
+      ghostPad.visible = false;
       lastPreviewWorldPoint = null;
     }
     return { entity };
@@ -6020,44 +6198,47 @@ export function createHutSystem(
         pos.needsUpdate = true;
       }
       // Smoke intensity:
-      // - Small, Medium, and Large Huts: 1 knight = light smoke, 2 knights = medium smoke, 3+ knights = full smoke
-      // - Training Huts (Warrior / Firewarrior): vigorous forge/hearth smoke whenever actively training
-      // - Guard Towers: subtle smoke when garrisoned
-      let smokeTier = 0; // 0 = off, 1 = light, 2 = medium, 3 = full
+      // - Occupied Huts scale up rising chimney smoke density & height directly by hut upgrade tier (Stage 1 -> 2 -> 3)
+      // - Training Huts (Warrior / Firewarrior): vigorous forge/hearth smoke whenever actively training (and gentle hearth idle smoke)
+      // - Guard Posts (Stone Trail Cairns & Council Campfires): continuous warm campfire smoke, stronger when garrisoned
+      let smokeTier = 0; // 0 = off, 1 = thin wisp, 2 = steady column, 3 = tall rich plume
       if (hut.kind === 'hut' && hut.stage > 0) {
         const occCount =
           hut.team === 1 ? hut.occupantIds.length : hut.enemyOccupants;
-        if (occCount >= 3) {
-          smokeTier = 3;
-        } else if (occCount === 2) {
-          smokeTier = 2;
-        } else if (occCount === 1) {
+        if (occCount > 0) {
+          // Scale up directly with hut upgrade tier (1 = thin, 2 = medium, 3 = dense tall plume)
+          smokeTier = Math.min(3, Math.max(hut.stage, occCount >= 3 ? 3 : 1));
+        } else if (hut.stage >= 2) {
+          // Subtle lingering hearth wisp on upgraded village huts
           smokeTier = 1;
         }
       } else if (
         (hut.kind === 'warrior_hut' || hut.kind === 'firewarrior_hut') &&
-        hut.stage > 0 &&
-        (hut.occupantIds.length > 0 || hut.trainingProgress > 0)
+        hut.stage > 0
       ) {
-        smokeTier = 3;
-      } else if (
-        hut.kind === 'guard_tower' &&
-        hut.stage > 0 &&
-        (hut.occupantIds.length > 0 || hut.garrisonRole !== null)
-      ) {
-        smokeTier = 1;
+        smokeTier =
+          hut.occupantIds.length > 0 || hut.trainingProgress > 0 ? 3 : 1;
+      } else if (hut.kind === 'guard_tower' && hut.stage > 0) {
+        smokeTier =
+          hut.occupantIds.length > 0 || hut.garrisonRole !== null ? 2 : 1;
       }
 
       const activePuffCount =
-        smokeTier === 3 ? smokePuffs.length : smokeTier === 2 ? 6 : smokeTier === 1 ? 3 : 0;
+        smokeTier === 3
+          ? smokePuffs.length
+          : smokeTier === 2
+            ? Math.min(smokePuffs.length, 7)
+            : smokeTier === 1
+              ? Math.min(smokePuffs.length, 4)
+              : 0;
       const riseHeight =
-        smokeTier === 3 ? 2.75 : smokeTier === 2 ? 2.05 : 1.42;
+        smokeTier === 3 ? 3.25 : smokeTier === 2 ? 2.35 : 1.55;
       const riseSpeed =
-        smokeTier === 3 ? 0.46 : smokeTier === 2 ? 0.38 : 0.31;
+        smokeTier === 3 ? 0.44 : smokeTier === 2 ? 0.36 : 0.28;
       const sizeMul =
-        smokeTier === 3 ? 1.15 : smokeTier === 2 ? 0.84 : 0.54;
+        smokeTier === 3 ? 1.24 : smokeTier === 2 ? 0.88 : 0.56;
       const driftMul =
-        smokeTier === 3 ? 1.1 : smokeTier === 2 ? 0.85 : 0.62;
+        smokeTier === 3 ? 1.15 : smokeTier === 2 ? 0.86 : 0.62;
 
       for (let pIdx = 0; pIdx < smokePuffs.length; pIdx++) {
         const puff = smokePuffs[pIdx];
@@ -6425,6 +6606,7 @@ export function createHutSystem(
     hutSelectRing.visible = false;
     placementKind = null;
     ghostGroup.visible = false;
+    ghostPad.visible = false;
     lastPreviewWorldPoint = null;
 
     const sample = nextTerrain.sampleHeight(spawnX, spawnZ);

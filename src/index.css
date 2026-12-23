@@ -156,6 +156,40 @@
   animation: spell-charge-flicker 0.9s ease-in-out infinite;
 }
 
+@keyframes spell-full-blue-pulse {
+  0%, 100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.spell-full-blue-glow {
+  animation: spell-full-blue-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes mana-wasted-glow-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 8px rgba(255, 56, 128, 0.78),
+      0 0 18px rgba(232, 24, 96, 0.58),
+      inset 0 0 10px rgba(255, 118, 168, 0.45);
+    filter: brightness(1.06) saturate(1.18);
+  }
+  50% {
+    box-shadow:
+      0 0 14px rgba(255, 86, 152, 0.98),
+      0 0 28px rgba(244, 42, 118, 0.85),
+      inset 0 0 16px rgba(255, 162, 200, 0.72);
+    filter: brightness(1.22) saturate(1.38);
+  }
+}
+
+.mana-wasted-glow {
+  animation: mana-wasted-glow-pulse 1.35s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .menu-lightning-layer,
   .menu-reincarnate-layer,
@@ -164,7 +198,9 @@
   .signin-ember,
   .spell-rune-glow,
   .spell-charge-sweep,
-  .spell-charge-flicker {
+  .spell-charge-flicker,
+  .spell-full-blue-glow,
+  .mana-wasted-glow {
     animation: none;
   }
   .signin-ember {

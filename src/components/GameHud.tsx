@@ -169,6 +169,9 @@ function getBuildingTitle(
     return `${teamPrefix}Warrior Training Hut`;
   }
   if (kind === 'firewarrior_hut') {
+    if (team === 4) {
+      return stage === 0 ? 'Archer Lodge Plan' : `${teamPrefix}Archer Lodge`;
+    }
     if (stage === 0) return 'Firewarrior Hut Plan';
     return `${teamPrefix}Firewarrior Training Hut`;
   }
@@ -182,10 +185,11 @@ function getBuildingTitle(
 function getRoleLabel(
   role: GuardTowerGarrisonRole | null,
   generalName = 'Water Shaman',
+  isLoki = false,
 ): string {
   if (role === 'general') return generalName;
   if (role === 'warrior') return 'Warrior';
-  if (role === 'firewarrior') return 'Firewarrior';
+  if (role === 'firewarrior') return isLoki ? 'Archer' : 'Firewarrior';
   return 'Brave';
 }
 
@@ -1560,7 +1564,8 @@ export function GameHud({
                 return `Warrior Training Hut (3×3 · ${WARRIOR_HUT_WOOD_COST} Wood · Front ${facingLabel})`;
               }
               if (placementKind === 'firewarrior_hut') {
-                return `Firewarrior Training Hut (4×4 · ${FIREWARRIOR_HUT_WOOD_COST} Wood · Front ${facingLabel})`;
+                const isLoki = general?.spriteVariant === 'green_wizard';
+                return `${isLoki ? 'Archer Lodge' : 'Firewarrior Training Hut'} (4×4 · ${FIREWARRIOR_HUT_WOOD_COST} Wood · Front ${facingLabel})`;
               }
               if (placementKind === 'fence') {
                 return `Fence (3×3 · ${FENCE_WOOD_COST} Wood · ${placement.orientation === 'horizontal' ? 'Horizontal' : 'Vertical'})`;
@@ -1989,6 +1994,9 @@ export function GameHud({
                       const isAlly =
                         !entry.isSelf &&
                         Boolean(general.allyTeams?.[entry.team as RivalTeamId]);
+                      const isLockedAlly =
+                        isAlly &&
+                        Boolean(general.lockedAllyTeams?.[entry.team as RivalTeamId]);
                       const isAlive =
                         entry.active &&
                         (entry.status !== 'dead' || entry.followers > 0);
@@ -2002,9 +2010,11 @@ export function GameHud({
                               ? 'Your Tribe'
                               : !entry.active
                                 ? 'Inactive on this map'
-                                : isAlly
-                                  ? 'Ally'
-                                  : 'Enemy'
+                                : isLockedAlly
+                                  ? 'Locked Ally (Allied from start)'
+                                  : isAlly
+                                    ? 'Ally'
+                                    : 'Enemy'
                           }, ${entry.followers} followers`}
                           onPointerEnter={() => setHoveredTribeBar(entry.team)}
                           onFocus={() => setHoveredTribeBar(entry.team)}
@@ -2127,6 +2137,13 @@ export function GameHud({
                               hoveredEntry.team as RivalTeamId
                             ],
                           );
+                        const isLockedAlly =
+                          isAlly &&
+                          Boolean(
+                            general.lockedAllyTeams?.[
+                              hoveredEntry.team as RivalTeamId
+                            ],
+                          );
                         return (
                           <>
                             <div className="flex items-baseline justify-between gap-2">
@@ -2152,9 +2169,11 @@ export function GameHud({
                                   ? 'You'
                                   : !hoveredEntry.active
                                     ? 'Inactive'
-                                    : isAlly
-                                      ? 'Ally'
-                                      : 'Enemy'}
+                                    : isLockedAlly
+                                      ? 'Locked Ally'
+                                      : isAlly
+                                        ? 'Ally'
+                                        : 'Enemy'}
                               </span>
                             </div>
                             <div className="mt-1.5 space-y-0.5 border-t border-white/10 pt-1.5 text-[11px] font-mono-data">
@@ -2184,7 +2203,9 @@ export function GameHud({
                               {hoveredEntry.isSelf
                                 ? 'Click: Select & Focus Your Shaman'
                                 : hoveredEntry.active
-                                  ? 'Left-click: Toggle Ally/Enemy · Right-click: Focus Camera'
+                                  ? isLockedAlly
+                                    ? 'Allied from start (locked) · Right-click: Focus Camera'
+                                    : 'Left-click: Toggle Ally/Enemy · Right-click: Focus Camera'
                                   : 'Place this tribe spawn in the Map Editor or host a 5–8p Hut'}
                             </div>
                           </>
@@ -2456,17 +2477,19 @@ export function GameHud({
                     <span className="font-mono-data text-xs text-[#74c6ff]">
                       {selectedHut.team === 1
                         ? selectedHut.occupants > 0
-                          ? `Training ${selectedHut.kind === 'warrior_hut' ? 'Warrior' : 'Firewarrior'} ${Math.round(selectedHut.trainingPct * 100)}% (${selectedHut.occupants}/${selectedHut.maxOccupants})`
-                          : `Send a Brave here to train ${selectedHut.kind === 'warrior_hut' ? 'Warriors' : 'Firewarriors'}`
+                          ? `Training ${selectedHut.kind === 'warrior_hut' ? 'Warrior' : general?.spriteVariant === 'green_wizard' ? 'Archer' : 'Firewarrior'} ${Math.round(selectedHut.trainingPct * 100)}% (${selectedHut.occupants}/${selectedHut.maxOccupants})`
+                          : `Send a Brave here to train ${selectedHut.kind === 'warrior_hut' ? 'Warriors' : general?.spriteVariant === 'green_wizard' ? 'Archers' : 'Firewarriors'}`
                         : selectedHut.kind === 'warrior_hut'
                           ? 'Rival Warrior Barracks'
-                          : 'Rival Firewarrior Sanctuary'}
+                          : selectedHut.team === 4
+                            ? 'Loki Archer Lodge'
+                            : 'Rival Firewarrior Sanctuary'}
                     </span>
                   ) : selectedHut.kind === 'guard_tower' ? (
                     <span className="font-mono-data text-xs text-[#74c6ff]">
                       {selectedHut.team === 1
                         ? selectedHut.occupants > 0
-                          ? `${getRoleLabel(selectedHut.garrisonRole)} Lookout`
+                          ? `${getRoleLabel(selectedHut.garrisonRole, undefined, general?.spriteVariant === 'green_wizard')} Lookout`
                           : '0/1 Lookout'
                         : selectedHut.team === 2
                           ? 'Red Tribe Defense'

@@ -79,7 +79,7 @@ const MIDGROUND_PHASES: ReadonlyArray<{
     checklist: [
       'Spend your opening wood on Small Huts (3 wood each) around your Reincarnation circle to chain 15.5 build radius.',
       'Place huts beside pine groves and queue up to 6 gather-and-drop wood runs per Brave so upgrades never stall.',
-      'Aim your Warrior Hut (4 wood / 14k mana) and Firewarrior Hut (8 wood / 18k mana) toward the shoreline facing middle ground.',
+      'Aim your Warrior Hut (8 wood / 14k mana) and Firewarrior Hut (8 wood / 18k mana) toward the shoreline facing middle ground.',
     ],
     watchOut:
       'Over-crowding huts on uneven hills slows Brave hauling and forces wasteful walking loops.',
@@ -111,7 +111,7 @@ const MIDGROUND_PHASES: ReadonlyArray<{
       'Two wooden Guard Towers linked by a fence line atop a high grassy ridge with a blue Shaman casting Lightning down a narrow bridge',
     goal: 'Turn high ground into a kill zone that protects your economy while pressuring every rival bridge.',
     checklist: [
-      'Raise Guard Towers (4 wood, 18.5 build radius) at the crest of ramps or bridge landings, linked by Fences (3 wood) and Gates (4 wood).',
+      'Raise Guard Towers (5 wood, 18.5 build radius) at the crest of ramps or bridge landings, linked by Fences (2 wood) and Gates (3 wood).',
       'Garrison your Shaman inside a completed tower for +4 spell range (+6.5 world units) to snipe approaching Shamans safely.',
       'Keep Firewarriors behind the ridge line and toggle Circle Patrol so defenders earn active mana (11.3/min) while guarding.',
     ],
@@ -164,7 +164,7 @@ const BUILD_VISUAL_CARDS: ReadonlyArray<{
     imageAlt:
       'High-ground Guard Towers connected by timber fences with a perched Shaman firing Lightning down at advancing enemy units',
     title: 'Lock Down High-Ground Guard Towers',
-    meta: 'Guard Tower 4 wood · Fence 3 wood · +4 Shaman spell range',
+    meta: 'Guard Tower 5 wood · Fence 2 wood · +4 Shaman spell range',
     howToBuild:
       'Always claim the crest overlooking a bridge or ramp. Place twin Guard Towers (18.5 build radius each) and seal the gap with Fences or a Gate to force melee armies into a narrow funnel while your Shaman snipes from inside.',
     proNote:
@@ -211,7 +211,7 @@ const OPENING_STEPS: ReadonlyArray<{
   {
     step: '04',
     title: 'Build Towers & Training Huts During Peace',
-    body: 'AI Shamans wait 3 minutes (180s) before launching offensive raids. Use that window to finish a Warrior Hut (4 wood / 14,000 mana), Firewarrior Hut (8 wood / 18,000 mana), and Guard Towers (4 wood, 18.5 build radius).',
+    body: 'AI Shamans wait 3 minutes (180s) before launching offensive raids. Use that window to finish a Warrior Hut (8 wood / 14,000 mana), Firewarrior Hut (8 wood / 18,000 mana), and Guard Towers (5 wood, 18.5 build radius).',
     tip: 'Tip: Training Huts support unlimited outside queues — rally extra Braves early so production never stops.',
   },
   {
@@ -286,7 +286,7 @@ const PRO_TRICKS: ReadonlyArray<{
   {
     iconImg: '/spellpanel/build.png',
     title: '7. Guard Tower Spell-Sniping (+4 Range)',
-    costLine: 'Guard Tower · 4 wood · +6.5 world cast radius',
+    costLine: 'Guard Tower · 5 wood · +6.5 world cast radius',
     howTo:
       'Garrison your Shaman inside any completed Guard Tower before casting Lightning, Convert, Landbridge, or Tornado. Leave her perched safely behind friendly Warriors.',
     whyItWins:
@@ -339,10 +339,10 @@ const ECONOMY_NUMBERS: ReadonlyArray<{
   { structure: 'Small Hut (Lv.1)', cost: '3 wood', capacity: '3 occupants', bonus: '+3 pop cap · 1.00× mana (34.6/m)' },
   { structure: 'Medium Hut (Lv.2)', cost: 'Upgrade wood', capacity: '4 occupants', bonus: '+5 pop cap · 1.15× mana (~39.8/m)' },
   { structure: 'Large Hut (Lv.3)', cost: 'Upgrade wood', capacity: '5 occupants', bonus: '+7 pop cap · 1.35× mana (~46.7/m) · 2× breed speed' },
-  { structure: 'Guard Tower', cost: '4 wood', capacity: '1 occupant', bonus: '18.5 build radius · +4 Shaman spell range' },
-  { structure: 'Warrior Hut', cost: '4 wood', capacity: 'Unlimited queue', bonus: '14,000 mana per Warrior' },
+  { structure: 'Guard Tower', cost: '5 wood', capacity: '1 occupant', bonus: '18.5 build radius · +4 Shaman spell range' },
+  { structure: 'Warrior Hut', cost: '8 wood', capacity: 'Unlimited queue', bonus: '14,000 mana per Warrior' },
   { structure: 'Firewarrior Hut', cost: '8 wood', capacity: 'Unlimited queue', bonus: '18,000 mana per Firewarrior' },
-  { structure: 'Fence / Gate', cost: '3 / 4 wood', capacity: 'Perimeter', bonus: 'Funnel melee & guard huts' },
+  { structure: 'Fence / Gate', cost: '2 / 3 wood', capacity: 'Perimeter', bonus: 'Funnel melee & guard huts' },
 ];
 
 const SPELL_BEST_USE: Record<SpellId, string> = {
@@ -841,7 +841,7 @@ export function TutorialPage({
                   01. Recycle Wood Anywhere
                 </div>
                 <p className="mt-1 text-[#cfd9e5]">
-                  A completed Small Hut (3 wood) drops 2 wood, Warrior Hut / Guard Tower (4 wood) drop 3, and Firewarrior Hut (8 wood) drops 7 — plus every extra log stacked out front.
+                  A completed Small Hut (3 wood) drops 2 wood, Guard Tower (5 wood) drops 4, and Warrior / Firewarrior Huts (8 wood) drop 7 — plus every extra log stacked out front.
                 </p>
               </div>
               <div>

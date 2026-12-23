@@ -169,6 +169,14 @@ export class SoundEffects {
   private ambientHutRainSource: AudioBufferSourceNode | null = null;
   private ambientHutRainFilter: BiquadFilterNode | null = null;
   private ambientHutRainGain: GainNode | null = null;
+  private ambientVillageSource: AudioBufferSourceNode | null = null;
+  private ambientVillageFilter: BiquadFilterNode | null = null;
+  private ambientVillageGain: GainNode | null = null;
+  private soundscapeCrackleTimer = 0;
+  private soundscapeFluteTimer = 2.4;
+  private soundscapeDrumTimer = 1.6;
+  private soundscapeCrowTimer = 3.2;
+  private soundscapeChopTimer = 0.8;
   private lastSpellCueAtMs = 0;
   private lastCrumbleAtMs = 0;
   public enabled = true;
@@ -1865,6 +1873,21 @@ export class SoundEffects {
     hutGain.connect(dest);
     hutSrc.start(0, 2.7);
 
+    // 4. Warm hushed village hearth & murmuring bed (low-passed cozy campfire rumble + soft voice murmur)
+    const villageSrc = ctx.createBufferSource();
+    villageSrc.buffer = loopBuf;
+    villageSrc.loop = true;
+    const villageFilter = ctx.createBiquadFilter();
+    villageFilter.type = 'bandpass';
+    villageFilter.frequency.value = 340;
+    villageFilter.Q.value = 1.45;
+    const villageGain = ctx.createGain();
+    villageGain.gain.value = 0.0001;
+    villageSrc.connect(villageFilter);
+    villageFilter.connect(villageGain);
+    villageGain.connect(dest);
+    villageSrc.start(0, 0.65);
+
     this.ambientWindSource = windSrc;
     this.ambientWindFilter = windFilter;
     this.ambientWindGain = windGain;
@@ -1874,14 +1897,133 @@ export class SoundEffects {
     this.ambientHutRainSource = hutSrc;
     this.ambientHutRainFilter = hutFilter;
     this.ambientHutRainGain = hutGain;
+    this.ambientVillageSource = villageSrc;
+    this.ambientVillageFilter = villageFilter;
+    this.ambientVillageGain = villageGain;
     this.ambientInitialized = true;
     return true;
   }
 
+  private playVillageFireCrackle(ctx: AudioContext, level: number): void {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 2400 + Math.random() * 2600;
+    hp.Q.value = 3.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(level * (0.025 + Math.random() * 0.022), now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.045 + Math.random() * 0.03);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.out(ctx));
+    src.start(now, Math.random() * 0.4, 0.09);
+  }
+
+  private playVillageFluteNote(ctx: AudioContext, level: number): void {
+    const now = ctx.currentTime;
+    // Soft Pacific-Northwest cedar flute pentatonic scale
+    const pentatonic = [293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
+    const f0 = pentatonic[Math.floor(Math.random() * pentatonic.length)]!;
+    const f1 = pentatonic[Math.floor(Math.random() * pentatonic.length)]!;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f1, now + 0.55);
+
+    const vib = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    vib.frequency.value = 4.8;
+    vibGain.gain.value = 3.5;
+    vib.connect(vibGain);
+    vibGain.connect(osc.frequency);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(level * 0.026, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 1.15);
+
+    osc.connect(g);
+    g.connect(this.out(ctx));
+    g.connect(this.echo(ctx));
+    vib.start(now);
+    osc.start(now);
+    vib.stop(now + 1.2);
+    osc.stop(now + 1.2);
+  }
+
+  private playVillageDrumPulse(ctx: AudioContext, level: number): void {
+    const now = ctx.currentTime;
+    for (const [offset, pitch, amp] of [
+      [0, 108, 1.0],
+      [0.24, 92, 0.65],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(pitch, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(52, now + offset + 0.16);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0008, now + offset);
+      g.gain.linearRampToValueAtTime(level * 0.036 * amp, now + offset + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + offset + 0.19);
+      osc.connect(g);
+      g.connect(this.out(ctx));
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.21);
+    }
+  }
+
+  private playDistantWoodChop(ctx: AudioContext, level: number): void {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220 + Math.random() * 55, now);
+    osc.frequency.exponentialRampToValueAtTime(78, now + 0.065);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(level * 0.04, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.08);
+    osc.connect(g);
+    g.connect(this.out(ctx));
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  private playDistantCrowCall(ctx: AudioContext, level: number): void {
+    const now = ctx.currentTime;
+    const caws = Math.random() < 0.5 ? 2 : 1;
+    for (let c = 0; c < caws; c++) {
+      const t0 = now + c * 0.34;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(780 + Math.random() * 90, t0);
+      osc.frequency.exponentialRampToValueAtTime(520, t0 + 0.22);
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1180;
+      bp.Q.value = 3.2;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0005, t0);
+      g.gain.linearRampToValueAtTime(level * 0.022, t0 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.25);
+
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(this.out(ctx));
+      g.connect(this.echo(ctx));
+      osc.start(t0);
+      osc.stop(t0 + 0.27);
+    }
+  }
+
   /**
-   * Layered spatial ambient bed kept medium-to-low for atmosphere:
-   * - Wind pitch & presence evolve with camera altitude/zoom
-   * - Rain patters crisply over open water vs. warmly over thatch/timber hut roofs
+   * Layered spatial ambient bed + camera-zoom localized soundscape:
+   * - Zoomed in near village: crackling fires, distant wooden flutes & tribal drums, chopping wood, soft murmuring
+   * - Zoomed out: expansive altitude wind + distant crow calls
    */
   public updateAmbientAudio(params: {
     cameraZoom: number;
@@ -1889,6 +2031,9 @@ export class SoundEffects {
     windStrength: number;
     waterRatio: number;
     hutProximity: number;
+    villageDensity?: number;
+    activeChopping?: number;
+    dt?: number;
   }): void {
     const ctx = this.ctx;
     if (!ctx) return;
@@ -1898,25 +2043,33 @@ export class SoundEffects {
         this.ambientWindGain?.gain.setTargetAtTime(0.0001, now, 0.18);
         this.ambientWaterRainGain?.gain.setTargetAtTime(0.0001, now, 0.18);
         this.ambientHutRainGain?.gain.setTargetAtTime(0.0001, now, 0.18);
+        this.ambientVillageGain?.gain.setTargetAtTime(0.0001, now, 0.18);
       }
       return;
     }
     if (!this.ensureAmbientNodes(ctx)) return;
 
     const now = ctx.currentTime;
+    const stepDt = params.dt ?? 0.14;
     // Normalize camera altitude (typical zoom range ~14..52 -> 0..1)
     const alt01 = Math.max(0, Math.min(1, (params.cameraZoom - 14) / 36));
+    const closeZoom = 1 - alt01;
     const rain = Math.max(0, Math.min(1, params.rainIntensity));
     const wind = Math.max(0, Math.min(1.2, params.windStrength));
     const water = Math.max(0, Math.min(1, params.waterRatio));
     const hutProx = Math.max(0, Math.min(1, params.hutProximity));
+    const villagePresence = Math.max(
+      0,
+      Math.min(1, (params.villageDensity ?? hutProx) * Math.pow(closeZoom, 1.15)),
+    );
+    const activeChopping = params.activeChopping ?? 0;
 
-    // Wind: deeper hushed breeze close to village (~240 Hz), airier mountain wind high up (~680 Hz)
-    const targetWindFreq = 240 + alt01 * 440 + wind * 110;
-    const targetWindGain = (0.022 + alt01 * 0.036 + wind * 0.018) * (1 + rain * 0.25);
+    // Wind: deeper hushed breeze close to village (~240 Hz), airier mountain wind high up (~720 Hz)
+    const targetWindFreq = 240 + alt01 * 480 + wind * 110;
+    const targetWindGain = (0.016 + alt01 * 0.048 + wind * 0.018) * (1 + rain * 0.25);
     this.ambientWindFilter?.frequency.setTargetAtTime(targetWindFreq, now, 0.28);
     this.ambientWindGain?.gain.setTargetAtTime(
-      Math.min(0.075, targetWindGain),
+      Math.min(0.082, targetWindGain),
       now,
       0.32,
     );
@@ -1946,6 +2099,101 @@ export class SoundEffects {
       now,
       0.28,
     );
+
+    // Warm village hearth & murmuring bed when zoomed in on a settlement
+    const targetVillageGain = villagePresence * 0.045 * (1 - rain * 0.35);
+    this.ambientVillageFilter?.frequency.setTargetAtTime(
+      310 + Math.sin(now * 0.9) * 55,
+      now,
+      0.24,
+    );
+    this.ambientVillageGain?.gain.setTargetAtTime(
+      Math.max(0.0001, targetVillageGain),
+      now,
+      0.28,
+    );
+
+    // Localized one-shot soundscape cues tied to zoom & village activity
+    if (villagePresence > 0.16) {
+      this.soundscapeCrackleTimer -= stepDt;
+      if (this.soundscapeCrackleTimer <= 0) {
+        this.soundscapeCrackleTimer = 0.28 + Math.random() * 0.55;
+        this.playVillageFireCrackle(ctx, villagePresence);
+      }
+
+      this.soundscapeFluteTimer -= stepDt;
+      if (this.soundscapeFluteTimer <= 0) {
+        this.soundscapeFluteTimer = 6.5 + Math.random() * 8.0;
+        this.playVillageFluteNote(ctx, villagePresence);
+      }
+
+      this.soundscapeDrumTimer -= stepDt;
+      if (this.soundscapeDrumTimer <= 0) {
+        this.soundscapeDrumTimer = 4.2 + Math.random() * 5.2;
+        this.playVillageDrumPulse(ctx, villagePresence);
+      }
+
+      if (activeChopping > 0) {
+        this.soundscapeChopTimer -= stepDt;
+        if (this.soundscapeChopTimer <= 0) {
+          this.soundscapeChopTimer = 0.68 + Math.random() * 0.55;
+          this.playDistantWoodChop(ctx, villagePresence);
+        }
+      }
+    }
+
+    // Zoomed-out wilderness crow calls
+    if (alt01 > 0.38) {
+      this.soundscapeCrowTimer -= stepDt;
+      if (this.soundscapeCrowTimer <= 0) {
+        this.soundscapeCrowTimer = 5.5 + Math.random() * 7.5;
+        this.playDistantCrowCall(ctx, alt01);
+      }
+    }
+  }
+
+  /** Crisp taut bowstring twang + feathered arrow air whistle for Loki Archers */
+  public playArrowShot(worldX?: number, worldZ?: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const spatial =
+      worldX !== undefined && worldZ !== undefined
+        ? this.computeSpatialGain(worldX, worldZ)
+        : 1.0;
+    if (spatial < 0.06) return;
+
+    const target = this.out(ctx);
+    // 1. Bowstring pluck
+    const pluck = ctx.createOscillator();
+    pluck.type = 'triangle';
+    pluck.frequency.setValueAtTime(240 + Math.random() * 35, now);
+    pluck.frequency.exponentialRampToValueAtTime(105, now + 0.09);
+    const pg = ctx.createGain();
+    pg.gain.setValueAtTime(0.001, now);
+    pg.gain.linearRampToValueAtTime(0.16 * spatial, now + 0.005);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    pluck.connect(pg);
+    pg.connect(target);
+    pluck.start(now);
+    pluck.stop(now + 0.12);
+
+    // 2. Crisp feathered arrow air whoosh
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, now);
+    bp.frequency.exponentialRampToValueAtTime(980, now + 0.14);
+    bp.Q.value = 2.4;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.11 * spatial, now + 0.015);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(target);
+    noise.start(now, Math.random() * 0.25, 0.16);
   }
 
   /**
@@ -2199,6 +2447,7 @@ export class SoundEffects {
       this.ambientWindSource,
       this.ambientWaterRainSource,
       this.ambientHutRainSource,
+      this.ambientVillageSource,
     ]) {
       try {
         src?.stop();
@@ -2215,6 +2464,9 @@ export class SoundEffects {
     this.ambientHutRainSource?.disconnect();
     this.ambientHutRainFilter?.disconnect();
     this.ambientHutRainGain?.disconnect();
+    this.ambientVillageSource?.disconnect();
+    this.ambientVillageFilter?.disconnect();
+    this.ambientVillageGain?.disconnect();
     this.ambientWindSource = null;
     this.ambientWindFilter = null;
     this.ambientWindGain = null;
@@ -2224,6 +2476,9 @@ export class SoundEffects {
     this.ambientHutRainSource = null;
     this.ambientHutRainFilter = null;
     this.ambientHutRainGain = null;
+    this.ambientVillageSource = null;
+    this.ambientVillageFilter = null;
+    this.ambientVillageGain = null;
     this.ambientNoiseBuf = null;
     this.ambientInitialized = false;
 

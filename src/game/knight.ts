@@ -204,11 +204,23 @@ export interface KnightState {
   selectAnim: number;
   idleSeconds: number;
   attackMoveTarget: THREE.Vector3 | null;
-  ambientIdleMode: 'none' | 'chop_wood' | 'chat_fire' | 'alarm_shaman';
+  ambientIdleMode:
+    | 'none'
+    | 'chop_wood'
+    | 'chat_fire'
+    | 'sit_fire'
+    | 'sharpen_spear'
+    | 'carry_basket'
+    | 'watch_sky'
+    | 'alarm_shaman';
   ambientIdleTimer: number;
   ambientTargetTreeId: string | null;
   ambientFocusX: number;
   ambientFocusZ: number;
+  skyWatchTimer: number;
+  idleBasketMesh: THREE.Mesh;
+  idleSpearGroup: THREE.Group;
+  idleSpearSpark: THREE.Mesh;
   startleBounceTimer: number;
   buildSlotIndex: number;
   trainingQueueOrder: number;
@@ -453,6 +465,9 @@ export interface KnightManager {
     attacker?: { kind: 'enemy' | 'wildman'; id: string },
   ) => boolean;
   getTotalMana: () => number;
+  notifyShamanSpellCast: (x: number, z: number) => void;
+  getActiveChoppingPositions: () => Array<{ x: number; z: number }>;
+  getMovingUnitPositions: () => Array<{ x: number; z: number }>;
   drainInitialMana: (maxAmount: number) => number;
   drainGeneratedMana: () => number;
   addMana: (amount: number) => void;
@@ -1137,6 +1152,39 @@ export function createKnightManager(
     shieldMesh.renderOrder = 5;
     root.add(shieldMesh);
 
+    // Lightweight idle-activity props (woven basket + wooden spear w/ whetstone glint)
+    const idleBasketMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.13, 0.24, 7),
+      new THREE.MeshStandardMaterial({ color: 0xb7884a, roughness: 0.9, flatShading: true }),
+    );
+    idleBasketMesh.position.set(0.24, 0.84, 0.18);
+    idleBasketMesh.visible = false;
+    root.add(idleBasketMesh);
+
+    const idleSpearGroup = new THREE.Group();
+    idleSpearGroup.position.set(0.12, 0.56, 0.28);
+    idleSpearGroup.rotation.z = -0.58;
+    const spearShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.024, 1.05, 5),
+      new THREE.MeshStandardMaterial({ color: 0x7b522c, roughness: 0.88 }),
+    );
+    idleSpearGroup.add(spearShaft);
+    const spearTip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.055, 0.2, 4),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.72 }),
+    );
+    spearTip.position.y = 0.6;
+    idleSpearGroup.add(spearTip);
+    const idleSpearSpark = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.065, 0),
+      new THREE.MeshBasicMaterial({ color: 0xfff3a8, transparent: true, opacity: 0.92 }),
+    );
+    idleSpearSpark.position.y = 0.56;
+    idleSpearSpark.visible = false;
+    idleSpearGroup.add(idleSpearSpark);
+    idleSpearGroup.visible = false;
+    root.add(idleSpearGroup);
+
     const spriteCache: KnightSpriteFrameCache = {
       lastSlot: -1,
       lastFlip: false,
@@ -1222,6 +1270,10 @@ export function createKnightManager(
       ambientTargetTreeId: null,
       ambientFocusX: x,
       ambientFocusZ: z,
+      skyWatchTimer: 0,
+      idleBasketMesh,
+      idleSpearGroup,
+      idleSpearSpark,
       startleBounceTimer: 0,
       buildSlotIndex: num % 6,
       trainingQueueOrder: 0,
@@ -4045,6 +4097,24 @@ export function createKnightManager(
         continue;
       }
 
+      // Grounded water-drowning safety check (e.g., terrain sunk into water by Erode or after Blast)
+      {
+        const groundSample = terrain.sampleHeight(
+          k.root.position.x,
+          k.root.position.z,
+        );
+        if (!groundSample || groundSample.word <= seaLevelWord + 8) {
+          guardContext.onUnitDrowned?.(
+            k.root.position.x,
+            waterY,
+            k.root.position.z,
+          );
+          onNotice?.('A follower sunk into the water and drowned!');
+          destroyKnight(k);
+          continue;
+        }
+      }
+
       // Direct attack-enemy task: Warriors charge in melee, Firewarriors cast ranged AoE Blast!
       if (k.task === 'attack_enemy') {
         const targetEnemy =
@@ -5263,6 +5333,11 @@ export function createKnightManager(
       } else if (k.ghostGeneral) {
         applyKnightPose(k, 'idle', Math.floor((elapsed + k.animOffset) * 2.4));
       } else if (k.task === 'idle' && k.role === 'knight' && !k.isGhost) {
+        // Hide idle props by default; re-enable below when active
+        k.idleBasketMesh.visible = false;
+        k.idleSpearGroup.visible = false;
+        k.idleSpearSpark.visible = false;
+
         // Living settlement idle Brave behaviors:
         // 1) Visible alarmed reaction when an enemy Shaman approaches within 22 units
         let approachingEnemyShaman: EnemyTarget | null = null;
@@ -5292,7 +5367,6 @@ export function createKnightManager(
             k.sprite.position.y =
               0.02 + Math.abs(Math.sin((elapsed + k.animOffset) * 8.5)) * 0.08;
           }
-          // Agitated defensive gesture facing the rival Shaman
           const alertFrame = getAnimationFrame(
             k,
             'attack',
@@ -5300,61 +5374,106 @@ export function createKnightManager(
             4,
           );
           applyKnightPose(k, 'attack', alertFrame);
+        } else if (k.skyWatchTimer > 0) {
+          // 2) Look up at the sky in awe when the Shaman casts a spell
+          k.skyWatchTimer = Math.max(0, k.skyWatchTimer - dt);
+          k.ambientIdleMode = 'watch_sky';
+          setKnightFacingToward(
+            k,
+            k.ambientFocusX - k.root.position.x,
+            k.ambientFocusZ - k.root.position.z,
+            dt,
+          );
+          k.sprite.position.y =
+            0.05 + Math.sin((elapsed + k.animOffset) * 3.8) * 0.035;
+          applyKnightPose(k, 'stand', 0);
         } else {
           k.ambientIdleTimer -= dt;
-          if (k.ambientIdleTimer <= 0 || k.ambientIdleMode === 'alarm_shaman') {
-            k.ambientIdleTimer = 3.8 + ((k.animOffset * 1.7 + elapsed * 0.3) % 3.4);
+          if (
+            k.ambientIdleTimer <= 0 ||
+            k.ambientIdleMode === 'alarm_shaman' ||
+            k.ambientIdleMode === 'watch_sky'
+          ) {
+            k.ambientIdleTimer = 4.2 + ((k.animOffset * 1.7 + elapsed * 0.3) % 4.0);
             k.ambientTargetTreeId = null;
 
-            // Check nearby tree (<= 4.6 units) for ambient wood-chopping chore
-            const nearTree = woodSystem.findNearestStandingTree(k.root.position, 4.6);
-            // Check nearby friendly hut campfire or neighboring idle Brave for village chatting
-            let chatX = k.root.position.x;
-            let chatZ = k.root.position.z;
-            let foundChatFocus = false;
-            for (const other of knights.values()) {
-              if (
-                other.id !== k.id &&
-                !other.inHutId &&
-                other.task === 'idle' &&
-                other.waypoints.length === 0
-              ) {
-                const d = other.root.position.distanceTo(k.root.position);
-                if (d > 0.6 && d <= 5.5) {
-                  chatX = other.root.position.x;
-                  chatZ = other.root.position.z;
-                  foundChatFocus = true;
-                  break;
-                }
+            const builtHuts = hutSystem
+              .getAllHuts()
+              .filter((h) => h.team === 1 && h.stage > 0);
+            let nearestHut: HutEntity | null = null;
+            let nearestHutDist = 11.5;
+            let errandHut: HutEntity | null = null;
+            for (const h of builtHuts) {
+              const d = h.doorPosition.distanceTo(k.root.position);
+              if (d < nearestHutDist) {
+                nearestHutDist = d;
+                nearestHut = h;
               }
-            }
-            if (!foundChatFocus) {
-              for (const h of hutSystem.getAllHuts()) {
-                if (h.team !== 1 || h.stage === 0) continue;
-                if (h.doorPosition.distanceTo(k.root.position) <= 7.5) {
-                  chatX = h.doorPosition.x;
-                  chatZ = h.doorPosition.z;
-                  foundChatFocus = true;
-                  break;
-                }
+              if (d > 4.2 && d <= 20.0 && !errandHut) {
+                errandHut = h;
               }
             }
 
-            if (nearTree && k.ambientIdleMode !== 'chop_wood') {
+            const nearTree = woodSystem.findNearestStandingTree(k.root.position, 4.6);
+            const roll = ((Math.sin(elapsed * 2.13 + k.animOffset * 5.7) + 1) * 0.5);
+
+            if (errandHut && roll < 0.24 && k.ambientIdleMode !== 'carry_basket') {
+              // Stroll to a neighboring hut carrying a woven village basket
+              k.ambientIdleMode = 'carry_basket';
+              k.ambientFocusX = errandHut.doorPosition.x;
+              k.ambientFocusZ = errandHut.doorPosition.z;
+              routeKnightTo(k, errandHut.doorPosition);
+            } else if (nearestHut && roll < 0.52 && k.ambientIdleMode !== 'sit_fire') {
+              // Sit warmly by the hut's fire pit / hearth
+              k.ambientIdleMode = 'sit_fire';
+              k.ambientFocusX = nearestHut.doorPosition.x;
+              k.ambientFocusZ = nearestHut.doorPosition.z;
+            } else if (roll < 0.78 && k.ambientIdleMode !== 'sharpen_spear') {
+              // Kneel & sharpen a wooden hunting spear with whetstone glints
+              k.ambientIdleMode = 'sharpen_spear';
+            } else if (nearTree && k.ambientIdleMode !== 'chop_wood') {
               k.ambientIdleMode = 'chop_wood';
               k.ambientTargetTreeId = nearTree.id;
               k.ambientFocusX = nearTree.position.x;
               k.ambientFocusZ = nearTree.position.z;
-            } else if (foundChatFocus && k.ambientIdleMode !== 'chat_fire') {
+            } else if (nearestHut) {
               k.ambientIdleMode = 'chat_fire';
-              k.ambientFocusX = chatX;
-              k.ambientFocusZ = chatZ;
+              k.ambientFocusX = nearestHut.doorPosition.x;
+              k.ambientFocusZ = nearestHut.doorPosition.z;
             } else {
-              k.ambientIdleMode = 'none';
+              k.ambientIdleMode = 'sharpen_spear';
             }
           }
 
-          if (k.ambientIdleMode === 'chop_wood') {
+          if (k.ambientIdleMode === 'sit_fire') {
+            setKnightFacingToward(
+              k,
+              k.ambientFocusX - k.root.position.x,
+              k.ambientFocusZ - k.root.position.z,
+              dt,
+            );
+            // Cozy crouched sitting posture beside the fire pit with gentle breathing bob
+            k.sprite.position.y =
+              -0.14 + Math.sin((elapsed + k.animOffset) * 2.6) * 0.025;
+            applyKnightPose(k, 'stand', 0);
+          } else if (k.ambientIdleMode === 'sharpen_spear') {
+            k.idleSpearGroup.visible = true;
+            const stroke = Math.sin((elapsed + k.animOffset) * 7.2);
+            k.idleSpearGroup.rotation.z = -0.58 + stroke * 0.14;
+            k.idleSpearSpark.visible = stroke > 0.78;
+            k.sprite.position.y = -0.06 + Math.abs(stroke) * 0.03;
+            const workStep = getAnimationFrame(
+              k,
+              'work',
+              Math.floor((elapsed + k.animOffset) * 4.5),
+              4,
+            );
+            applyKnightPose(k, 'work', workStep);
+          } else if (k.ambientIdleMode === 'carry_basket') {
+            k.idleBasketMesh.visible = true;
+            k.sprite.position.y = 0.02;
+            applyKnightPose(k, 'carry_idle', 0);
+          } else if (k.ambientIdleMode === 'chop_wood') {
             const ambTree = k.ambientTargetTreeId
               ? woodSystem.getTreeById(k.ambientTargetTreeId)
               : null;
@@ -5392,7 +5511,6 @@ export function createKnightManager(
               k.ambientFocusZ - k.root.position.z,
               dt,
             );
-            // Animated rhythmic chatting bob & hand gestures near fire / neighbor
             k.sprite.position.y =
               0.02 + Math.max(0, Math.sin((elapsed + k.animOffset) * 5.2)) * 0.065;
             const idleFrameCount = getAnimationFrameCount(k, 'idle', 10);
@@ -5412,6 +5530,11 @@ export function createKnightManager(
           }
         }
       } else {
+        k.idleBasketMesh.visible =
+          k.ambientIdleMode === 'carry_basket' && k.waypoints.length > 0;
+        k.idleSpearGroup.visible = false;
+        k.idleSpearSpark.visible = false;
+        k.sprite.position.y = 0.02;
         const idleFrameCount = getAnimationFrameCount(k, 'idle', 10);
         const idlePhase =
           Math.floor((elapsed + k.animOffset) * 4.5) % (6 + idleFrameCount);
@@ -5752,6 +5875,37 @@ export function createKnightManager(
     scheduleKnightDelayedBounce,
     damageKnight,
     getTotalMana: () => totalMana,
+    notifyShamanSpellCast: (x: number, z: number) => {
+      for (const k of knights.values()) {
+        if (k.inHutId || k.isGhost || k.role !== 'knight') continue;
+        if (k.task !== 'idle' || k.waypoints.length > 0) continue;
+        if (Math.hypot(k.root.position.x - x, k.root.position.z - z) <= 44) {
+          k.skyWatchTimer = 2.6 + (k.animOffset % 1.2);
+          k.ambientFocusX = x;
+          k.ambientFocusZ = z;
+        }
+      }
+    },
+    getActiveChoppingPositions: () => {
+      const out: Array<{ x: number; z: number }> = [];
+      for (const k of knights.values()) {
+        if (k.inHutId || k.isGhost) continue;
+        if (k.task === 'chopping_tree' || k.ambientIdleMode === 'chop_wood') {
+          out.push({ x: k.root.position.x, z: k.root.position.z });
+        }
+      }
+      return out;
+    },
+    getMovingUnitPositions: () => {
+      const out: Array<{ x: number; z: number }> = [];
+      for (const k of knights.values()) {
+        if (k.inHutId || k.isGhost) continue;
+        if (k.waypoints.length > 0) {
+          out.push({ x: k.root.position.x, z: k.root.position.z });
+        }
+      }
+      return out;
+    },
     drainInitialMana,
     drainGeneratedMana: () => {
       const amount = generatedManaBuffer;

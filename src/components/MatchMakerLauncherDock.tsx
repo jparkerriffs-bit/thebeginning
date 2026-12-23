@@ -101,7 +101,7 @@ export function MatchMakerLauncherDock({
             title={
               pendingInboxCount > 0
                 ? `${pendingInboxCount} map submission${pendingInboxCount === 1 ? '' : 's'} waiting in Staff Inbox — click to review`
-                : 'Open Reincarnated The Ending — Welcome, Downloads, Links & Clans'
+                : 'Open Reincarnated The Ending — Welcome, Matchmaker, Tutorial & Clans'
             }
             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-sky-400/30 bg-slate-800/75 px-3 text-xs font-semibold text-sky-200 transition-all hover:border-sky-400/65 hover:bg-slate-800 hover:text-white disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -156,7 +156,7 @@ export function MatchMakerLauncherDock({
         title={
           pendingInboxCount > 0
             ? `${pendingInboxCount} map submission${pendingInboxCount === 1 ? '' : 's'} waiting in Staff Inbox — click to review`
-            : 'Open Reincarnated The Ending — Welcome, Downloads, Links & Clans'
+            : 'Open Reincarnated The Ending — Welcome, Matchmaker, Tutorial & Clans'
         }
         className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/30 bg-slate-800/70 px-2 text-[11px] font-semibold text-sky-200 transition-all hover:border-sky-400/65 hover:bg-slate-800 hover:text-white disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
       >

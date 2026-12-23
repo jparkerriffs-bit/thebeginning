@@ -14,6 +14,11 @@ import {
   WARRIOR_CALL_TO_ARMS_RADIUS,
 } from './constants';
 import { AmbientPropsSystem, createAmbientPropsSystem } from './ambientProps';
+import {
+  createCoastalBoatProps,
+  createGuardPostCairnCampfire,
+  createWeaponRackProp,
+} from './buildingDecor';
 import { createFireGiantSystem, FireGiantSystem } from './fireGiants';
 import { createFirestormSystem, FirestormSystem } from './firestorm';
 import { createJormungandSystem, JormungandSystem } from './jormungand';
@@ -650,6 +655,30 @@ export function createRtsEngine(
       );
       root.rotation.y = placement.rotY;
       levelBuildingModelsGroup.add(root);
+
+      const id = placement.modelId;
+      if (id.startsWith('boat_hut')) {
+        root.add(createCoastalBoatProps());
+      } else if (id.startsWith('warrior_train') || id.startsWith('fw_train')) {
+        const rack = createWeaponRackProp(
+          id.includes('red') ? 2 : id.includes('yellow') ? 3 : id.includes('green') ? 4 : 1,
+          id.startsWith('fw_train'),
+        );
+        rack.position.set(2.05, 0, 0.85);
+        rack.rotation.y = -0.4;
+        root.add(rack);
+      } else if (id.startsWith('tower_')) {
+        const cairnTeam = id.includes('red')
+          ? 2
+          : id.includes('yellow')
+            ? 3
+            : id.includes('green')
+              ? 4
+              : 1;
+        root.add(createGuardPostCairnCampfire(cairnTeam).group);
+        continue;
+      }
+
       void loadLevelBuildingModel(placement.modelId)
         .then((model) => {
           if (root.parent !== levelBuildingModelsGroup) {
@@ -3787,6 +3816,28 @@ export function createRtsEngine(
         } else {
           sfx.playSpellCast(res.spellId);
         }
+        // Idle Braves look up at the sky when the Shaman casts a spell
+        knightManager.notifyShamanSpellCast(_hitPoint.x, _hitPoint.z);
+        // Critters sense impending Earthquakes, Volcanoes, or Firestorms and flee in panic!
+        if (
+          res.spellId === 'volcano' ||
+          res.spellId === 'earthquake' ||
+          res.spellId === 'firestorm'
+        ) {
+          const pb = (
+            window as unknown as {
+              __planetBridge?: {
+                triggerCritterPanicAtWorldXZ?: (
+                  x: number,
+                  z: number,
+                  radiusWorld?: number,
+                  duration?: number,
+                ) => void;
+              };
+            }
+          ).__planetBridge;
+          pb?.triggerCritterPanicAtWorldXZ?.(_hitPoint.x, _hitPoint.z, 54, 8.0);
+        }
         if (res.notice) callbacks.onNotice(res.notice);
       } else if (res.outOfRange) {
         sfx.playMoveOrder();
@@ -4645,7 +4696,11 @@ export function createRtsEngine(
             dummyNoDamage,
             inTower,
           );
-          sfx.at(origin, () => sfx.playFirewarriorBlast());
+          if (resolvedGeneralVariant === 'green_wizard') {
+            sfx.playArrowShot(origin.x, origin.z);
+          } else {
+            sfx.at(origin, () => sfx.playFirewarriorBlast());
+          }
         },
         onThreeBellAlarm: () => {
           const alarming = hutSystem.getAlarmingGuardTowers();
@@ -4921,17 +4976,26 @@ export function createRtsEngine(
     updateWeatherEffects(delta, elapsed);
     updateHighAltitudeClouds(elapsed);
 
-    // Layered spatial ambient audio (altitude wind + water/hut-roof rain) & spell charge cues
+    // Layered spatial ambient audio (camera-zoom village soundscape + altitude wind + rain)
+    // plus organic villager dirt path wear & reactive critter scattering
     ambientAudioTimer += delta;
     if (ambientAudioTimer >= 0.14) {
       ambientAudioTimer = 0;
-      const wState = (
+      const planetBridge = (
         window as unknown as {
           __planetBridge?: {
             getWeatherState?: () => { rainIntensity: number; windStrength: number; isRaining: boolean };
+            wearPathAtWorldXZ?: (x: number, z: number, amount?: number) => void;
+            triggerCritterPanicAtWorldXZ?: (
+              x: number,
+              z: number,
+              radiusWorld?: number,
+              duration?: number,
+            ) => void;
           };
         }
-      ).__planetBridge?.getWeatherState?.();
+      ).__planetBridge;
+      const wState = planetBridge?.getWeatherState?.();
 
       const rainIntensity = wState
         ? wState.rainIntensity
@@ -4955,14 +5019,40 @@ export function createRtsEngine(
       }
       const waterRatio = waterSamples / offsets.length;
 
-      // Distance from camera focus to nearest built hut roof for warm rain-on-roof patter
+      // Distance from camera focus to nearest built hut & village density for zoom-linked audio
       let minHutDist = 28;
+      let nearbyBuiltHuts = 0;
       for (const h of allHutsList) {
         if (h.stage === 0) continue;
         const d = Math.hypot(h.position.x - camFocus.x, h.position.z - camFocus.z);
         if (d < minHutDist) minHutDist = d;
+        if (d < 28) nearbyBuiltHuts++;
       }
       const hutProximity = Math.max(0, 1 - minHutDist / 24);
+      const villageDensity = Math.min(
+        1,
+        Math.max(hutProximity * 0.75, nearbyBuiltHuts / 4),
+      );
+
+      // Active wood-chopping Braves feed village soundscape & startle nearby ground critters
+      const choppingPositions = knightManager.getActiveChoppingPositions();
+      for (let cIdx = 0; cIdx < choppingPositions.length; cIdx++) {
+        const cp = choppingPositions[cIdx];
+        planetBridge?.triggerCritterPanicAtWorldXZ?.(cp.x, cp.z, 20, 4.2);
+      }
+
+      // Organic dirt path wear wherever villagers and the Shaman repeatedly walk
+      const movingUnits = knightManager.getMovingUnitPositions();
+      for (let mIdx = 0; mIdx < movingUnits.length; mIdx++) {
+        const mp = movingUnits[mIdx];
+        planetBridge?.wearPathAtWorldXZ?.(mp.x, mp.z, 0.036);
+      }
+
+      const gSnap = generalSystem.getSnapshot();
+      const gPos = generalSystem.getPosition();
+      if (gSnap.status === 'alive' && gSnap.moving) {
+        planetBridge?.wearPathAtWorldXZ?.(gPos.x, gPos.z, 0.042);
+      }
 
       sfx.updateAmbientAudio({
         cameraZoom: camController.getZoom(),
@@ -4970,11 +5060,12 @@ export function createRtsEngine(
         windStrength,
         waterRatio,
         hutProximity,
+        villageDensity,
+        activeChopping: choppingPositions.length,
+        dt: 0.14,
       });
 
       // Directional audio shimmer whenever a Shaman spell gains a newly charged shot
-      const gSnap = generalSystem.getSnapshot();
-      const gPos = generalSystem.getPosition();
       for (const [spId, charges] of Object.entries(gSnap.spellCharges) as [SpellId, number][]) {
         const prev = prevSpellCharges.get(spId);
         if (prev !== undefined && charges > prev) {
@@ -5228,7 +5319,6 @@ export function createRtsEngine(
         syncHudNow();
         return;
       }
-      const allied = generalSystem.toggleTeamAlliance(team);
       const labelMap: Record<RivalTeamId, string> = {
         2: 'Red Tribe',
         3: 'Yellow Tribe',
@@ -5239,6 +5329,15 @@ export function createRtsEngine(
         8: 'Jotunn God of Ice & Snow',
       };
       const label = labelMap[team];
+      if (generalSystem.isTeamAllianceLocked(team)) {
+        sfx.playSelect();
+        callbacks.onNotice(
+          `${label} started allied with your tribe — starting alliances cannot be broken.`,
+        );
+        syncHudNow();
+        return;
+      }
+      const allied = generalSystem.toggleTeamAlliance(team);
       sfx.playSelect();
       callbacks.onNotice(
         allied ? `${label} marked as Ally.` : `${label} marked as Enemy.`,

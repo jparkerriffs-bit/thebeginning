@@ -103,12 +103,11 @@ export function UnitSelectorStrip({
   );
 
   const panelW = width ?? Math.round(SHEET_W * scale);
-  // Compact stone tablets: roughly 2x taller than wide, sized close to the
-  // original strip height so the spell panel keeps its full sheet height.
-  const tileW = Math.max(30, (panelW - 18) / 6);
-  const tileH = Math.round(Math.min(84, Math.max(44, tileW * 1.95)));
-  // ManaBar artwork is 1223x192, so the meter keeps its native aspect.
-  const meterH = Math.max(18, Math.round(panelW * (192 / 1223)));
+  // Snug carved stone tablets filling the full dock width with tight stone seams
+  const tileW = Math.max(30, (panelW - 14) / 6);
+  const tileH = Math.round(Math.min(82, Math.max(44, tileW * 1.92)));
+  // ManaBar artwork is 1223x192, fitted flush inside the stone border
+  const meterH = Math.max(20, Math.round((panelW - 4) * (192 / 1223)));
   const numFontSize = Math.max(8, Math.round(10 * scale));
 
   const population = tribe?.population ?? 0;
@@ -156,7 +155,8 @@ export function UnitSelectorStrip({
           0.05,
           Math.min(1, Math.pow(activeFlow / 900, 0.72)),
         );
-  const litSegments = Math.round(meterRatio * SEGMENT_COUNT);
+  const litSegments = manaWasted ? SEGMENT_COUNT : Math.round(meterRatio * SEGMENT_COUNT);
+  const isManaWastedFull = manaWasted && litSegments >= SEGMENT_COUNT;
 
   const getColumnStats = (key: UnitColumnKey) => {
     if (!tribe) {
@@ -173,6 +173,14 @@ export function UnitSelectorStrip({
     return { total: 0, selected: 0, idle: 0, inHut: 0, working: 0 };
   };
 
+  const isLokiPlayer = general?.spriteVariant === 'green_wizard';
+  const getColLabel = (col: UnitColumnDef) =>
+    isLokiPlayer && col.key === 'firewarrior' ? 'Archers' : col.label;
+  const getColSummary = (col: UnitColumnDef) =>
+    isLokiPlayer && col.key === 'firewarrior'
+      ? 'Loki forest rangers trained at Archer Lodges. Fires swift feathered arrows with bonus range in Guard Posts.'
+      : col.summary;
+
   const hoveredCol =
     hoveredKey && hoveredKey !== 'meter'
       ? UNIT_COLUMNS.find((c) => c.key === hoveredKey) ?? null
@@ -187,31 +195,32 @@ export function UnitSelectorStrip({
       onPointerLeave={() => setHoveredKey(null)}
     >
       <div
-        className="flex flex-col gap-[3px] rounded-[3px] p-[3px] opacity-[0.82] transition-opacity duration-150 hover:opacity-[0.96]"
+        className="flex flex-col gap-[2px] p-[2px]"
         style={{
-          backgroundColor: 'rgba(6, 9, 15, 0.66)',
+          backgroundColor: '#2c2b26',
           backgroundImage:
-            'linear-gradient(180deg, rgba(16, 30, 52, 0.42) 0%, rgba(7, 10, 16, 0.72) 55%, rgba(4, 6, 11, 0.82) 100%)',
-          backdropFilter: 'blur(3px)',
+            "linear-gradient(180deg, rgba(28, 27, 23, 0.14) 0%, rgba(12, 12, 10, 0.28) 100%), url('/spellpanel/background.jpg')",
+          backgroundSize: '100% 100%',
+          backgroundPosition: 'center',
           borderStyle: 'solid',
-          borderWidth: '1.5px',
-          borderTopColor: 'rgba(68, 126, 192, 0.5)',
-          borderLeftColor: 'rgba(54, 102, 160, 0.38)',
-          borderRightColor: 'rgba(3, 5, 10, 0.88)',
-          borderBottomColor: 'rgba(2, 4, 8, 0.94)',
+          borderWidth: '2px',
+          borderTopColor: '#666359',
+          borderLeftColor: '#56544b',
+          borderRightColor: '#1e1f1b',
+          borderBottomColor: '#161714',
           boxShadow:
-            'inset 0 0 0 1px rgba(20, 38, 66, 0.42), 0 6px 14px rgba(2, 5, 12, 0.52)',
+            'inset 0 1px 0 rgba(218, 212, 194, 0.22), inset 0 -1px 2px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.65)',
           forcedColorAdjust: 'none',
         }}
       >
-        {/* Top Row: 6 Slim Vertical Unit Selector Tiles */}
-        <div className="grid grid-cols-6 gap-[5px]">
-          {UNIT_COLUMNS.map((col, colIndex) => {
+        {/* Top Row: 6 Snug Carved Stone Unit Selector Tablets */}
+        <div className="grid grid-cols-6 gap-[2px]">
+          {UNIT_COLUMNS.map((col) => {
             const unlocked = Boolean(col.category);
             const stats = getColumnStats(col.key);
             const hasUnits = stats.total > 0;
             const isSelected = stats.selected > 0;
-
+            const colLabel = getColLabel(col);
 
             return (
               <button
@@ -221,8 +230,8 @@ export function UnitSelectorStrip({
                 aria-disabled={!unlocked}
                 aria-label={
                   unlocked
-                    ? `${col.label}: ${stats.total} total, ${stats.selected} selected`
-                    : `${col.label} (Locked)`
+                    ? `${colLabel}: ${stats.total} total, ${stats.selected} selected`
+                    : `${colLabel} (Locked)`
                 }
                 onPointerEnter={() => setHoveredKey(col.key)}
                 onFocus={() => setHoveredKey(col.key)}
@@ -247,28 +256,28 @@ export function UnitSelectorStrip({
                   height: `${tileH}px`,
                   backgroundColor: '#55584f',
                   backgroundImage: `url(/spellpanel/people/${col.key}.png)`,
-                  backgroundSize: 'cover',
+                  backgroundSize: '100% 100%',
                   backgroundPosition: 'center',
                   filter: isSelected
-                    ? 'brightness(1.13) saturate(1.06)'
+                    ? 'brightness(1.15) saturate(1.08)'
                     : !unlocked
-                      ? 'brightness(0.68) saturate(0.72)'
+                      ? 'brightness(0.7) saturate(0.75)'
                       : hasUnits
                         ? 'none'
-                        : 'brightness(0.86) saturate(0.88)',
+                        : 'brightness(0.88) saturate(0.9)',
                   borderStyle: 'solid',
-                  borderWidth: '1.5px',
-                  borderColor: isSelected ? '#d7d9d0' : '#33352f',
-                  borderRadius: '6px',
+                  borderWidth: '1px',
+                  borderColor: isSelected ? '#e2e5d9' : '#262722',
+                  borderRadius: '2px',
                   boxShadow: isSelected
-                    ? '0 0 10px rgba(215, 219, 208, 0.55), inset 0 0 0 1px rgba(255,255,255,0.35)'
-                    : '0 2px 6px rgba(0,0,0,0.45)',
+                    ? '0 0 8px rgba(226, 232, 214, 0.65), inset 0 0 0 1px rgba(255,255,255,0.4)'
+                    : 'inset 0 1px 0 rgba(215, 210, 195, 0.16), 0 1px 3px rgba(0,0,0,0.55)',
                   forcedColorAdjust: 'none',
                 }}
                 className={`relative flex flex-col items-stretch overflow-hidden transition-[filter,box-shadow] duration-150 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
                   unlocked
                     ? 'hover:brightness-110 cursor-pointer'
-                    : 'opacity-85 cursor-default'
+                    : 'opacity-90 cursor-default'
                 }`}
               >
                 {/* Live overlays on the baked people-panel tablet artwork:
@@ -336,16 +345,33 @@ export function UnitSelectorStrip({
               : `Mana used: ${displayManaUsed} of ${displayManaPerMin} per minute across ${population} followers and Shaman`
           }
           onPointerEnter={() => setHoveredKey('meter')}
-          className="relative overflow-hidden"
+          className={`relative overflow-hidden rounded-[2px] ${
+            isManaWastedFull ? 'mana-wasted-glow' : ''
+          }`}
           style={{
             height: `${meterH}px`,
+            backgroundColor: '#31302a',
             backgroundImage: 'url(/spellpanel/ManaBar.png)',
             backgroundSize: '100% 100%',
             backgroundRepeat: 'no-repeat',
             backgroundPosition: 'center',
-            filter: manaWasted ? 'saturate(0.7) hue-rotate(-28deg) brightness(0.92)' : 'none',
+            border: isManaWastedFull
+              ? '1px solid rgba(255, 118, 174, 0.88)'
+              : '1px solid #22231e',
           }}
         >
+          {isManaWastedFull && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 50%, rgba(255, 74, 146, 0.42) 0%, rgba(212, 24, 92, 0.24) 68%, rgba(164, 12, 66, 0.14) 100%)',
+                mixBlendMode: 'screen',
+              }}
+            />
+          )}
+
           {/* Live crystal segments aligned over the artwork's baked slots
               (slots start at 6.6% width, 37% height in the 1223x192 art) */}
           <div
@@ -361,15 +387,22 @@ export function UnitSelectorStrip({
                   className="block flex-1 rounded-[2px]"
                   style={{
                     backgroundImage: manaWasted
-                      ? 'linear-gradient(135deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 40%), linear-gradient(180deg, #f87171 0%, #dc2626 55%, #7f1d1d 100%)'
+                      ? 'linear-gradient(135deg, rgba(255,245,250,0.72) 0%, rgba(255,255,255,0) 42%), linear-gradient(180deg, #ff92bc 0%, #f43f72 52%, #b91c48 100%)'
                       : filled
                         ? isManaStrained
                           ? 'linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 40%), linear-gradient(180deg, #fcd34d 0%, #f59e0b 55%, #92400e 100%)'
                           : 'linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 40%), linear-gradient(180deg, #7dd3fc 0%, #0ea5e9 55%, #0369a1 100%)'
                         : 'linear-gradient(180deg, #3d4038 0%, #282a24 100%)',
-                    border: `1px solid ${filled ? '#05283d' : '#14130f'}`,
-                    boxShadow:
-                      filled && !manaWasted
+                    border: `1px solid ${
+                      manaWasted
+                        ? '#ff8ab6'
+                        : filled
+                          ? '#05283d'
+                          : '#14130f'
+                    }`,
+                    boxShadow: manaWasted
+                      ? '0 0 8px rgba(255, 72, 138, 0.95), 0 0 14px rgba(244, 38, 108, 0.72), inset 0 1px 0 rgba(255, 232, 242, 0.9)'
+                      : filled
                         ? isManaStrained
                           ? '0 0 4px rgba(240, 168, 58, 0.65), inset 0 1px 0 rgba(255,255,255,0.45)'
                           : '0 0 4px rgba(56, 189, 248, 0.65), inset 0 1px 0 rgba(255,255,255,0.45)'
@@ -385,8 +418,9 @@ export function UnitSelectorStrip({
               className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono-data font-bold tracking-wider uppercase"
               style={{
                 fontSize: `${Math.max(7, Math.round(7.5 * scale))}px`,
-                color: '#ffffff',
-                textShadow: '0 1px 2px rgba(0, 0, 0, 0.95)',
+                color: '#fff5f8',
+                textShadow:
+                  '0 0 8px rgba(255, 64, 136, 0.98), 0 0 14px rgba(235, 24, 102, 0.92), 0 1px 2px rgba(0, 0, 0, 0.98)',
               }}
             >
               Mana Wasted
@@ -499,7 +533,7 @@ export function UnitSelectorStrip({
                       className="font-display text-sm font-bold tracking-wide"
                       style={{ color: '#f9ecc6' }}
                     >
-                      {hoveredCol.label}
+                      {getColLabel(hoveredCol)}
                     </span>
                     <span
                       className="font-mono-data text-[11px] whitespace-nowrap"
@@ -516,7 +550,7 @@ export function UnitSelectorStrip({
                     className="mt-1 text-[11px] leading-snug"
                     style={{ color: '#c8d6e3' }}
                   >
-                    {hoveredCol.summary}
+                    {getColSummary(hoveredCol)}
                   </p>
                   {unlocked && (
                     <div className="mt-1.5 space-y-0.5 border-t border-white/10 pt-1.5 text-[10.5px] font-mono-data">

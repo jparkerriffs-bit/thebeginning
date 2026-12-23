@@ -748,12 +748,12 @@ function getSantaHatSpec(kind: SpriteKind): {
   height: number;
 } {
   if (kind === 'wildman') {
-    return { visible: true, baseY: 1.66, width: 0.94, height: 0.78 };
+    return { visible: true, baseY: 1.68, width: 0.9, height: 0.74 };
   }
   if (kind === 'knight') {
-    return { visible: true, baseY: 1.47, width: 0.86, height: 0.72 };
+    return { visible: true, baseY: 1.5, width: 0.82, height: 0.68 };
   }
-  return { visible: false, baseY: 1.5, width: 0.86, height: 0.72 };
+  return { visible: false, baseY: 1.5, width: 0.82, height: 0.68 };
 }
 
 const FESTIVE_NPC_SPECS: readonly FestiveNpcSpec[] = [
@@ -922,6 +922,8 @@ interface HutSlotRuntime {
 const _projVec = new THREE.Vector3();
 const _camFwd = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
+const _camBasisUp = new THREE.Vector3();
+const _camBasisBack = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 
@@ -2702,7 +2704,7 @@ export function MatchMakerVillageCanvas({
 
       const hatSpec = getSantaHatSpec(spec.kind);
       const hatSprite = new THREE.Sprite(santaHats.rightMat);
-      hatSprite.center.set(0.5, 0.14);
+      hatSprite.center.set(0.453, 0.14);
       hatSprite.scale.set(hatSpec.width, hatSpec.height, 1);
       hatSprite.position.y = hatSpec.baseY;
       hatSprite.renderOrder = 7;
@@ -2912,7 +2914,7 @@ export function MatchMakerVillageCanvas({
 
           const hatSpec = getSantaHatSpec(desiredKind);
           const hatSprite = new THREE.Sprite(santaHats.rightMat);
-          hatSprite.center.set(0.5, 0.14);
+          hatSprite.center.set(0.453, 0.14);
           hatSprite.scale.set(hatSpec.width, hatSpec.height, 1);
           hatSprite.position.y = hatSpec.baseY;
           hatSprite.visible = hatSpec.visible;
@@ -3271,7 +3273,10 @@ export function MatchMakerVillageCanvas({
         }
       }
 
-      // Camera basis in XZ plane for 8-direction billboard sprite facing
+      // Camera basis in XZ plane for 8-direction billboard sprite facing + exact 3D camera billboard basis for head hats
+      camera.updateMatrixWorld();
+      _camBasisUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+      _camBasisBack.setFromMatrixColumn(camera.matrixWorld, 2).normalize();
       camera.getWorldDirection(_camFwd);
       _camFwd.y = 0;
       if (_camFwd.lengthSq() > 0.0001) _camFwd.normalize();
@@ -3332,7 +3337,13 @@ export function MatchMakerVillageCanvas({
 
         const hatSpec = getSantaHatSpec(actor.spriteKind);
         if (hatSpec.visible) {
-          actor.hatSprite.position.y = hatSpec.baseY + walkBob;
+          const anchorY = 0.04 + walkBob;
+          actor.hatSprite.position.set(
+            _camBasisUp.x * hatSpec.baseY + _camBasisBack.x * 0.02,
+            anchorY + _camBasisUp.y * hatSpec.baseY + _camBasisBack.y * 0.02,
+            _camBasisUp.z * hatSpec.baseY + _camBasisBack.z * 0.02,
+          );
+          actor.hatSprite.center.set(flipX ? 0.547 : 0.453, 0.14);
           actor.hatSprite.material = flipX
             ? santaHats.leftMat
             : santaHats.rightMat;
@@ -3398,8 +3409,8 @@ export function MatchMakerVillageCanvas({
           villageTerrainHeight(npc.x, npc.z),
           npc.z,
         );
-        npc.sprite.position.y = 0.04 + walkBob;
-        npc.hatSprite.position.y = npc.hatBaseY + walkBob;
+        const anchorY = 0.04 + walkBob;
+        npc.sprite.position.y = anchorY;
 
         const rightDot = npc.facingX * _camRight.x + npc.facingZ * _camRight.z;
         const towardCamDot = -(npc.facingX * _camFwd.x + npc.facingZ * _camFwd.z);
@@ -3409,6 +3420,12 @@ export function MatchMakerVillageCanvas({
           Math.max(0, Math.floor((angle + Math.PI / 8) / (Math.PI / 4))),
         ) as 0 | 1 | 2 | 3 | 4;
         const flipX = dir > 0 && dir < 4 && rightDot < 0;
+        npc.hatSprite.position.set(
+          _camBasisUp.x * npc.hatBaseY + _camBasisBack.x * 0.02,
+          anchorY + _camBasisUp.y * npc.hatBaseY + _camBasisBack.y * 0.02,
+          _camBasisUp.z * npc.hatBaseY + _camBasisBack.z * 0.02,
+        );
+        npc.hatSprite.center.set(flipX ? 0.547 : 0.453, 0.14);
         npc.hatSprite.material = flipX ? santaHats.leftMat : santaHats.rightMat;
 
         const atlas = atlasMap.get(npc.kind);
