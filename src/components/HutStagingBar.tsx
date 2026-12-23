@@ -1560,7 +1560,7 @@ export function HutStagingBar({
                     type="button"
                     onClick={handleShuffleColors}
                     disabled={busyAction}
-                    title="Cycle tribe colors & Generals"
+                    title="Cycle tribe colors & Shamans"
                     aria-label="Cycle tribe colors"
                     className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/10 bg-slate-800/60 px-2.5 text-[11px] font-semibold text-amber-300 transition-colors hover:border-amber-400/40 hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                   >
@@ -1572,7 +1572,7 @@ export function HutStagingBar({
                     type="button"
                     onClick={handleRotateSpawns}
                     disabled={busyAction}
-                    title="Rotate tribes across the map's General Spawn Areas — or click any glowing beacon on the radar"
+                    title="Rotate tribes across the map's Shaman Spawn Areas — or click any glowing beacon on the radar"
                     aria-label="Rotate tribe spawn areas"
                     className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/10 bg-slate-800/60 px-2.5 text-[11px] font-semibold text-sky-300 transition-colors hover:border-sky-400/40 hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"
                   >
@@ -1654,7 +1654,7 @@ export function HutStagingBar({
 
           {/* 8 Interactive Rounded Tribal Emblem Pills */}
           <div
-            aria-label="8-Player Tribe Seats and Generals"
+            aria-label="8-Player Tribe Seats and Shamans"
             className="grid grid-cols-4 gap-1.5"
           >
             {hutSlots.map((seat, idx) => {

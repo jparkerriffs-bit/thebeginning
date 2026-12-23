@@ -310,33 +310,9 @@ type SpriteKind =
   | 'azure_general'
   | 'void_sovereign';
 
-function playerToSpriteKind(player: LobbyPlayer): SpriteKind {
-  if (player.iconId === 'creator') return 'creator'; // Black General
-  if (player.staffRole === 'admin') return 'yellow_shaman'; // Yellow General
-  if (player.staffRole === 'map_pack_admin') return 'preacher'; // Green General
-  if (player.staffRole === 'moderator') return 'red_wizard'; // Red General
-  if (player.staffRole === 'tribal_admin') return 'high_shaman'; // Blue General
-
-  switch (player.iconId) {
-    case 'initiate':
-      return 'wildman';
-    case 'brave':
-      return 'knight';
-    case 'spy':
-      return 'knight';
-    case 'warrior':
-      return 'warrior';
-    case 'firewarrior':
-      return 'firewarrior';
-    case 'preacher':
-      return 'preacher';
-    case 'high_shaman':
-      return 'high_shaman';
-    case 'yellow_shaman':
-      return 'yellow_shaman';
-    default:
-      return 'knight';
-  }
+function playerToSpriteKind(_player: LobbyPlayer): SpriteKind {
+  // Everyone in the MatchMaker village walks around as a Brave sprite while rankings are off.
+  return 'knight';
 }
 
 function rankToHutTeam(iconId: RankIconId): BuildingTeam {
@@ -422,26 +398,31 @@ interface UnifiedAtlasEntry {
   dispose: () => void;
 }
 
-function createUnifiedAtlasMap(): Map<SpriteKind, UnifiedAtlasEntry> {
-  const map = new Map<SpriteKind, UnifiedAtlasEntry>();
+interface UnifiedAtlasRegistry {
+  get: (kind: SpriteKind) => UnifiedAtlasEntry | undefined;
+  dispose: () => void;
+}
 
-  const registerWildman = (atlas: WildmanSpriteAtlas) => {
+function createUnifiedAtlasMap(): UnifiedAtlasRegistry {
+  const cache = new Map<SpriteKind, UnifiedAtlasEntry>();
+
+  const wrapWildman = (atlas: WildmanSpriteAtlas): UnifiedAtlasEntry => {
     const mat = new THREE.SpriteMaterial({
       map: atlas.texture,
       transparent: true,
       alphaTest: 0.45,
       depthWrite: false,
     });
-    map.set('wildman', {
+    return {
       kind: 'wildman',
       material: mat,
       spriteScale: atlas.spriteScale,
       spriteCenterY: atlas.spriteCenterY,
       createGeometry: atlas.createSpriteGeometry,
-      applyFrame: (geo, cache, walking, dir, frameIdx, flipX) => {
+      applyFrame: (geo, frameCache, walking, dir, frameIdx, flipX) => {
         atlas.applyFrameToGeometry(
           geo,
-          cache as WildmanSpriteFrameCache,
+          frameCache as WildmanSpriteFrameCache,
           walking ? 'walk' : 'stand',
           dir as WildmanFacingDir,
           frameIdx,
@@ -452,26 +433,26 @@ function createUnifiedAtlasMap(): Map<SpriteKind, UnifiedAtlasEntry> {
         mat.dispose();
         atlas.dispose();
       },
-    });
+    };
   };
 
-  const registerKnight = (atlas: KnightSpriteAtlas) => {
+  const wrapKnight = (atlas: KnightSpriteAtlas): UnifiedAtlasEntry => {
     const mat = new THREE.SpriteMaterial({
       map: atlas.texture,
       transparent: true,
       alphaTest: 0.45,
       depthWrite: false,
     });
-    map.set('knight', {
+    return {
       kind: 'knight',
       material: mat,
       spriteScale: atlas.spriteScale,
       spriteCenterY: atlas.spriteCenterY,
       createGeometry: atlas.createSpriteGeometry,
-      applyFrame: (geo, cache, walking, dir, frameIdx, flipX) => {
+      applyFrame: (geo, frameCache, walking, dir, frameIdx, flipX) => {
         atlas.applyFrameToGeometry(
           geo,
-          cache as KnightSpriteFrameCache,
+          frameCache as KnightSpriteFrameCache,
           walking ? 'walk' : 'idle',
           dir as KnightFacingDir,
           frameIdx,
@@ -482,26 +463,29 @@ function createUnifiedAtlasMap(): Map<SpriteKind, UnifiedAtlasEntry> {
         mat.dispose();
         atlas.dispose();
       },
-    });
+    };
   };
 
-  const registerSpecialist = (kind: 'warrior' | 'firewarrior', atlas: SpecialistSpriteAtlas) => {
+  const wrapSpecialist = (
+    kind: 'warrior' | 'firewarrior',
+    atlas: SpecialistSpriteAtlas,
+  ): UnifiedAtlasEntry => {
     const mat = new THREE.SpriteMaterial({
       map: atlas.texture,
       transparent: true,
       alphaTest: 0.45,
       depthWrite: false,
     });
-    map.set(kind, {
+    return {
       kind,
       material: mat,
       spriteScale: atlas.spriteScale,
       spriteCenterY: atlas.spriteCenterY,
       createGeometry: atlas.createSpriteGeometry,
-      applyFrame: (geo, cache, walking, dir, frameIdx, flipX) => {
+      applyFrame: (geo, frameCache, walking, dir, frameIdx, flipX) => {
         atlas.applyFrameToGeometry(
           geo,
-          cache as SpecialistSpriteFrameCache,
+          frameCache as SpecialistSpriteFrameCache,
           walking ? 'walk' : 'stand',
           frameIdx,
           flipX,
@@ -512,42 +496,29 @@ function createUnifiedAtlasMap(): Map<SpriteKind, UnifiedAtlasEntry> {
         mat.dispose();
         atlas.dispose();
       },
-    });
+    };
   };
 
-  const registerGeneral = (
-    kind:
-      | 'preacher'
-      | 'high_shaman'
-      | 'yellow_shaman'
-      | 'creator'
-      | 'red_wizard'
-      | 'solar_warlord'
-      | 'jade_oracle'
-      | 'iron_dreadlord'
-      | 'glacier_sovereign'
-      | 'arcane_sage'
-      | 'thor'
-      | 'azure_general'
-      | 'void_sovereign',
+  const wrapGeneral = (
+    kind: SpriteKind,
     atlas: GeneralSpriteAtlas,
-  ) => {
+  ): UnifiedAtlasEntry => {
     const mat = new THREE.SpriteMaterial({
       map: atlas.texture,
       transparent: true,
       alphaTest: 0.45,
       depthWrite: false,
     });
-    map.set(kind, {
+    return {
       kind,
       material: mat,
       spriteScale: atlas.spriteScale,
       spriteCenterY: atlas.spriteCenterY,
       createGeometry: atlas.createSpriteGeometry,
-      applyFrame: (geo, cache, walking, dir, frameIdx, flipX) => {
+      applyFrame: (geo, frameCache, walking, dir, frameIdx, flipX) => {
         atlas.applyFrameToGeometry(
           geo,
-          cache as GeneralSpriteFrameCache,
+          frameCache as GeneralSpriteFrameCache,
           walking ? 'walk' : 'idle',
           dir as GeneralFacingDir,
           frameIdx,
@@ -558,28 +529,65 @@ function createUnifiedAtlasMap(): Map<SpriteKind, UnifiedAtlasEntry> {
         mat.dispose();
         atlas.dispose();
       },
-    });
+    };
   };
 
-  registerWildman(createWildmanSpriteAtlas());
-  registerKnight(createKnightSpriteAtlas());
-  registerSpecialist('warrior', createSpecialistSpriteAtlas('warrior', 1));
-  registerSpecialist('firewarrior', createSpecialistSpriteAtlas('firewarrior', 1));
-  registerGeneral('preacher', createGeneralSpriteAtlas('green_wizard', 'geometry'));
-  registerGeneral('high_shaman', createGeneralSpriteAtlas('blue', 'geometry'));
-  registerGeneral('yellow_shaman', createGeneralSpriteAtlas('sunlight_wizard', 'geometry'));
-  registerGeneral('creator', createGeneralSpriteAtlas('black_wizard', 'geometry'));
-  registerGeneral('red_wizard', createGeneralSpriteAtlas('red', 'geometry'));
-  registerGeneral('solar_warlord', createGeneralSpriteAtlas('solar_warlord', 'geometry'));
-  registerGeneral('jade_oracle', createGeneralSpriteAtlas('jade_oracle', 'geometry'));
-  registerGeneral('iron_dreadlord', createGeneralSpriteAtlas('iron_dreadlord', 'geometry'));
-  registerGeneral('glacier_sovereign', createGeneralSpriteAtlas('glacier_sovereign', 'geometry'));
-  registerGeneral('arcane_sage', createGeneralSpriteAtlas('arcane_sage', 'geometry'));
-  registerGeneral('thor', createGeneralSpriteAtlas('thor', 'geometry'));
-  registerGeneral('azure_general', createGeneralSpriteAtlas('azure_general', 'geometry'));
-  registerGeneral('void_sovereign', createGeneralSpriteAtlas('void_sovereign', 'geometry'));
+  const buildEntry = (kind: SpriteKind): UnifiedAtlasEntry | undefined => {
+    switch (kind) {
+      case 'wildman':
+        return wrapWildman(createWildmanSpriteAtlas());
+      case 'knight':
+        return wrapKnight(createKnightSpriteAtlas());
+      case 'warrior':
+        return wrapSpecialist('warrior', createSpecialistSpriteAtlas('warrior', 1));
+      case 'firewarrior':
+        return wrapSpecialist('firewarrior', createSpecialistSpriteAtlas('firewarrior', 1));
+      case 'preacher':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('green_wizard', 'geometry'));
+      case 'high_shaman':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('blue', 'geometry'));
+      case 'yellow_shaman':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('sunlight_wizard', 'geometry'));
+      case 'creator':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('black_wizard', 'geometry'));
+      case 'red_wizard':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('red', 'geometry'));
+      case 'solar_warlord':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('solar_warlord', 'geometry'));
+      case 'jade_oracle':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('jade_oracle', 'geometry'));
+      case 'iron_dreadlord':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('iron_dreadlord', 'geometry'));
+      case 'glacier_sovereign':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('glacier_sovereign', 'geometry'));
+      case 'arcane_sage':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('arcane_sage', 'geometry'));
+      case 'thor':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('thor', 'geometry'));
+      case 'azure_general':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('azure_general', 'geometry'));
+      case 'void_sovereign':
+        return wrapGeneral(kind, createGeneralSpriteAtlas('void_sovereign', 'geometry'));
+      default:
+        return undefined;
+    }
+  };
 
-  return map;
+  return {
+    get: (kind) => {
+      const existing = cache.get(kind);
+      if (existing) return existing;
+      const created = buildEntry(kind);
+      if (created) cache.set(kind, created);
+      return created;
+    },
+    dispose: () => {
+      for (const entry of cache.values()) {
+        entry.dispose();
+      }
+      cache.clear();
+    },
+  };
 }
 
 interface PlayerActor {
@@ -588,6 +596,7 @@ interface PlayerActor {
   group: THREE.Group;
   sprite: THREE.Sprite;
   spriteGeo: THREE.BufferGeometry;
+  hatSprite: THREE.Sprite;
   frameCache: { lastSlot: number; lastFlip: boolean };
   x: number;
   z: number;
@@ -598,6 +607,303 @@ interface PlayerActor {
   animTime: number;
   assignedHutSlot: number | null;
 }
+
+interface FestiveNpcSpec {
+  kind: 'wildman' | 'knight';
+  waypoints: ReadonlyArray<readonly [number, number]>;
+  speed: number;
+  pauseMin: number;
+  pauseMax: number;
+  phaseOffset: number;
+}
+
+interface FestiveNpcRuntime {
+  kind: 'wildman' | 'knight';
+  group: THREE.Group;
+  sprite: THREE.Sprite;
+  spriteGeo: THREE.BufferGeometry;
+  hatSprite: THREE.Sprite;
+  hatBaseY: number;
+  frameCache: { lastSlot: number; lastFlip: boolean };
+  waypoints: ReadonlyArray<readonly [number, number]>;
+  wpIdx: number;
+  x: number;
+  z: number;
+  facingX: number;
+  facingZ: number;
+  speed: number;
+  pauseTimer: number;
+  pauseMin: number;
+  pauseMax: number;
+  animTime: number;
+}
+
+function drawPixelSantaHat(ctx: CanvasRenderingContext2D, flipLeft: boolean) {
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.imageSmoothingEnabled = false;
+  ctx.save();
+  if (flipLeft) {
+    ctx.translate(64, 0);
+    ctx.scale(-1, 1);
+  }
+
+  const px = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+
+  // Classic dark pixel outline behind red cone
+  px(12, 34, 34, 14, '#2b0709');
+  px(15, 26, 28, 12, '#2b0709');
+  px(19, 19, 22, 10, '#2b0709');
+  px(25, 13, 18, 9, '#2b0709');
+  px(33, 15, 16, 10, '#2b0709');
+  px(41, 20, 12, 11, '#2b0709');
+
+  // Rich crimson velvet cone body
+  px(14, 36, 30, 12, '#b91c1c');
+  px(17, 28, 24, 10, '#c81e1e');
+  px(21, 21, 18, 9, '#dc2626');
+  px(27, 15, 14, 8, '#dc2626');
+  // Drooping tail toward right side
+  px(35, 17, 12, 8, '#b91c1c');
+  px(42, 21, 9, 9, '#991b1b');
+
+  // Bright warm highlight along left/top fold
+  px(18, 29, 8, 8, '#ef4444');
+  px(22, 22, 9, 7, '#ef4444');
+  px(27, 16, 9, 5, '#f87171');
+  px(35, 18, 6, 3, '#ef4444');
+
+  // Deeper shadow crease near brim & right fold
+  px(36, 32, 8, 14, '#7f1d1d');
+  px(30, 38, 14, 8, '#991b1b');
+
+  // Outline for fluffy white fur brim
+  px(7, 45, 44, 14, '#334155');
+  // Fluffy white scalloped fur brim
+  px(9, 47, 40, 10, '#e2e8f0');
+  px(11, 45, 36, 10, '#f8fafc');
+  px(9, 49, 12, 6, '#f1f5f9');
+  px(23, 50, 14, 6, '#ffffff');
+  px(39, 49, 10, 6, '#cbd5e1');
+  // Soft cool underside shadow along brim
+  px(11, 55, 36, 2, '#94a3b8');
+  px(14, 46, 8, 2, '#ffffff');
+  px(26, 46, 9, 2, '#ffffff');
+
+  // Hanging white pom-pom at tail tip
+  px(45, 29, 13, 13, '#334155');
+  px(47, 30, 9, 11, '#cbd5e1');
+  px(46, 31, 11, 9, '#e2e8f0');
+  px(47, 30, 7, 7, '#f8fafc');
+  px(48, 31, 4, 4, '#ffffff');
+
+  ctx.restore();
+}
+
+function createSantaHatMaterials(): {
+  rightMat: THREE.SpriteMaterial;
+  leftMat: THREE.SpriteMaterial;
+  dispose: () => void;
+} {
+  const build = (flipLeft: boolean) => {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    if (ctx) drawPixelSantaHat(ctx, flipLeft);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      alphaTest: 0.2,
+      depthWrite: false,
+    });
+    return { tex, mat };
+  };
+  const right = build(false);
+  const left = build(true);
+  return {
+    rightMat: right.mat,
+    leftMat: left.mat,
+    dispose: () => {
+      right.mat.dispose();
+      right.tex.dispose();
+      left.mat.dispose();
+      left.tex.dispose();
+    },
+  };
+}
+
+function getSantaHatSpec(kind: SpriteKind): {
+  visible: boolean;
+  baseY: number;
+  width: number;
+  height: number;
+} {
+  if (kind === 'wildman') {
+    return { visible: true, baseY: 1.66, width: 0.94, height: 0.78 };
+  }
+  if (kind === 'knight') {
+    return { visible: true, baseY: 1.47, width: 0.86, height: 0.72 };
+  }
+  return { visible: false, baseY: 1.5, width: 0.86, height: 0.72 };
+}
+
+const FESTIVE_NPC_SPECS: readonly FestiveNpcSpec[] = [
+  // 6 roaming Wildmen wearing Christmas hats
+  {
+    kind: 'wildman',
+    waypoints: [
+      [-12.5, 4.5],
+      [-9.8, -2.5],
+      [-13.5, -5.8],
+      [-16.2, 1.5],
+    ],
+    speed: 2.35,
+    pauseMin: 1.2,
+    pauseMax: 3.0,
+    phaseOffset: 0.0,
+  },
+  {
+    kind: 'wildman',
+    waypoints: [
+      [11.8, 3.8],
+      [16.0, 2.2],
+      [12.6, -4.8],
+      [8.6, -2.4],
+    ],
+    speed: 2.2,
+    pauseMin: 1.4,
+    pauseMax: 3.2,
+    phaseOffset: 1.7,
+  },
+  {
+    kind: 'wildman',
+    waypoints: [
+      [-4.2, -5.8],
+      [0.0, -9.2],
+      [4.5, -5.5],
+      [0.2, -2.4],
+    ],
+    speed: 2.5,
+    pauseMin: 0.9,
+    pauseMax: 2.4,
+    phaseOffset: 2.9,
+  },
+  {
+    kind: 'wildman',
+    waypoints: [
+      [-8.8, 12.2],
+      [-12.4, 15.8],
+      [-5.6, 17.5],
+      [-3.5, 13.4],
+    ],
+    speed: 2.1,
+    pauseMin: 1.5,
+    pauseMax: 3.5,
+    phaseOffset: 4.1,
+  },
+  {
+    kind: 'wildman',
+    waypoints: [
+      [9.4, 12.6],
+      [13.4, 16.0],
+      [6.4, 17.8],
+      [4.0, 13.5],
+    ],
+    speed: 2.25,
+    pauseMin: 1.2,
+    pauseMax: 3.0,
+    phaseOffset: 5.3,
+  },
+  {
+    kind: 'wildman',
+    waypoints: [
+      [-19.8, -1.2],
+      [-19.2, 6.8],
+      [-12.4, 8.6],
+      [-13.2, 1.8],
+    ],
+    speed: 2.15,
+    pauseMin: 1.4,
+    pauseMax: 3.4,
+    phaseOffset: 3.4,
+  },
+  // 5 roaming Braves wearing Christmas hats
+  {
+    kind: 'knight',
+    waypoints: [
+      [-5.2, 5.2],
+      [0.0, 3.0],
+      [5.2, 5.2],
+      [4.6, 10.6],
+      [-4.6, 10.6],
+    ],
+    speed: 2.75,
+    pauseMin: 1.0,
+    pauseMax: 2.6,
+    phaseOffset: 0.8,
+  },
+  {
+    kind: 'knight',
+    waypoints: [
+      [-11.2, -7.2],
+      [-3.8, -8.4],
+      [-2.2, -3.4],
+      [-9.2, -1.8],
+    ],
+    speed: 2.65,
+    pauseMin: 1.2,
+    pauseMax: 2.8,
+    phaseOffset: 2.3,
+  },
+  {
+    kind: 'knight',
+    waypoints: [
+      [10.8, -7.4],
+      [3.6, -8.2],
+      [2.6, -3.6],
+      [9.4, -1.6],
+    ],
+    speed: 2.6,
+    pauseMin: 1.1,
+    pauseMax: 2.9,
+    phaseOffset: 3.9,
+  },
+  {
+    kind: 'knight',
+    waypoints: [
+      [18.8, -2.5],
+      [18.6, 6.2],
+      [11.6, 8.4],
+      [12.2, 1.2],
+    ],
+    speed: 2.55,
+    pauseMin: 1.3,
+    pauseMax: 3.1,
+    phaseOffset: 5.1,
+  },
+  {
+    kind: 'knight',
+    waypoints: [
+      [-2.8, 12.6],
+      [2.8, 12.6],
+      [1.8, 15.8],
+      [-1.8, 15.8],
+    ],
+    speed: 2.4,
+    pauseMin: 1.5,
+    pauseMax: 3.4,
+    phaseOffset: 6.2,
+  },
+];
 
 interface HutSlotRuntime {
   plot: HutPlotSpec;
@@ -619,12 +925,214 @@ const _camRight = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 
+function createSnowGroundTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Crisp winter snow base with gentle cool shadow variation
+    ctx.fillStyle = '#edf3f9';
+    ctx.fillRect(0, 0, size, size);
+
+    // Deterministic pseudo-random helper for seamless snow drifts & crystalline sparkle
+    let seed = 4219;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // Soft sculpted snowdrift hollows & highlights (wrapped for seamless tiling)
+    for (let i = 0; i < 90; i++) {
+      const cx = rand() * size;
+      const cy = rand() * size;
+      const rx = 28 + rand() * 68;
+      const ry = 18 + rand() * 44;
+      const isHighlight = rand() > 0.48;
+      const color = isHighlight
+        ? `rgba(255, 255, 255, ${(0.18 + rand() * 0.22).toFixed(3)})`
+        : `rgba(182, 204, 228, ${(0.11 + rand() * 0.14).toFixed(3)})`;
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          if (
+            cx + ox + rx < 0 ||
+            cx + ox - rx > size ||
+            cy + oy + ry < 0 ||
+            cy + oy - ry > size
+          ) {
+            continue;
+          }
+          const g = ctx.createRadialGradient(
+            cx + ox,
+            cy + oy,
+            0,
+            cx + ox,
+            cy + oy,
+            rx,
+          );
+          g.addColorStop(0, color);
+          g.addColorStop(1, 'rgba(237, 243, 249, 0)');
+          ctx.save();
+          ctx.translate(cx + ox, cy + oy);
+          ctx.scale(1, ry / rx);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    // Fine powder grain & tiny sunlit ice-crystal glints
+    for (let i = 0; i < 1800; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 0.6 + rand() * 1.4;
+      ctx.fillStyle =
+        rand() > 0.35
+          ? `rgba(255, 255, 255, ${(0.35 + rand() * 0.45).toFixed(2)})`
+          : `rgba(168, 194, 222, ${(0.14 + rand() * 0.16).toFixed(2)})`;
+      ctx.fillRect(x, y, r, r);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+interface PineChristmasAssets {
+  cordGeo: THREE.TubeGeometry;
+  cordMat: THREE.MeshStandardMaterial;
+  bulbGeo: THREE.SphereGeometry;
+  bulbMats: THREE.MeshStandardMaterial[];
+  bulbOffsets: ReadonlyArray<readonly [number, number, number]>;
+  starGeo: THREE.OctahedronGeometry;
+  starMat: THREE.MeshStandardMaterial;
+  snowCapGeo: THREE.ConeGeometry;
+  snowCapMat: THREE.MeshStandardMaterial;
+}
+
+const PINE_TIERS: ReadonlyArray<readonly [number, number, number]> = [
+  [1.55, 1.15, 1.0],
+  [2.35, 0.88, 0.88],
+  [3.0, 0.6, 0.72],
+];
+
+function createPineChristmasAssets(): PineChristmasAssets {
+  // Spiral cord and bulb positions hugging the outer silhouette of all 3 pine tiers
+  const curvePts: THREE.Vector3[] = [];
+  const bulbOffsets: Array<readonly [number, number, number]> = [];
+  const bulbCount = 30;
+  const totalSamples = 72;
+  const minY = 0.92;
+  const maxY = 3.38;
+  const turns = 4.2;
+
+  const sampleConeRadius = (y: number): number => {
+    let bestR = 0.2;
+    for (const [layerY, rScale, hScale] of PINE_TIERS) {
+      const halfH = 0.775 * hScale;
+      const bottom = layerY - halfH;
+      const top = layerY + halfH;
+      if (y >= bottom && y <= top) {
+        const t = (y - bottom) / (top - bottom);
+        const r = 0.95 * rScale * (1 - t);
+        if (r > bestR) bestR = r;
+      }
+    }
+    return bestR;
+  };
+
+  for (let i = 0; i <= totalSamples; i++) {
+    const f = i / totalSamples;
+    const y = minY + (maxY - minY) * f;
+    const angle = f * Math.PI * 2 * turns;
+    const r = sampleConeRadius(y) + 0.055;
+    curvePts.push(new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r));
+  }
+  const cordCurve = new THREE.CatmullRomCurve3(curvePts);
+  const cordGeo = new THREE.TubeGeometry(cordCurve, 64, 0.018, 5, false);
+  const cordMat = new THREE.MeshStandardMaterial({
+    color: 0x162419,
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+
+  for (let i = 0; i < bulbCount; i++) {
+    const f = (i + 0.35) / bulbCount;
+    const p = cordCurve.getPoint(f);
+    const out = Math.hypot(p.x, p.z) || 1;
+    bulbOffsets.push([
+      p.x + (p.x / out) * 0.035,
+      p.y - 0.01,
+      p.z + (p.z / out) * 0.035,
+    ]);
+  }
+
+  const bulbGeo = new THREE.SphereGeometry(0.088, 8, 6);
+  const bulbSpecs: ReadonlyArray<readonly [number, number]> = [
+    [0xff333f, 2.2], // Crimson Red
+    [0xffd147, 2.1], // Warm Gold
+    [0x28e08c, 2.0], // Festive Green
+    [0x4da8ff, 2.2], // Ice Blue
+    [0xfff2cf, 2.1], // Warm White
+  ];
+  const bulbMats = bulbSpecs.map(
+    ([hex, emissiveIntensity]) =>
+      new THREE.MeshStandardMaterial({
+        color: hex,
+        emissive: hex,
+        emissiveIntensity,
+        roughness: 0.25,
+        metalness: 0.05,
+        toneMapped: false,
+      }),
+  );
+
+  const starGeo = new THREE.OctahedronGeometry(0.18, 0);
+  const starMat = new THREE.MeshStandardMaterial({
+    color: 0xffe07d,
+    emissive: 0xffc83d,
+    emissiveIntensity: 2.4,
+    roughness: 0.2,
+    metalness: 0.25,
+    toneMapped: false,
+  });
+
+  const snowCapGeo = new THREE.ConeGeometry(0.95, 0.42, 7);
+  const snowCapMat = new THREE.MeshStandardMaterial({
+    color: 0xf4f8fc,
+    roughness: 0.88,
+    metalness: 0.02,
+    flatShading: true,
+  });
+
+  return {
+    cordGeo,
+    cordMat,
+    bulbGeo,
+    bulbMats,
+    bulbOffsets,
+    starGeo,
+    starMat,
+    snowCapGeo,
+    snowCapMat,
+  };
+}
+
 function buildProceduralPineTree(
   trunkGeo: THREE.CylinderGeometry,
   coneGeo: THREE.ConeGeometry,
   trunkMat: THREE.MeshStandardMaterial,
   foliageMat: THREE.MeshStandardMaterial,
   scale: number,
+  christmas?: PineChristmasAssets,
+  colorOffset = 0,
 ): THREE.Group {
   const tree = new THREE.Group();
   const trunk = new THREE.Mesh(trunkGeo, trunkMat);
@@ -633,19 +1141,42 @@ function buildProceduralPineTree(
   trunk.receiveShadow = true;
   tree.add(trunk);
 
-  const layers: Array<[number, number, number]> = [
-    [1.55, 1.15, 1.0],
-    [2.35, 0.88, 0.88],
-    [3.0, 0.6, 0.72],
-  ];
-  for (const [y, rScale, hScale] of layers) {
+  for (const [y, rScale, hScale] of PINE_TIERS) {
     const tier = new THREE.Mesh(coneGeo, foliageMat);
     tier.position.y = y;
     tier.scale.set(rScale, hScale, rScale);
     tier.castShadow = true;
     tier.receiveShadow = true;
     tree.add(tier);
+
+    if (christmas) {
+      // Soft snow-dusted cap on the upper slope of each pine tier
+      const cap = new THREE.Mesh(christmas.snowCapGeo, christmas.snowCapMat);
+      cap.position.y = y + 0.57 * hScale;
+      cap.scale.set(rScale * 0.44, 0.72 * hScale, rScale * 0.44);
+      cap.receiveShadow = true;
+      tree.add(cap);
+    }
   }
+
+  if (christmas) {
+    const cord = new THREE.Mesh(christmas.cordGeo, christmas.cordMat);
+    tree.add(cord);
+
+    for (let b = 0; b < christmas.bulbOffsets.length; b++) {
+      const [bx, by, bz] = christmas.bulbOffsets[b];
+      const mat = christmas.bulbMats[(b + colorOffset) % christmas.bulbMats.length];
+      const bulb = new THREE.Mesh(christmas.bulbGeo, mat);
+      bulb.position.set(bx, by, bz);
+      tree.add(bulb);
+    }
+
+    const star = new THREE.Mesh(christmas.starGeo, christmas.starMat);
+    star.position.y = 3.66;
+    star.scale.set(1.0, 1.32, 1.0);
+    tree.add(star);
+  }
+
   tree.scale.setScalar(scale);
   return tree;
 }
@@ -1193,7 +1724,7 @@ export function MatchMakerVillageCanvas({
     const scene = new THREE.Scene();
     const skyColor = new THREE.Color(0x111c2b);
     scene.background = skyColor;
-    scene.fog = new THREE.FogExp2(0x111c2b, 0.0088);
+    scene.fog = new THREE.FogExp2(0x111c2b, 0.0098);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
@@ -1222,11 +1753,11 @@ export function MatchMakerVillageCanvas({
     updateCameraTransform(0, initialW, initialH);
     renderer.setSize(initialW, initialH, false);
 
-    // Warm golden-dusk key light + cool twilight sky/ground Hemisphere fill + rim + warm torchlight
-    const hemiLight = new THREE.HemisphereLight(0x9fc2ea, 0x2a3b22, 0.88);
+    // Crisp winter twilight sky/snow Hemisphere fill + balanced key light + warm torchlight
+    const hemiLight = new THREE.HemisphereLight(0xc2dcfa, 0x8ea4be, 0.96);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xffe4b8, 1.9);
+    const sunLight = new THREE.DirectionalLight(0xf3f6ff, 1.42);
     sunLight.position.set(24, 36, 22);
     sunLight.castShadow = !isSoftwareGl;
     sunLight.shadow.mapSize.set(1024, 1024);
@@ -1265,8 +1796,8 @@ export function MatchMakerVillageCanvas({
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
-    // Flat Grassy Island Level + Coastal Cliff Rim + Rippling Surrounding Ocean
-    const grassTex = createGrassTexture('meadow', maxAniso);
+    // Snow-Covered Village Island + Coastal Cliff Rim + Rippling Surrounding Ocean
+    const grassTex = createSnowGroundTexture(maxAniso);
     grassTex.repeat.set(9, 7);
     const cliffTex = createCliffTexture(maxAniso);
     cliffTex.repeat.set(12, 1);
@@ -1277,11 +1808,13 @@ export function MatchMakerVillageCanvas({
     islandGeo.scale(1.18, 1, 0.82);
     const grassMat = new THREE.MeshStandardMaterial({
       map: grassTex,
-      roughness: 0.92,
+      color: 0xffffff,
+      roughness: 0.9,
       metalness: 0.02,
     });
     const cliffMat = new THREE.MeshStandardMaterial({
       map: cliffTex,
+      color: 0xd9e3ec,
       roughness: 0.94,
       metalness: 0.03,
     });
@@ -1302,12 +1835,274 @@ export function MatchMakerVillageCanvas({
     waterMesh.position.y = -2.05;
     scene.add(waterMesh);
 
+    // Living Atmospheric Mist, Drifting Foggy Clouds & Floating Fireflies
+    const cloudTextures: THREE.Texture[] = [];
+    const cloudGeos: THREE.BufferGeometry[] = [];
+    const cloudMats: THREE.Material[] = [];
+
+    const createSoftCloudTexture = (
+      tintHex: string,
+      lobes: ReadonlyArray<readonly [number, number, number, number]>,
+    ): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, c.width, c.height);
+        const rgb = new THREE.Color(tintHex);
+        const r = Math.round(rgb.r * 255);
+        const g = Math.round(rgb.g * 255);
+        const b = Math.round(rgb.b * 255);
+        for (const [lx, ly, rad, alpha] of lobes) {
+          const grad = ctx.createRadialGradient(lx, ly, 4, lx, ly, rad);
+          grad.addColorStop(0, `rgba(${r},${g},${b},${alpha})`);
+          grad.addColorStop(0.5, `rgba(${r},${g},${b},${alpha * 0.48})`);
+          grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, c.width, c.height);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      cloudTextures.push(tex);
+      return tex;
+    };
+
+    const fogTexA = createSoftCloudTexture('#9ab6d4', [
+      [78, 66, 62, 0.42],
+      [130, 56, 68, 0.46],
+      [182, 68, 56, 0.36],
+      [115, 76, 54, 0.28],
+    ]);
+    const fogTexB = createSoftCloudTexture('#c9d8ea', [
+      [66, 68, 52, 0.38],
+      [126, 60, 62, 0.42],
+      [190, 64, 54, 0.32],
+    ]);
+    const warmFogTex = createSoftCloudTexture('#6f96bc', [
+      [128, 64, 72, 0.36],
+      [84, 68, 54, 0.24],
+      [172, 68, 52, 0.24],
+    ]);
+
+    interface DriftingCloudSpec {
+      sprite: THREE.Sprite;
+      mat: THREE.SpriteMaterial;
+      baseY: number;
+      baseZ: number;
+      speedX: number;
+      driftRangeX: number;
+      bobAmp: number;
+      bobFreq: number;
+      baseOpacity: number;
+      phase: number;
+    }
+    const driftingClouds: DriftingCloudSpec[] = [];
+
+    // Low sweeping coastal & valley fog wisps across the water and island rim
+    for (let i = 0; i < 18; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: i % 3 === 0 ? warmFogTex : i % 2 === 0 ? fogTexA : fogTexB,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.22 + (i % 4) * 0.04,
+      });
+      cloudMats.push(mat);
+      const sp = new THREE.Sprite(mat);
+      const scaleW = 16 + (i % 5) * 4.8;
+      sp.scale.set(scaleW, scaleW * 0.46, 1);
+      const ringAngle = (i / 18) * Math.PI * 2;
+      const onInner = i % 3 === 0;
+      const radius = onInner ? 11 + (i % 3) * 4.5 : 27 + (i % 4) * 6.5;
+      const startX = Math.cos(ringAngle) * radius * 1.15;
+      const startZ = Math.sin(ringAngle) * radius * 0.85;
+      const baseY = onInner ? 1.8 + (i % 3) * 0.9 : 0.6 + (i % 4) * 1.1;
+      sp.position.set(startX, baseY, startZ);
+      scene.add(sp);
+      driftingClouds.push({
+        sprite: sp,
+        mat,
+        baseY,
+        baseZ: startZ,
+        speedX: 0.55 + (i % 5) * 0.22,
+        driftRangeX: 52,
+        bobAmp: 0.35 + (i % 3) * 0.12,
+        bobFreq: 0.38 + (i % 4) * 0.09,
+        baseOpacity: onInner ? 0.16 : 0.26,
+        phase: i * 1.37,
+      });
+    }
+
+    // Elevated wispy drifting cloudbanks sweeping gently across the village sky
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: i % 2 === 0 ? fogTexB : fogTexA,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.18 + (i % 3) * 0.045,
+      });
+      cloudMats.push(mat);
+      const sp = new THREE.Sprite(mat);
+      const scaleW = 28 + (i % 4) * 8.5;
+      sp.scale.set(scaleW, scaleW * 0.42, 1);
+      const startX = -46 + i * 13.5;
+      const baseZ = -26 + (i % 4) * 14;
+      const baseY = 10.5 + (i % 3) * 2.8;
+      sp.position.set(startX, baseY, baseZ);
+      scene.add(sp);
+      driftingClouds.push({
+        sprite: sp,
+        mat,
+        baseY,
+        baseZ,
+        speedX: 1.05 + (i % 3) * 0.38,
+        driftRangeX: 58,
+        bobAmp: 0.45,
+        bobFreq: 0.25 + (i % 3) * 0.07,
+        baseOpacity: 0.19,
+        phase: i * 2.1,
+      });
+    }
+
+    // Soft flat low-lying ground fog blankets creeping across the snowy village clearing,
+    // between the pines, and curling around hut bases (below sprites & hats).
+    const groundFogTexA = createSoftCloudTexture('#c5dbf2', [
+      [128, 64, 72, 0.42],
+      [74, 62, 54, 0.30],
+      [182, 66, 56, 0.30],
+      [128, 46, 46, 0.20],
+    ]);
+    const groundFogTexB = createSoftCloudTexture('#9abbd9', [
+      [128, 64, 70, 0.38],
+      [82, 70, 56, 0.28],
+      [174, 58, 56, 0.26],
+    ]);
+    const groundFogGeo = new THREE.PlaneGeometry(1, 1);
+    groundFogGeo.rotateX(-Math.PI / 2);
+    cloudGeos.push(groundFogGeo);
+
+    interface LowGroundFogSpec {
+      mesh: THREE.Mesh;
+      mat: THREE.MeshBasicMaterial;
+      baseX: number;
+      baseY: number;
+      baseZ: number;
+      driftAmpX: number;
+      driftAmpZ: number;
+      driftSpeed: number;
+      rotSpeed: number;
+      baseOpacity: number;
+      phase: number;
+    }
+    const lowGroundFogs: LowGroundFogSpec[] = [];
+    for (let i = 0; i < 16; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: i % 2 === 0 ? groundFogTexA : groundFogTexB,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.17 + (i % 3) * 0.035,
+      });
+      cloudMats.push(mat);
+      const mesh = new THREE.Mesh(groundFogGeo, mat);
+      const isOuter = i >= 8;
+      const angle = ((i % 8) / 8) * Math.PI * 2 + (isOuter ? 0.38 : 0.08);
+      const radiusX = isOuter ? 21 + (i % 3) * 5.2 : 8.5 + (i % 3) * 4.2;
+      const radiusZ = isOuter ? 14.5 + (i % 3) * 3.6 : 6.2 + (i % 3) * 3.0;
+      const baseX = Math.cos(angle) * radiusX;
+      const baseZ = Math.sin(angle) * radiusZ + (isOuter ? 0.5 : 2.5);
+      const baseY = (isOuter ? 0.34 : 0.44) + (i % 4) * 0.17;
+      const scaleW = isOuter ? 22 + (i % 4) * 4.5 : 15 + (i % 3) * 3.8;
+      const scaleD = scaleW * 0.58;
+      mesh.scale.set(scaleW, 1, scaleD);
+      mesh.position.set(baseX, baseY, baseZ);
+      mesh.rotation.y = angle + (i % 5) * 0.4;
+      mesh.renderOrder = 3;
+      scene.add(mesh);
+      lowGroundFogs.push({
+        mesh,
+        mat,
+        baseX,
+        baseY,
+        baseZ,
+        driftAmpX: isOuter ? 4.2 : 3.2,
+        driftAmpZ: isOuter ? 2.4 : 1.9,
+        driftSpeed: 0.14 + (i % 4) * 0.04,
+        rotSpeed: (i % 2 === 0 ? 1 : -1) * (0.018 + (i % 3) * 0.008),
+        baseOpacity: isOuter ? 0.22 : 0.16,
+        phase: i * 1.13,
+      });
+    }
+
+    // Extra soft knee-high mist puffs hugging the perimeter cliffs
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: i % 2 === 0 ? groundFogTexA : fogTexB,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.16 + (i % 3) * 0.03,
+      });
+      cloudMats.push(mat);
+      const sp = new THREE.Sprite(mat);
+      const scaleW = 19 + (i % 4) * 4.2;
+      sp.scale.set(scaleW, scaleW * 0.28, 1);
+      const angle = (i / 10) * Math.PI * 2 + 0.25;
+      const startX = Math.cos(angle) * 28.5;
+      const startZ = Math.sin(angle) * 19.5;
+      const baseY = 0.55 + (i % 3) * 0.32;
+      sp.position.set(startX, baseY, startZ);
+      sp.renderOrder = 3;
+      scene.add(sp);
+      driftingClouds.push({
+        sprite: sp,
+        mat,
+        baseY,
+        baseZ: startZ,
+        speedX: 0.4 + (i % 3) * 0.16,
+        driftRangeX: 44,
+        bobAmp: 0.18,
+        bobFreq: 0.34 + (i % 3) * 0.07,
+        baseOpacity: 0.17,
+        phase: i * 0.92 + 4.0,
+      });
+    }
+
+    // Gentle floating golden firefly / ember motes drifting over the village clearing
+    const moteCount = 42;
+    const motePositions = new Float32Array(moteCount * 3);
+    const moteSeeds = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      const angle = (i / moteCount) * Math.PI * 2 + (i % 5) * 0.4;
+      const r = 3.5 + ((i * 7.3) % 24);
+      motePositions[i * 3] = Math.cos(angle) * r;
+      motePositions[i * 3 + 1] = 1.1 + ((i * 1.9) % 6.2);
+      motePositions[i * 3 + 2] = Math.sin(angle) * r * 0.78;
+      moteSeeds[i * 3] = i * 1.73;
+      moteSeeds[i * 3 + 1] = 0.28 + (i % 5) * 0.11;
+      moteSeeds[i * 3 + 2] = motePositions[i * 3 + 1];
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+    cloudGeos.push(moteGeo);
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xffdd88,
+      size: 0.34,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    cloudMats.push(moteMat);
+    const motePoints = new THREE.Points(moteGeo, moteMat);
+    scene.add(motePoints);
+
     // High-poly land: dense grid displaced by the real Middle Ground heightmap,
     // with flattened pads under every building/path and a coastal cliff falloff.
     let terrainMesh: THREE.Mesh | null = null;
+    let terrainSnowTex: THREE.CanvasTexture | null = null;
     if (getVillageTerrainMap()) {
-      const terrainGrassTex = createGrassTexture('meadow', maxAniso);
-      terrainGrassTex.repeat.set(20, 14);
+      terrainSnowTex = createSnowGroundTexture(maxAniso);
+      terrainSnowTex.repeat.set(20, 14);
       const terrainGeo = new THREE.PlaneGeometry(80, 54, 160, 108);
       terrainGeo.rotateX(-Math.PI / 2);
       const tPos = terrainGeo.attributes.position;
@@ -1318,8 +2113,9 @@ export function MatchMakerVillageCanvas({
       terrainMesh = new THREE.Mesh(
         terrainGeo,
         new THREE.MeshStandardMaterial({
-          map: terrainGrassTex,
-          roughness: 0.92,
+          map: terrainSnowTex,
+          color: 0xffffff,
+          roughness: 0.9,
           metalness: 0.02,
         }),
       );
@@ -1327,13 +2123,13 @@ export function MatchMakerVillageCanvas({
       scene.add(terrainMesh);
     }
 
-    // Packed-earth central plaza apron + dirt footpaths leading from all 8 Huts to the Reincarnation Stone circle
+    // Frosted stone/packed-snow plaza apron & footpaths leading from all 8 Huts to the Reincarnation Stone circle
     const pathMat = new THREE.MeshStandardMaterial({
-      color: 0x7a6240,
-      roughness: 0.96,
-      metalness: 0.0,
+      color: 0xc2d0de,
+      roughness: 0.94,
+      metalness: 0.02,
       transparent: true,
-      opacity: 0.64,
+      opacity: 0.42,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -1742,6 +2538,19 @@ export function MatchMakerVillageCanvas({
       [14.4, 17.6, 0.96],
     ];
     const pineMats = [pineFoliageMatA, pineFoliageMatB, pineFoliageMatC];
+    const christmasAssets = createPineChristmasAssets();
+    extraGeos.push(
+      christmasAssets.cordGeo,
+      christmasAssets.bulbGeo,
+      christmasAssets.starGeo,
+      christmasAssets.snowCapGeo,
+    );
+    extraMats.push(
+      christmasAssets.cordMat,
+      ...christmasAssets.bulbMats,
+      christmasAssets.starMat,
+      christmasAssets.snowCapMat,
+    );
     for (let i = 0; i < perimeterTreeCoords.length; i++) {
       const [tx, tz, sc] = perimeterTreeCoords[i];
       const tree = buildProceduralPineTree(
@@ -1750,18 +2559,20 @@ export function MatchMakerVillageCanvas({
         pineTrunkMat,
         pineMats[i % pineMats.length],
         sc,
+        christmasAssets,
+        i,
       );
       tree.position.set(tx, villageTerrainHeight(tx, tz), tz);
       tree.rotation.y = i * 1.13;
       scene.add(tree);
     }
 
-    // Scattered mossy boulders & stepping stones along edges
+    // Scattered frost-dusted boulders & stepping stones along edges
     const boulderGeo = new THREE.DodecahedronGeometry(0.65, 0);
     const boulderMat = new THREE.MeshStandardMaterial({
-      color: 0x6f7572,
-      roughness: 0.94,
-      metalness: 0.04,
+      color: 0x9aa9b8,
+      roughness: 0.9,
+      metalness: 0.03,
       flatShading: true,
     });
     const boulderCoords: ReadonlyArray<readonly [number, number, number]> = [
@@ -1857,8 +2668,9 @@ export function MatchMakerVillageCanvas({
       });
     }
 
-    // Rank-Matched Authentic Game Sprite Atlases
+    // Rank-Matched Authentic Game Sprite Atlases + Festive Pixel-Art Santa Hats
     const atlasMap = createUnifiedAtlasMap();
+    const santaHats = createSantaHatMaterials();
     const playerActors = new Map<string, PlayerActor>();
     const actorShadowGeo = new THREE.CircleGeometry(0.68, 16);
     actorShadowGeo.rotateX(-Math.PI / 2);
@@ -1868,6 +2680,59 @@ export function MatchMakerVillageCanvas({
       opacity: 0.42,
       depthWrite: false,
     });
+
+    // Ambient roaming Wildmen & Braves wearing Christmas hats around the snowy village
+    const festiveNpcs: FestiveNpcRuntime[] = [];
+    for (const spec of FESTIVE_NPC_SPECS) {
+      const atlas = atlasMap.get(spec.kind);
+      if (!atlas) continue;
+      const group = new THREE.Group();
+      const shadow = new THREE.Mesh(actorShadowGeo, actorShadowMat);
+      shadow.position.y = 0.03;
+      group.add(shadow);
+
+      const spriteGeo = atlas.createGeometry();
+      const sprite = new THREE.Sprite(atlas.material);
+      sprite.geometry = spriteGeo;
+      sprite.center.set(0.5, atlas.spriteCenterY);
+      sprite.scale.set(atlas.spriteScale, atlas.spriteScale, 1);
+      sprite.position.y = 0.04;
+      sprite.renderOrder = 6;
+      group.add(sprite);
+
+      const hatSpec = getSantaHatSpec(spec.kind);
+      const hatSprite = new THREE.Sprite(santaHats.rightMat);
+      hatSprite.center.set(0.5, 0.14);
+      hatSprite.scale.set(hatSpec.width, hatSpec.height, 1);
+      hatSprite.position.y = hatSpec.baseY;
+      hatSprite.renderOrder = 7;
+      group.add(hatSprite);
+
+      const [startX, startZ] = spec.waypoints[0];
+      group.position.set(startX, villageTerrainHeight(startX, startZ), startZ);
+      scene.add(group);
+
+      festiveNpcs.push({
+        kind: spec.kind,
+        group,
+        sprite,
+        spriteGeo,
+        hatSprite,
+        hatBaseY: hatSpec.baseY,
+        frameCache: { lastSlot: -1, lastFlip: false },
+        waypoints: spec.waypoints,
+        wpIdx: spec.waypoints.length > 1 ? 1 : 0,
+        x: startX,
+        z: startZ,
+        facingX: 0,
+        facingZ: 1,
+        speed: spec.speed,
+        pauseTimer: spec.phaseOffset % 1.4,
+        pauseMin: spec.pauseMin,
+        pauseMax: spec.pauseMax,
+        animTime: spec.phaseOffset * 3.1,
+      });
+    }
 
     const rebuildHutVisualIfNeeded = (
       runtime: HutSlotRuntime,
@@ -2045,6 +2910,15 @@ export function MatchMakerVillageCanvas({
           sprite.renderOrder = 6;
           group.add(sprite);
 
+          const hatSpec = getSantaHatSpec(desiredKind);
+          const hatSprite = new THREE.Sprite(santaHats.rightMat);
+          hatSprite.center.set(0.5, 0.14);
+          hatSprite.scale.set(hatSpec.width, hatSpec.height, 1);
+          hatSprite.position.y = hatSpec.baseY;
+          hatSprite.visible = hatSpec.visible;
+          hatSprite.renderOrder = 7;
+          group.add(hatSprite);
+
           group.position.set(
             spawnPos.x,
             villageTerrainHeight(spawnPos.x, spawnPos.z),
@@ -2058,6 +2932,7 @@ export function MatchMakerVillageCanvas({
             group,
             sprite,
             spriteGeo,
+            hatSprite,
             frameCache: { lastSlot: -1, lastFlip: false },
             x: spawnPos.x,
             z: spawnPos.z,
@@ -2078,6 +2953,10 @@ export function MatchMakerVillageCanvas({
           actor.sprite.material = nextAtlas.material;
           actor.sprite.center.set(0.5, nextAtlas.spriteCenterY);
           actor.sprite.scale.set(nextAtlas.spriteScale, nextAtlas.spriteScale, 1);
+          const nextHatSpec = getSantaHatSpec(desiredKind);
+          actor.hatSprite.scale.set(nextHatSpec.width, nextHatSpec.height, 1);
+          actor.hatSprite.position.y = nextHatSpec.baseY;
+          actor.hatSprite.visible = nextHatSpec.visible;
           actor.frameCache = { lastSlot: -1, lastFlip: false };
           actor.spriteKind = desiredKind;
         }
@@ -2305,6 +3184,55 @@ export function MatchMakerVillageCanvas({
       waterTex.offset.y = (elapsed * 0.01) % 1;
       spawnRuneMat.opacity = 0.22 + Math.sin(elapsed * 2.2) * 0.09;
 
+      // Gently twinkle the Christmas lights & star toppers on the pine trees
+      for (let i = 0; i < christmasAssets.bulbMats.length; i++) {
+        christmasAssets.bulbMats[i].emissiveIntensity =
+          1.75 + Math.sin(elapsed * 3.1 + i * 1.45) * 0.65;
+      }
+      christmasAssets.starMat.emissiveIntensity =
+        2.15 + Math.sin(elapsed * 2.4) * 0.45;
+
+      // Animate drifting foggy clouds, coastal mist & rising village firefly motes
+      for (let i = 0; i < driftingClouds.length; i++) {
+        const c = driftingClouds[i];
+        c.sprite.position.x += c.speedX * delta;
+        if (c.sprite.position.x > c.driftRangeX) {
+          c.sprite.position.x = -c.driftRangeX;
+        }
+        c.sprite.position.y =
+          c.baseY + Math.sin(elapsed * c.bobFreq + c.phase) * c.bobAmp;
+        c.sprite.position.z =
+          c.baseZ + Math.cos(elapsed * 0.18 + c.phase) * 1.4;
+        c.mat.opacity =
+          c.baseOpacity * (0.78 + 0.22 * Math.sin(elapsed * 0.45 + c.phase));
+      }
+      for (let i = 0; i < lowGroundFogs.length; i++) {
+        const gf = lowGroundFogs[i];
+        gf.mesh.position.x =
+          gf.baseX + Math.sin(elapsed * gf.driftSpeed + gf.phase) * gf.driftAmpX;
+        gf.mesh.position.z =
+          gf.baseZ + Math.cos(elapsed * gf.driftSpeed * 0.72 + gf.phase) * gf.driftAmpZ;
+        gf.mesh.position.y =
+          gf.baseY + Math.sin(elapsed * 0.34 + gf.phase) * 0.09;
+        gf.mesh.rotation.y += gf.rotSpeed * delta;
+        gf.mat.opacity =
+          gf.baseOpacity * (0.76 + 0.24 * Math.sin(elapsed * 0.38 + gf.phase * 1.17));
+      }
+      const mPos = moteGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < moteCount; i++) {
+        const phase = moteSeeds[i * 3];
+        const spd = moteSeeds[i * 3 + 1];
+        const baseY = moteSeeds[i * 3 + 2];
+        let mx = mPos.getX(i) + Math.sin(elapsed * spd + phase) * delta * 0.7;
+        let my = baseY + Math.sin(elapsed * spd * 1.8 + phase) * 0.85;
+        let mz = mPos.getZ(i) + Math.cos(elapsed * spd * 0.9 + phase) * delta * 0.55;
+        if (mx > 30) mx = -30;
+        if (mx < -30) mx = 30;
+        mPos.setXYZ(i, mx, my, mz);
+      }
+      mPos.needsUpdate = true;
+      moteMat.opacity = 0.52 + 0.28 * Math.sin(elapsed * 1.9);
+
       updateVillageAnimations(elapsed, {
         runeMaterial: propMaterials.runeGlow,
         torchMaterial: accentAssets.fireOuterMat,
@@ -2402,6 +3330,14 @@ export function MatchMakerVillageCanvas({
         const flipX = dir > 0 && dir < 4 && rightDot < 0;
         const frameIdx = Math.floor(actor.animTime);
 
+        const hatSpec = getSantaHatSpec(actor.spriteKind);
+        if (hatSpec.visible) {
+          actor.hatSprite.position.y = hatSpec.baseY + walkBob;
+          actor.hatSprite.material = flipX
+            ? santaHats.leftMat
+            : santaHats.rightMat;
+        }
+
         const atlas = atlasMap.get(actor.spriteKind);
         if (atlas) {
           atlas.applyFrame(
@@ -2420,6 +3356,72 @@ export function MatchMakerVillageCanvas({
           actor.z,
           playerLabelElsRef.current.get(actor.uid),
         );
+      }
+
+      // Animate roaming festive Wildmen & Braves wearing Christmas hats
+      for (let i = 0; i < festiveNpcs.length; i++) {
+        const npc = festiveNpcs[i];
+        let walking = false;
+        if (npc.pauseTimer > 0) {
+          npc.pauseTimer -= delta;
+          npc.animTime += delta * 2.4;
+        } else {
+          const [tx, tz] = npc.waypoints[npc.wpIdx];
+          const dx = tx - npc.x;
+          const dz = tz - npc.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.16) {
+            walking = true;
+            const step = Math.min(dist, npc.speed * delta);
+            const nx = dx / dist;
+            const nz = dz / dist;
+            npc.x += nx * step;
+            npc.z += nz * step;
+            npc.facingX = nx;
+            npc.facingZ = nz;
+            npc.animTime += delta * (npc.kind === 'wildman' ? 7.8 : 8.6);
+          } else {
+            npc.x = tx;
+            npc.z = tz;
+            npc.wpIdx = (npc.wpIdx + 1) % npc.waypoints.length;
+            npc.pauseTimer =
+              npc.pauseMin +
+              ((Math.sin(elapsed * 1.7 + i * 2.3) * 0.5 + 0.5) *
+                (npc.pauseMax - npc.pauseMin));
+            npc.animTime += delta * 2.4;
+          }
+        }
+
+        const walkBob = walking ? Math.abs(Math.sin(npc.animTime * 0.9)) * 0.12 : 0;
+        npc.group.position.set(
+          npc.x,
+          villageTerrainHeight(npc.x, npc.z),
+          npc.z,
+        );
+        npc.sprite.position.y = 0.04 + walkBob;
+        npc.hatSprite.position.y = npc.hatBaseY + walkBob;
+
+        const rightDot = npc.facingX * _camRight.x + npc.facingZ * _camRight.z;
+        const towardCamDot = -(npc.facingX * _camFwd.x + npc.facingZ * _camFwd.z);
+        const angle = Math.atan2(Math.abs(rightDot), towardCamDot);
+        const dir = Math.min(
+          4,
+          Math.max(0, Math.floor((angle + Math.PI / 8) / (Math.PI / 4))),
+        ) as 0 | 1 | 2 | 3 | 4;
+        const flipX = dir > 0 && dir < 4 && rightDot < 0;
+        npc.hatSprite.material = flipX ? santaHats.leftMat : santaHats.rightMat;
+
+        const atlas = atlasMap.get(npc.kind);
+        if (atlas) {
+          atlas.applyFrame(
+            npc.spriteGeo,
+            npc.frameCache,
+            walking,
+            dir,
+            Math.floor(npc.animTime),
+            flipX,
+          );
+        }
       }
 
       // Project all 8 Hut labels & General Spawn Area label
@@ -2460,9 +3462,12 @@ export function MatchMakerVillageCanvas({
         actor.spriteGeo.dispose();
       }
       playerActors.clear();
-      for (const entry of atlasMap.values()) {
-        entry.dispose();
+      for (const npc of festiveNpcs) {
+        npc.spriteGeo.dispose();
       }
+      festiveNpcs.length = 0;
+      santaHats.dispose();
+      atlasMap.dispose();
       hutFactory.dispose();
       for (const grp of proceduralPropGroups) {
         disposePropGroupGeometries(grp);
@@ -2472,6 +3477,9 @@ export function MatchMakerVillageCanvas({
       for (const g of extraGeos) g.dispose();
       for (const m of extraMats) m.dispose();
       for (const t of extraTextures) t.dispose();
+      for (const g of cloudGeos) g.dispose();
+      for (const m of cloudMats) m.dispose();
+      for (const t of cloudTextures) t.dispose();
       islandGeo.dispose();
       waterGeo.dispose();
       if (terrainMesh) {
@@ -2487,6 +3495,7 @@ export function MatchMakerVillageCanvas({
       actorShadowGeo.dispose();
 
       grassTex.dispose();
+      terrainSnowTex?.dispose();
       cliffTex.dispose();
       waterTex.dispose();
       grassMat.dispose();

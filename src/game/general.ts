@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import {
   animateFireball3DModel,
   createFireball3DModel,
@@ -4050,13 +4050,13 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     RivalTeamId,
     { idGen: string; idKnight: string; genLabel: string; knightLabel: string; prefix: string; hpColor: number; accent: string }
   > = {
-    2: { idGen: 'team2_red_wizard', idKnight: 'red_knight', genLabel: 'Red Wizard', knightLabel: 'Red Knight', prefix: 'Red', hpColor: 0xff4d7a, accent: '#ff6b8b' },
-    3: { idGen: 'team3_sunlight_wizard', idKnight: 'sunlight_knight', genLabel: 'Sunlight Wizard', knightLabel: 'Sunlight Knight', prefix: 'Sunlight', hpColor: 0xffc83d, accent: '#ffd23f' },
-    4: { idGen: 'team4_green_wizard', idKnight: 'green_knight', genLabel: 'Loki', knightLabel: 'Loki Knight', prefix: 'Loki', hpColor: 0x2ecc71, accent: '#4ef289' },
-    5: { idGen: 'team5_solar_warlord', idKnight: 'solar_knight', genLabel: 'Solar Warlord', knightLabel: 'Solar Knight', prefix: 'Solar', hpColor: 0xff9d2e, accent: '#ffb347' },
-    6: { idGen: 'team6_jade_oracle', idKnight: 'jade_knight', genLabel: 'Jade Oracle', knightLabel: 'Jade Knight', prefix: 'Jade', hpColor: 0x22e0b4, accent: '#45f2c8' },
-    7: { idGen: 'team7_iron_dreadlord', idKnight: 'dread_knight', genLabel: 'Iron Dreadlord', knightLabel: 'Dread Knight', prefix: 'Dread', hpColor: 0xe84a90, accent: '#ff7eb6' },
-    8: { idGen: 'team8_glacier_sovereign', idKnight: 'glacier_knight', genLabel: 'Jotunn God of Ice & Snow', knightLabel: 'Jotunn Knight', prefix: 'Jotunn', hpColor: 0x54d8ff, accent: '#80e5ff' },
+    2: { idGen: 'team2_red_wizard', idKnight: 'red_knight', genLabel: 'Red Wizard', knightLabel: 'Red Brave', prefix: 'Red', hpColor: 0xff4d7a, accent: '#ff6b8b' },
+    3: { idGen: 'team3_sunlight_wizard', idKnight: 'sunlight_knight', genLabel: 'Sunlight Wizard', knightLabel: 'Sunlight Brave', prefix: 'Sunlight', hpColor: 0xffc83d, accent: '#ffd23f' },
+    4: { idGen: 'team4_green_wizard', idKnight: 'green_knight', genLabel: 'Loki', knightLabel: 'Loki Brave', prefix: 'Loki', hpColor: 0x2ecc71, accent: '#4ef289' },
+    5: { idGen: 'team5_solar_warlord', idKnight: 'solar_knight', genLabel: 'Solar Warlord', knightLabel: 'Solar Brave', prefix: 'Solar', hpColor: 0xff9d2e, accent: '#ffb347' },
+    6: { idGen: 'team6_jade_oracle', idKnight: 'jade_knight', genLabel: 'Jade Oracle', knightLabel: 'Jade Brave', prefix: 'Jade', hpColor: 0x22e0b4, accent: '#45f2c8' },
+    7: { idGen: 'team7_iron_dreadlord', idKnight: 'dread_knight', genLabel: 'Iron Dreadlord', knightLabel: 'Dread Brave', prefix: 'Dread', hpColor: 0xe84a90, accent: '#ff7eb6' },
+    8: { idGen: 'team8_glacier_sovereign', idKnight: 'glacier_knight', genLabel: 'Jotunn God of Ice & Snow', knightLabel: 'Jotunn Brave', prefix: 'Jotunn', hpColor: 0x54d8ff, accent: '#80e5ff' },
   };
 
   const spawnEnemy = (
@@ -4586,7 +4586,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       reincarnateTimer = 0;
       reincarnateBeamGroup.visible = false;
       onNotice?.(
-        'Team 1 eliminated! All Team 1 Knights and the Water Shaman are gone.',
+        'Team 1 eliminated! All Team 1 Braves and the Water Shaman are gone.',
       );
     } else {
       enemyGeneralReincarnating = false;
@@ -4598,7 +4598,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       onNotice?.(
         armageddonConfig
           ? 'ARMAGEDDON CONQUERED! Fire Giant Temple toppled & Boss Tribe eliminated!'
-          : 'Team 2 eliminated! All Red Knights and the Red Wizard are gone â€” Victory!',
+          : 'Team 2 eliminated! All Red Braves and the Red Wizard are gone â€” Victory!',
       );
     }
   };
@@ -4750,11 +4750,11 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       if (onNotice) {
         if (team === 1) {
           onNotice(
-            `Reincarnation Site converted ${converted} Wildman${converted > 1 ? 'en' : ''} into your Knights!`,
+            `Reincarnation Site converted ${converted} Wildman${converted > 1 ? 'en' : ''} into your Braves!`,
           );
         } else {
           onNotice(
-            `${getTeamLabel(team)} Spawn Site converted ${converted} Wildman${converted > 1 ? 'en' : ''} into Knights!`,
+            `${getTeamLabel(team)} Spawn Site converted ${converted} Wildman${converted > 1 ? 'en' : ''} into Braves!`,
             { involvesPlayer: false },
           );
         }
@@ -6935,7 +6935,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       const spawnedMsg = hooks.onSpawnGhostArmy?.(castPos.x, castPos.z);
       notice =
         spawnedMsg ||
-        `"Tusa!" Ghost Army summoned â€” 6 spectral Knights materialize!`;
+        `"Tusa!" Ghost Army summoned â€” 6 spectral Braves materialize!`;
     } else if (spellId === 'tornado') {
       spawnTornadoCyclone(castPos, dx, dz, 1, hooks);
       notice = `"Joo-wai!" Roaming Tornado unleashed â€” sweeping up structures along its path!`;
@@ -7746,7 +7746,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     } else {
       endGameForTeam('team1');
       context.onNotice(
-        `${fallPrefix} All Team 1 Knights and the Water Shaman are gone â€” Game Over.`,
+        `${fallPrefix} All Team 1 Braves and the Water Shaman are gone â€” Game Over.`,
       );
     }
   };
@@ -12256,11 +12256,11 @@ const CLASSIC_MANA_POOL_CAP = 6000;
           if (converted > 0) {
             if (fb.owner === 'player') {
               context.onNotice(
-                `Convert brought ${converted} Wildman${converted > 1 ? 'en' : ''} into your faith as Knight${converted > 1 ? 's' : ''}!`,
+                `Convert brought ${converted} Wildman${converted > 1 ? 'en' : ''} into your faith as Brave${converted > 1 ? 's' : ''}!`,
               );
             } else {
               context.onNotice(
-                `Red Wizard converted ${converted} Wildman${converted > 1 ? 'en' : ''} into ${converted > 1 ? 'Red Knights' : 'a Red Knight'}!`,
+                `Red Wizard converted ${converted} Wildman${converted > 1 ? 'en' : ''} into ${converted > 1 ? 'Red Braves' : 'a Red Brave'}!`,
                 { involvesPlayer: false },
               );
             }
@@ -12971,11 +12971,11 @@ const CLASSIC_MANA_POOL_CAP = 6000;
 
           if (foesHit > 0 && alliesBoosted > 0) {
             context.onNotice(
-              `Blast launched ${foesHit} foe${foesHit > 1 ? 's' : ''} & speed-boosted ${alliesBoosted} Knight${alliesBoosted > 1 ? 's' : ''}!`,
+              `Blast launched ${foesHit} foe${foesHit > 1 ? 's' : ''} & speed-boosted ${alliesBoosted} Brave${alliesBoosted > 1 ? 's' : ''}!`,
             );
           } else if (alliesBoosted > 0) {
             context.onNotice(
-              `Blast speed-boosted ${alliesBoosted} Knight${alliesBoosted > 1 ? 's' : ''} forward!`,
+              `Blast speed-boosted ${alliesBoosted} Brave${alliesBoosted > 1 ? 's' : ''} forward!`,
             );
           } else if (foesHit > 0) {
             context.onNotice(
@@ -13798,7 +13798,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       }
       if (friendlyBounced > 0 || friendlySplashed > 0) {
         parts.push(
-          `jolted ${friendlyBounced + friendlySplashed} friendly Knight${friendlyBounced + friendlySplashed > 1 ? 's' : ''}`,
+          `jolted ${friendlyBounced + friendlySplashed} friendly Brave${friendlyBounced + friendlySplashed > 1 ? 's' : ''}`,
         );
       }
       if (parts.length > 0 && strike.owner === 'player') {
@@ -14021,7 +14021,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
           }
           if (lingeredConverted > 0) {
             context.onNotice(
-              `Convert brought ${lingeredConverted} Wildman${lingeredConverted > 1 ? 'en' : ''} into your faith as Knight${lingeredConverted > 1 ? 's' : ''}!`,
+              `Convert brought ${lingeredConverted} Wildman${lingeredConverted > 1 ? 'en' : ''} into your faith as Brave${lingeredConverted > 1 ? 's' : ''}!`,
             );
           }
         }

@@ -3230,7 +3230,7 @@ export class ShamansRiftEngine {
       }
       this.pushBanner(
         target.team === 'blue'
-          ? 'Your Shaman fell — Reincarnating at General Spawn...'
+          ? 'Your Shaman fell — Reincarnating at Shaman Spawn...'
           : 'Enemy Red Shaman slain!',
         target.team === 'blue' ? 'red' : 'blue',
       );
@@ -3302,8 +3302,8 @@ export class ShamansRiftEngine {
       this.matchResult = nx.team === 'red' ? 'victory' : 'defeat';
       this.pushBanner(
         this.matchResult === 'victory'
-          ? 'VICTORY — Enemy General Spawn Reincarnation Site shattered!'
-          : 'DEFEAT — Your General Spawn Reincarnation Site fell!',
+          ? 'VICTORY — Enemy Shaman Spawn Reincarnation Site shattered!'
+          : 'DEFEAT — Your Shaman Spawn Reincarnation Site fell!',
         this.matchResult === 'victory' ? 'blue' : 'red',
       );
       this.emitHud();

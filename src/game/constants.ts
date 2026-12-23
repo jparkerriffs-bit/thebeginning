@@ -412,7 +412,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0x52d6ff,
     accentColor: '#52d6ff',
     summary:
-      'Launches a long-range spirit orb ("Tsunama") lasting 3s to convert Wildmen into faithful Knights.',
+      'Launches a long-range spirit orb ("Tsunama") lasting 3s to convert Wildmen into faithful Braves.',
   },
   {
     id: 'blast',
@@ -450,7 +450,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0x6ff7ff,
     accentColor: '#7ef9ff',
     summary:
-      'Summons 6 transparent Ghost Knights (or click a General, Warrior, or Firewarrior to summon weak ghost copies) to push foes into water and soak enemy fire.',
+      'Summons 6 transparent Ghost Braves (or click a Shaman, Warrior, or Firewarrior to summon weak ghost copies) to push foes into water and soak enemy fire.',
   },
   {
     id: 'swarm',
@@ -488,7 +488,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0x52e08a,
     accentColor: '#66f09e',
     summary:
-      'Raises an earthen causeway ("Tuscatsi") from the General to the target point to bridge water or scale cliffs.',
+      'Raises an earthen causeway ("Tuscatsi") from the Shaman to the target point to bridge water or scale cliffs.',
   },
   {
     id: 'lightning',
@@ -507,7 +507,7 @@ export const SPELL_DEFINITIONS: SpellDefinition[] = [
     colorHex: 0x74d8ff,
     accentColor: '#9cecff',
     summary:
-      'Long-range sky bolt ("Shoka") — 1-shots enemies & Generals on direct hit, splashes foes away, burns trees, and ignites buildings.',
+      'Long-range sky bolt ("Shoka") — 1-shots enemies & Shamans on direct hit, splashes foes away, burns trees, and ignites buildings.',
   },
   {
     id: 'tornado',

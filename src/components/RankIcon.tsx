@@ -211,10 +211,14 @@ export function isStaffOrOwnerIcon(
   );
 }
 
+/** Set to true to re-enable ladder ranks and staff emblem overrides in MatchMaker. */
+export const RANKING_SYSTEM_ENABLED = false;
+
 export function resolveDisplayIconId(
   iconId: RankIconId,
   staffRole?: string | null,
 ): RankIconId {
+  if (!RANKING_SYSTEM_ENABLED) return 'brave';
   if (iconId === 'creator') return 'creator';
   if (staffRole === 'admin') return 'admin';
   if (staffRole === 'map_pack_admin') return 'map_pack_admin';
@@ -227,6 +231,7 @@ export function resolveDisplayRankLabel(
   rank: RankTitle,
   displayIconId: RankIconId,
 ): string {
+  if (!RANKING_SYSTEM_ENABLED) return 'Brave';
   if (displayIconId === 'admin') return 'Admin';
   if (displayIconId === 'map_pack_admin') return 'Map Pack Admin';
   if (displayIconId === 'tribal_admin') return 'Tribal Admin';

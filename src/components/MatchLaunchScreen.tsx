@@ -286,7 +286,7 @@ export function MatchLaunchScreen({
         saveSelectedGeneralVariant(variant);
       } catch (err) {
         setErrorBanner(
-          err instanceof Error ? err.message : 'Unable to select General.',
+          err instanceof Error ? err.message : 'Unable to select Shaman.',
         );
       } finally {
         setBusyAction(false);
@@ -298,7 +298,7 @@ export function MatchLaunchScreen({
   const handleToggleReady = useCallback(async () => {
     if (busyAction || mySeatIdx < 0) return;
     if (!myReady && !myGeneral) {
-      setErrorBanner('Please select your General below before clicking Ready.');
+      setErrorBanner('Please select your Shaman below before clicking Ready.');
       return;
     }
     setErrorBanner(null);
@@ -517,7 +517,7 @@ export function MatchLaunchScreen({
                           </span>
                         ) : (
                           <span className="italic text-[#7e98b3]">
-                            Choosing General...
+                            Choosing Shaman...
                           </span>
                         )}
                       </div>
@@ -544,7 +544,7 @@ export function MatchLaunchScreen({
 
         {/* CENTER SECTION: Exclusive 12-General Selector (4x3 grid) */}
         <section
-          aria-label="Select Your General"
+          aria-label="Select Your Shaman"
           className="flex shrink-0 flex-col justify-center rounded-lg border border-white/12 bg-[#070d17]/90 p-4 shadow-2xl backdrop-blur-md"
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
@@ -553,7 +553,7 @@ export function MatchLaunchScreen({
                 SELECT YOUR GENERAL
               </h2>
               <p className="mt-0.5 text-[11px] text-[#8da7c2]">
-                Each General is exclusive — once selected, other players cannot
+                Each Shaman is exclusive — once selected, other players cannot
                 pick it. Your Knights and followers will match your General&apos;s
                 colors.
               </p>
@@ -569,7 +569,7 @@ export function MatchLaunchScreen({
                 </>
               ) : (
                 <span className="text-xs font-medium text-[#8ba5c0]">
-                  Pick a General to Ready
+                  Pick a Shaman to Ready
                 </span>
               )}
             </div>
@@ -668,7 +668,7 @@ export function MatchLaunchScreen({
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 space-y-1">
             {chatMessages.length === 0 ? (
               <div className="flex h-full items-center justify-center text-center text-xs text-[#6f89a4]">
-                Coordinate alliances, spawns, and Generals with connected
+                Coordinate alliances, spawns, and Shamans with connected
                 players before launching.
               </div>
             ) : (
@@ -767,7 +767,7 @@ export function MatchLaunchScreen({
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-xs text-[#9cb5cf]">
               {!myGeneral
-                ? 'Select a General to unlock Ready'
+                ? 'Select a Shaman to unlock Ready'
                 : !allSynced || syncingSelf
                   ? 'Waiting for all players to finish syncing...'
                   : !allReady

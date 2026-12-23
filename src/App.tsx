@@ -1,18 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { CampaignHub } from './components/CampaignHub';
-import { CommunityPortal, PortalTabId } from './components/CommunityPortal';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { CommunityPortal, type PortalTabId } from './components/CommunityPortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ArmageddonLeaderboardModal } from './components/ArmageddonLeaderboardModal';
-import { GameHud } from './components/GameHud';
-import { InGameChat } from './components/InGameChat';
-import { LevelEditorHud } from './components/LevelEditorHud';
-import { MultiplayerLobby } from './components/MultiplayerLobby';
-import { ShamansRiftView } from './components/ShamansRiftView';
 import { enterGameFullScreen } from './utils/fullscreen';
 import { auth } from './firebase';
-import { EdgeScrollState } from './game/cameraController';
-import { SpellId } from './game/constants';
-import { GeneralSnapshot, RivalTeamId } from './game/general';
+import type { EdgeScrollState } from './game/cameraController';
+import type { SpellId } from './game/constants';
+import type { GeneralSnapshot, RivalTeamId } from './game/general';
 import {
   ARMAGEDDON_DURATION_SECONDS,
   ARMAGEDDON_MAP_NAME,
@@ -27,7 +20,7 @@ import {
   type SubmitArmageddonRunResult,
 } from './services/armageddonLeaderboardService';
 import {
-  CampaignWorldRecord,
+  type CampaignWorldRecord,
   createCampaignWorld,
   extractLevelStats,
   loadCampaignData,
@@ -37,29 +30,31 @@ import {
 } from './services/campaignStorage';
 import {
   issueSignedMatchSession,
-  MatchModeId,
+  type MatchModeId,
   recordMatchOutcome,
-  SignedMatchToken,
+  type SignedMatchToken,
 } from './services/communityService';
 import {
-  AllianceGroupId,
+  type AllianceGroupId,
   buildInGameTeamAlliancesForHut,
   buildInGameTeamSpawnOrderForHut,
   getHutSlots,
   getMatchingClanTagInHut,
   getPlayerGeneralForHut,
   getPlayerSeatIndexInHut,
-  HutRoom,
-  LobbyPlayer,
+  type HutRoom,
+  type LobbyPlayer,
+  heartbeatLobbyPresence,
   setPlayerInGameStatus,
+  setPlayerOffline,
 } from './services/lobbyService';
 import { getPublishedLevelHeightmapByName } from './services/mapSubmissionService';
-import {
+import type {
   BuildingKind,
   HutHoverSnapshot,
   SelectedHutSnapshot,
 } from './game/huts';
-import { FollowerCategory, TribeSnapshot } from './game/knight';
+import type { FollowerCategory, TribeSnapshot } from './game/knight';
 import {
   clearFirstLevelOverride,
   cloneLevelHeightmap,
@@ -69,21 +64,19 @@ import {
   FIRST_LEVEL_NAME,
   getFirstLevelFilename,
   getFirstLevelHeightmap,
-  LevelHeightmap,
+  type LevelHeightmap,
   parseLevelFile,
   saveFirstLevelOverride,
 } from './game/levelData';
-import {
-  createLevelEditorEngine,
+import type {
   EditorMode,
   EditorPlaceItem,
   EditorStateSnapshot,
   FlattenPreset,
   LevelEditorHandle,
 } from './game/levelEditorEngine';
-import { LevelBuildingModelId } from './game/levelBuildingModels';
-import {
-  createRtsEngine,
+import type { LevelBuildingModelId } from './game/levelBuildingModels';
+import type {
   MinimapSnapshot,
   PlacementSnapshot,
   RtsEngineHandle,
@@ -91,9 +84,50 @@ import {
   SelectionBoxState,
 } from './game/rtsEngine';
 import type { MonumentSnapshot } from './game/worship';
-import { TerraformTool } from './game/terrain';
-import { WoodHoverSnapshot } from './game/trees';
-import { createPlanetBridge, type PlanetBridge } from './sphere/planetBridge';
+import type { TerraformTool } from './game/terrain';
+import type { WoodHoverSnapshot } from './game/trees';
+import type { PlanetBridge } from './sphere/planetBridge';
+
+const CampaignHub = lazy(() =>
+  import('./components/CampaignHub').then((m) => ({ default: m.CampaignHub })),
+);
+const ArmageddonLeaderboardModal = lazy(() =>
+  import('./components/ArmageddonLeaderboardModal').then((m) => ({
+    default: m.ArmageddonLeaderboardModal,
+  })),
+);
+const GameHud = lazy(() =>
+  import('./components/GameHud').then((m) => ({ default: m.GameHud })),
+);
+const InGameChat = lazy(() =>
+  import('./components/InGameChat').then((m) => ({ default: m.InGameChat })),
+);
+const LevelEditorHud = lazy(() =>
+  import('./components/LevelEditorHud').then((m) => ({
+    default: m.LevelEditorHud,
+  })),
+);
+const MultiplayerLobby = lazy(() =>
+  import('./components/MultiplayerLobby').then((m) => ({
+    default: m.MultiplayerLobby,
+  })),
+);
+const ShamansRiftView = lazy(() =>
+  import('./components/ShamansRiftView').then((m) => ({
+    default: m.ShamansRiftView,
+  })),
+);
+
+function ScreenLoadingFallback({ label }: { label: string }) {
+  return (
+    <div className="flex min-h-[60vh] w-full flex-col items-center justify-center gap-3 bg-[#080f1a] px-6 text-[#f4efe2]">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#f6c959]/30 border-t-[#f6c959]" />
+      <p className="font-display text-sm tracking-wide text-[#c6d4e4]">
+        {label}
+      </p>
+    </div>
+  );
+}
 
 const INITIAL_EDGE_SCROLL: EdgeScrollState = {
   left: false,
@@ -140,8 +174,8 @@ export default function App() {
 
   const [screen, setScreen] = useState<
     'lobby' | 'portal' | 'campaign' | 'playing' | 'editor' | 'shamans_rift'
-  >('lobby');
-  const [portalInitialTab, setPortalInitialTab] = useState<PortalTabId>('main');
+  >('portal');
+  const [portalInitialTab, setPortalInitialTab] = useState<PortalTabId>('news');
   const [lobbyProfile, setLobbyProfile] = useState<LobbyPlayer | null>(null);
   const lobbyProfileRef = useRef<LobbyPlayer | null>(null);
   lobbyProfileRef.current = lobbyProfile;
@@ -227,6 +261,33 @@ export default function App() {
     };
   }, []);
 
+  // Keep presence alive while actively playing a match (when MatchMaker is unmounted)
+  // and clear online/in-game status immediately if the player closes the tab mid-match.
+  const activeMatchUid = lobbyProfile?.uid ?? null;
+  useEffect(() => {
+    if (!activeMatchUid) return;
+    if (screen !== 'playing' && screen !== 'shamans_rift') return;
+
+    const timer = window.setInterval(() => {
+      void heartbeatLobbyPresence(activeMatchUid);
+    }, 45_000);
+
+    let exitSent = false;
+    const handleExit = () => {
+      if (exitSent) return;
+      exitSent = true;
+      void setPlayerOffline(activeMatchUid);
+    };
+    window.addEventListener('beforeunload', handleExit);
+    window.addEventListener('pagehide', handleExit);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('beforeunload', handleExit);
+      window.removeEventListener('pagehide', handleExit);
+    };
+  }, [activeMatchUid, screen]);
+
   useEffect(() => {
     if (screen !== 'playing' && screen !== 'editor') return;
     const preventNativeContextMenu = (e: MouseEvent) => {
@@ -286,10 +347,17 @@ export default function App() {
     [],
   );
 
-  const handleOpenCommunitySite = useCallback((tab: PortalTabId = 'main') => {
+  const handleOpenCommunitySite = useCallback((tab: PortalTabId = 'news') => {
     setLoadError(null);
     setNotice(null);
     setPortalInitialTab(tab);
+    setScreen('portal');
+  }, []);
+
+  const handleGoToMatchMaker = useCallback(() => {
+    setLoadError(null);
+    setNotice(null);
+    setPortalInitialTab('main');
     setScreen('portal');
   }, []);
 
@@ -600,7 +668,8 @@ export default function App() {
     setSpectatorInfo(null);
     setActiveChatHutId(null);
     setActiveChatTeamGroup(0);
-    setScreen('lobby');
+    setPortalInitialTab('main');
+    setScreen('portal');
     setEditingCampaignWorld(null);
     setActiveLevel(null);
     setTribe(null);
@@ -742,38 +811,8 @@ export default function App() {
     flatGameMountRef.current = flatMount;
     mountEl.appendChild(sphereMount);
     mountEl.appendChild(flatMount);
-    const bridge = createPlanetBridge(sphereMount, levelToLoad);
-    planetBridgeRef.current = bridge;
-    bridge.setSoundEnabled(soundEnabledRef.current);
-
-    const engine = createRtsEngine(
-      flatMount,
-      {
-        onTribeUpdate: (snapshot) => setTribe(snapshot),
-        onGeneralUpdate: (snapshot) => setGeneral(snapshot),
-        onMinimapUpdate: (snapshot) => setMinimap(snapshot),
-        onHoveredHutChange: (hut) => setHoveredHut(hut),
-        onHoveredWoodChange: (wood) => setHoveredWood(wood),
-        onSelectedHutChange: (hut) => setSelectedHut(hut),
-        onPlacementChange: (nextPlacement) => setPlacement(nextPlacement),
-        onSelectionBoxChange: (box) => setSelectionBox(box),
-        onNotice: showNotice,
-        onWorshipUpdate: (nextMonuments) => setMonuments(nextMonuments),
-        onLevelMetaChange: () => {
-          // Level metadata header is intentionally hidden per user preference
-        },
-        onEdgeScrollChange: (state) => setEdgeScroll(state),
-        onContextLostChange: (lost) => setContextLost(lost),
-      },
-      levelToLoad,
-      activeLaunchOptionsRef.current,
-    );
-    engineRef.current = engine;
-    (window as unknown as Record<string, unknown>).__rtsEngine = engine;
-    engine.setGridVisible(gridVisibleRef.current);
-    engine.setEdgeScrollEnabled(edgeScrollEnabledRef.current);
-    engine.setSoundEnabled(soundEnabledRef.current);
-    showNotice(`Loaded ${levelToLoad.filename}`);
+    const bridgeState: { current: PlanetBridge | null } = { current: null };
+    const engineState: { current: RtsEngineHandle | null } = { current: null };
 
     // Main soundtrack playlist at -26 dB (10^(-26/20) ≈ 0.0501) so SFX stay crisp & dominant.
     // Shuffled once per match and reshuffled every time the queue wraps.
@@ -784,46 +823,99 @@ export default function App() {
     let resumeOnGesture: (() => void) | null = null;
     let handleTrackEnded: (() => void) | null = null;
 
-    const MUSIC_VOLUME = Math.pow(10, -26 / 20);
-    mapMusic = new Audio(playQueue[0]);
-    mapMusic.loop = false;
-    mapMusic.volume = MUSIC_VOLUME;
-    mapMusicRef.current = mapMusic;
+    showNotice(`Loading ${levelToLoad.filename}...`);
 
-    handleTrackEnded = () => {
-      if (disposed || !mapMusic) return;
-      queuePos = (queuePos + 1) % playQueue.length;
-      if (queuePos === 0) {
-        shuffleStringArray(playQueue);
-      }
-      mapMusic.src = playQueue[queuePos];
-      mapMusic.volume = MUSIC_VOLUME;
-      if (musicEnabledRef.current) {
-        void mapMusic.play().catch(() => {});
-      }
-    };
-    mapMusic.addEventListener('ended', handleTrackEnded);
+    void Promise.all([
+      import('./sphere/planetBridge'),
+      import('./game/rtsEngine'),
+    ])
+      .then(([{ createPlanetBridge }, { createRtsEngine }]) => {
+        if (disposed) return;
 
-    if (musicEnabledRef.current) {
-      const playPromise = mapMusic.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          if (disposed) return;
-          resumeOnGesture = () => {
-            if (!disposed && mapMusic && musicEnabledRef.current) {
-              void mapMusic.play().catch(() => {});
-            }
-            if (resumeOnGesture) {
-              window.removeEventListener('pointerdown', resumeOnGesture);
-              window.removeEventListener('keydown', resumeOnGesture);
-              resumeOnGesture = null;
-            }
-          };
-          window.addEventListener('pointerdown', resumeOnGesture);
-          window.addEventListener('keydown', resumeOnGesture);
-        });
-      }
-    }
+        const bridge = createPlanetBridge(sphereMount, levelToLoad);
+        bridgeState.current = bridge;
+        planetBridgeRef.current = bridge;
+        bridge.setSoundEnabled(soundEnabledRef.current);
+
+        const engine = createRtsEngine(
+          flatMount,
+          {
+            onTribeUpdate: (snapshot) => setTribe(snapshot),
+            onGeneralUpdate: (snapshot) => setGeneral(snapshot),
+            onMinimapUpdate: (snapshot) => setMinimap(snapshot),
+            onHoveredHutChange: (hut) => setHoveredHut(hut),
+            onHoveredWoodChange: (wood) => setHoveredWood(wood),
+            onSelectedHutChange: (hut) => setSelectedHut(hut),
+            onPlacementChange: (nextPlacement) => setPlacement(nextPlacement),
+            onSelectionBoxChange: (box) => setSelectionBox(box),
+            onNotice: showNotice,
+            onWorshipUpdate: (nextMonuments) => setMonuments(nextMonuments),
+            onLevelMetaChange: () => {
+              // Level metadata header is intentionally hidden per user preference
+            },
+            onEdgeScrollChange: (state) => setEdgeScroll(state),
+            onContextLostChange: (lost) => setContextLost(lost),
+          },
+          levelToLoad,
+          activeLaunchOptionsRef.current,
+        );
+        engineState.current = engine;
+        engineRef.current = engine;
+        (window as unknown as Record<string, unknown>).__rtsEngine = engine;
+        engine.setGridVisible(gridVisibleRef.current);
+        engine.setEdgeScrollEnabled(edgeScrollEnabledRef.current);
+        engine.setSoundEnabled(soundEnabledRef.current);
+        showNotice(`Loaded ${levelToLoad.filename}`);
+
+        const MUSIC_VOLUME = Math.pow(10, -26 / 20);
+        mapMusic = new Audio(playQueue[0]);
+        mapMusic.loop = false;
+        mapMusic.volume = MUSIC_VOLUME;
+        mapMusicRef.current = mapMusic;
+
+        handleTrackEnded = () => {
+          if (disposed || !mapMusic) return;
+          queuePos = (queuePos + 1) % playQueue.length;
+          if (queuePos === 0) {
+            shuffleStringArray(playQueue);
+          }
+          mapMusic.src = playQueue[queuePos];
+          mapMusic.volume = MUSIC_VOLUME;
+          if (musicEnabledRef.current) {
+            void mapMusic.play().catch(() => {});
+          }
+        };
+        mapMusic.addEventListener('ended', handleTrackEnded);
+
+        if (musicEnabledRef.current) {
+          const playPromise = mapMusic.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {
+              if (disposed) return;
+              resumeOnGesture = () => {
+                if (!disposed && mapMusic && musicEnabledRef.current) {
+                  void mapMusic.play().catch(() => {});
+                }
+                if (resumeOnGesture) {
+                  window.removeEventListener('pointerdown', resumeOnGesture);
+                  window.removeEventListener('keydown', resumeOnGesture);
+                  resumeOnGesture = null;
+                }
+              };
+              window.addEventListener('pointerdown', resumeOnGesture);
+              window.addEventListener('keydown', resumeOnGesture);
+            });
+          }
+        }
+      })
+      .catch((err: unknown) => {
+        if (disposed) return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load the battlefield engine.',
+        );
+      });
 
     return () => {
       disposed = true;
@@ -847,16 +939,24 @@ export default function App() {
         window.clearTimeout(noticeTimerRef.current);
         noticeTimerRef.current = null;
       }
-      engine.dispose();
-      engineRef.current = null;
-      const winRec = window as unknown as Record<string, unknown>;
-      if (winRec.__rtsEngine === engine) {
-        delete winRec.__rtsEngine;
+      const engine = engineState.current;
+      if (engine) {
+        engine.dispose();
+        if (engineRef.current === engine) {
+          engineRef.current = null;
+        }
+        const winRec = window as unknown as Record<string, unknown>;
+        if (winRec.__rtsEngine === engine) {
+          delete winRec.__rtsEngine;
+        }
       }
-      if (planetBridgeRef.current === bridge) {
-        planetBridgeRef.current = null;
+      const bridge = bridgeState.current;
+      if (bridge) {
+        if (planetBridgeRef.current === bridge) {
+          planetBridgeRef.current = null;
+        }
+        bridge.dispose();
       }
-      bridge.dispose();
       if (flatGameMountRef.current === flatMount) flatGameMountRef.current = null;
       sphereMount.remove();
       flatMount.remove();
@@ -894,27 +994,48 @@ export default function App() {
       ? cloneLevelHeightmap(editorDraftRef.current)
       : getFirstLevelHeightmap();
 
-    const editor = createLevelEditorEngine(
-      mountEl,
-      {
-        onStateChange: (snapshot) => setEditorState(snapshot),
-        onEdgeScrollChange: (state) => setEdgeScroll(state),
-        onNotice: showNotice,
-        onContextLostChange: (lost) => setContextLost(lost),
-      },
-      initialLevel,
-    );
-    editorRef.current = editor;
-    editor.setGridVisible(gridVisibleRef.current);
-    editor.setEdgeScrollEnabled(edgeScrollEnabledRef.current);
+    let disposed = false;
+    let activeEditor: LevelEditorHandle | null = null;
+
+    void import('./game/levelEditorEngine')
+      .then(({ createLevelEditorEngine }) => {
+        if (disposed) return;
+        const editor = createLevelEditorEngine(
+          mountEl,
+          {
+            onStateChange: (snapshot) => setEditorState(snapshot),
+            onEdgeScrollChange: (state) => setEdgeScroll(state),
+            onNotice: showNotice,
+            onContextLostChange: (lost) => setContextLost(lost),
+          },
+          initialLevel,
+        );
+        activeEditor = editor;
+        editorRef.current = editor;
+        editor.setGridVisible(gridVisibleRef.current);
+        editor.setEdgeScrollEnabled(edgeScrollEnabledRef.current);
+      })
+      .catch((err: unknown) => {
+        if (disposed) return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load the level editor.',
+        );
+      });
 
     return () => {
+      disposed = true;
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
         noticeTimerRef.current = null;
       }
-      editor.dispose();
-      editorRef.current = null;
+      if (activeEditor) {
+        activeEditor.dispose();
+        if (editorRef.current === activeEditor) {
+          editorRef.current = null;
+        }
+      }
     };
   }, [screen, showNotice]);
 
@@ -1300,49 +1421,60 @@ export default function App() {
     setLoadError(null);
   }, []);
 
-  if (screen === 'lobby') {
-    return (
-      <ErrorBoundary onReset={handleReturnToMainMenu}>
-        <MultiplayerLobby
-          onLaunchGame={handleLaunchMultiplayerGame}
-          onSpectatePlayer={handleSpectatePlayer}
-          onLaunchSinglePlayer={handleLaunchSinglePlayerFromLobby}
-          onLaunchShamansRift={handleLaunchShamansRiftFromLobby}
-          onOpenLevelEditor={handleOpenLevelEditor}
-          onOpenCommunitySite={handleOpenCommunitySite}
-          onProfileSync={handleProfileSync}
-          onLoadCustomDat={handleMenuLoadCustomDat}
-          soundEnabled={soundEnabled}
-          edgeScrollEnabled={edgeScrollEnabled}
-          gridVisible={gridVisible}
-          onToggleSound={handleToggleSound}
-          onToggleEdgeScroll={handleToggleEdgeScroll}
-          onToggleGrid={handleToggleGrid}
-          customFirstLevelName={customFirstLevelName}
-          onRestoreDefaultFirstLevel={handleRestoreDefaultFirstLevel}
-          loadError={loadError}
-          onDismissError={handleDismissError}
-        />
-      </ErrorBoundary>
-    );
-  }
+  const renderMatchMakerView = (embedded: boolean) => (
+    <Suspense fallback={<ScreenLoadingFallback label="Loading MatchMaker..." />}>
+      <MultiplayerLobby
+        embedded={embedded}
+        onLaunchGame={handleLaunchMultiplayerGame}
+        onSpectatePlayer={handleSpectatePlayer}
+        onLaunchSinglePlayer={handleLaunchSinglePlayerFromLobby}
+        onLaunchShamansRift={handleLaunchShamansRiftFromLobby}
+        onOpenLevelEditor={handleOpenLevelEditor}
+        onOpenCommunitySite={handleOpenCommunitySite}
+        onProfileSync={handleProfileSync}
+        onLoadCustomDat={handleMenuLoadCustomDat}
+        soundEnabled={soundEnabled}
+        edgeScrollEnabled={edgeScrollEnabled}
+        gridVisible={gridVisible}
+        onToggleSound={handleToggleSound}
+        onToggleEdgeScroll={handleToggleEdgeScroll}
+        onToggleGrid={handleToggleGrid}
+        customFirstLevelName={customFirstLevelName}
+        onRestoreDefaultFirstLevel={handleRestoreDefaultFirstLevel}
+        loadError={loadError}
+        onDismissError={handleDismissError}
+      />
+    </Suspense>
+  );
 
   if (screen === 'shamans_rift') {
     return (
-      <ErrorBoundary onReset={() => setScreen('lobby')}>
-        <ShamansRiftView onExit={() => setScreen('lobby')} />
+      <ErrorBoundary onReset={handleGoToMatchMaker}>
+        <Suspense
+          fallback={<ScreenLoadingFallback label="Loading Shaman's Rift..." />}
+        >
+          <ShamansRiftView onExit={handleGoToMatchMaker} />
+        </Suspense>
       </ErrorBoundary>
     );
   }
 
-  if (screen === 'portal') {
+  if (screen === 'portal' || screen === 'lobby') {
     return (
       <ErrorBoundary onReset={handleReturnToMainMenu}>
         <CommunityPortal
           profile={lobbyProfile}
           isCreator={lobbyIsCreator}
-          initialTab={portalInitialTab}
-          onReturnToMatchMaker={() => setScreen('lobby')}
+          initialTab={screen === 'lobby' ? 'main' : portalInitialTab}
+          activeTab={screen === 'lobby' ? 'main' : portalInitialTab}
+          onTabChange={(tab) => {
+            setPortalInitialTab(tab);
+            if (screen !== 'portal') {
+              setScreen('portal');
+            }
+          }}
+          renderMatchMaker={() => renderMatchMakerView(true)}
+          onReturnToMatchMaker={handleGoToMatchMaker}
           onOpenCampaign={handleLaunchSinglePlayerFromLobby}
           onOpenLevelEditor={handleOpenLevelEditor}
           onProfileClanUpdated={(clanId, clanTag) => {
@@ -1358,11 +1490,13 @@ export default function App() {
   if (screen === 'campaign') {
     return (
       <ErrorBoundary onReset={handleReturnToMainMenu}>
-        <CampaignHub
-          returnLabel="MatchMaker"
-          onBack={() => setScreen('lobby')}
-          onPlayLevel={handlePlayCampaignLevel}
-        />
+        <Suspense fallback={<ScreenLoadingFallback label="Loading Campaigns..." />}>
+          <CampaignHub
+            returnLabel="MatchMaker"
+            onBack={handleGoToMatchMaker}
+            onPlayLevel={handlePlayCampaignLevel}
+          />
+        </Suspense>
       </ErrorBoundary>
     );
   }
@@ -1381,7 +1515,8 @@ export default function App() {
             aria-label="Bastion Ridge 3D level editor canvas"
           />
 
-          <LevelEditorHud
+          <Suspense fallback={null}>
+            <LevelEditorHud
             editorState={editorState}
             edgeScroll={edgeScroll}
             gridVisible={gridVisible}
@@ -1424,6 +1559,7 @@ export default function App() {
             onReturnToMainMenu={handleReturnToMainMenu}
             onDismissError={handleDismissError}
           />
+          </Suspense>
         </main>
       </ErrorBoundary>
     );
@@ -1444,7 +1580,8 @@ export default function App() {
         />
 
         {/* Semantic React HUD Overlay */}
-        <GameHud
+        <Suspense fallback={null}>
+          <GameHud
           tribe={tribe}
           general={general}
           minimap={minimap}
@@ -1503,23 +1640,26 @@ export default function App() {
           onDismissError={handleDismissError}
           onNotify={showNotice}
           spectatorInfo={spectatorInfo}
-        />
+          />
 
-        {/* In-Game Chat Overlay: Hotkey M = EVERYONE : | Hotkey K = TEAM : */}
-        <InGameChat
-          hutId={activeChatHutId}
-          profile={lobbyProfile}
-          teamGroup={activeChatTeamGroup}
-          isSpectator={Boolean(spectatorInfo)}
-          onNotice={showNotice}
-        />
+          {/* In-Game Chat Overlay: Hotkey M = EVERYONE : | Hotkey K = TEAM : */}
+          <InGameChat
+            hutId={activeChatHutId}
+            profile={lobbyProfile}
+            teamGroup={activeChatTeamGroup}
+            isSpectator={Boolean(spectatorInfo)}
+            onNotice={showNotice}
+          />
 
-        {/* Daily Armageddon Leaderboard Modal (accessible from Victory/HUD) */}
-        <ArmageddonLeaderboardModal
-          open={armageddonLeaderboardOpen}
-          currentUid={lobbyProfile?.uid ?? null}
-          onClose={() => setArmageddonLeaderboardOpen(false)}
-        />
+          {/* Daily Armageddon Leaderboard Modal (accessible from Victory/HUD) */}
+          {armageddonLeaderboardOpen && (
+            <ArmageddonLeaderboardModal
+              open={armageddonLeaderboardOpen}
+              currentUid={lobbyProfile?.uid ?? null}
+              onClose={() => setArmageddonLeaderboardOpen(false)}
+            />
+          )}
+        </Suspense>
       </main>
     </ErrorBoundary>
   );

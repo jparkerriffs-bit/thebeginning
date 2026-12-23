@@ -84,7 +84,16 @@ export function GeneralPortraitSprite({
     const source = getGeneralAnimSource(variant);
     const sheetImg =
       source.kind === 'sheet' ? getImage(source.sheetUrl) : null;
-    const fallbackImg = getImage(fallbackUrl);
+    let fallbackImg: HTMLImageElement | null =
+      sheetImg ? null : getImage(fallbackUrl);
+    const onSheetError = () => {
+      if (!fallbackImg) {
+        fallbackImg = getImage(fallbackUrl);
+      }
+    };
+    if (sheetImg) {
+      sheetImg.addEventListener('error', onSheetError);
+    }
 
     // One-shot states play once then hold the last frame; loop states cycle.
     const oneShotStart = { current: 0 as number | null, state: '' as string };
@@ -182,13 +191,18 @@ export function GeneralPortraitSprite({
           }
         }
       }
-      if (!drew && isImageReady(fallbackImg)) {
+      if (!drew && fallbackImg && isImageReady(fallbackImg)) {
         paint(fallbackImg, 0, 0, fallbackImg.naturalWidth, fallbackImg.naturalHeight);
       }
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (sheetImg) {
+        sheetImg.removeEventListener('error', onSheetError);
+      }
+    };
   }, [variant, fallbackUrl, size]);
 
   return (

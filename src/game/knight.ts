@@ -1151,7 +1151,7 @@ export function createKnightManager(
         ? 'Warrior'
         : role === 'firewarrior'
           ? 'Firewarrior'
-          : 'Knight';
+          : 'Brave';
 
     const state: KnightState = {
       id,
@@ -1307,7 +1307,7 @@ export function createKnightManager(
         k.sprite.scale.set(atlas.spriteScale, atlas.spriteScale, 1);
         k.generalCache = { lastSlot: -1, lastFlip: false };
         atlas.applyFrameToGeometry(k.spriteGeo, k.generalCache, 'idle', 0, 0, false);
-        k.label = 'Ghost General';
+        k.label = 'Ghost Shaman';
       } else if (kind === 'warrior') {
         k.sprite.material = ghostWarriorSpriteMat;
         k.label = 'Ghost Warrior';
@@ -1316,7 +1316,7 @@ export function createKnightManager(
         k.label = 'Ghost Firewarrior';
       } else {
         k.sprite.material = ghostKnightSpriteMat;
-        k.label = 'Ghost Knight';
+        k.label = 'Ghost Brave';
       }
       k.shadowMesh.visible = false;
       const bloomSprite = new THREE.Sprite(ghostBloomMat);
@@ -4007,7 +4007,7 @@ export function createKnightManager(
 
           if (k.airborne.worldY <= waterY && k.airborne.vy <= 0) {
             guardContext.onUnitDrowned?.(nx, waterY, nz);
-            onNotice?.('A Knight was launched into the water and drowned!');
+            onNotice?.('A Brave was launched into the water and drowned!');
             destroyKnight(k);
             continue;
           }
@@ -4027,11 +4027,11 @@ export function createKnightManager(
               const dmgDisplay = Math.round(k.airborne.pendingFallDamage * 100);
               const died = damageKnight(k.id, k.airborne.pendingFallDamage);
               if (died) {
-                onNotice?.(`Knight fell to ${dmgDisplay} blast impact damage!`);
+                onNotice?.(`Brave fell to ${dmgDisplay} blast impact damage!`);
                 continue;
               } else {
                 onNotice?.(
-                  `Knight survived indirect blast (${dmgDisplay} impact damage).`,
+                  `Brave survived indirect blast (${dmgDisplay} impact damage).`,
                 );
               }
             }
@@ -4800,7 +4800,7 @@ export function createKnightManager(
                   if (res.repairedNow) {
                     if (res.needsMoreRepair) {
                       onNotice?.(
-                        'Knight repaired the building with a log — fetching another log...',
+                        'Brave repaired the building with a log — fetching another log...',
                       );
                       if (
                         k.actionQueue.length === 0 &&
@@ -4813,13 +4813,13 @@ export function createKnightManager(
                     }
                   } else if (res.upgradedNow) {
                     onNotice?.(
-                      `Knight brought wood into the Hut — upgraded to Level ${hut.stage}!`,
+                      `Brave brought wood into the Hut — upgraded to Level ${hut.stage}!`,
                     );
                   } else if (res.placedFrontWood) {
                     onNotice?.(
                       res.frontWoodCount >= 2
-                        ? 'Knight brought wood into the Hut (2/2) — upgrade nearly ready!'
-                        : `Knight brought wood into the Hut (${res.frontWoodCount}/2) — bring 1 more wood to upgrade.`,
+                        ? 'Brave brought wood into the Hut (2/2) — upgrade nearly ready!'
+                        : `Brave brought wood into the Hut (${res.frontWoodCount}/2) — bring 1 more wood to upgrade.`,
                     );
                   }
                   if (!continuedRepairing) {
@@ -4974,11 +4974,11 @@ export function createKnightManager(
                 } else {
                   if (hut.kind === 'warrior_hut') {
                     onNotice?.(
-                      'Warrior Training Hut complete! Send a Knight inside to train Warriors.',
+                      'Warrior Training Hut complete! Send a Brave inside to train Warriors.',
                     );
                   } else if (hut.kind === 'firewarrior_hut') {
                     onNotice?.(
-                      'Firewarrior Training Hut complete! Send a Knight inside to train Firewarriors.',
+                      'Firewarrior Training Hut complete! Send a Brave inside to train Firewarriors.',
                     );
                   }
                   k.targetHutId = null;
@@ -5018,11 +5018,11 @@ export function createKnightManager(
                 k.carryWoodTimer = 0;
                 if (res.upgradedNow) {
                   onNotice?.(
-                    `Knight brought wood into the Hut — upgraded to Level ${hut.stage}!`,
+                    `Brave brought wood into the Hut — upgraded to Level ${hut.stage}!`,
                   );
                 } else if (res.placedFrontWood) {
                   onNotice?.(
-                    `Knight brought wood into the Hut (${res.frontWoodCount}/2) — bring 1 more wood to upgrade.`,
+                    `Brave brought wood into the Hut (${res.frontWoodCount}/2) — bring 1 more wood to upgrade.`,
                   );
                 }
               }

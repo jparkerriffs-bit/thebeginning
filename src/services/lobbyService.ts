@@ -314,7 +314,7 @@ export const TRIBE_COLOR_META: Record<
   },
   red: {
     label: 'Red',
-    generalName: 'Red General',
+    generalName: 'Red Shaman',
     generalVariant: 'red',
     hex: '#ef4444',
     teamNumber: 2,
@@ -1935,7 +1935,7 @@ export async function selectStagingGeneral(
         snap.data() as Partial<Omit<HutRoom, 'id'>>,
       );
       if (data.status !== 'staging') {
-        throw new Error('General selection is only active on the Launch Screen.');
+        throw new Error('Shaman selection is only active on the Launch Screen.');
       }
       const seatIdx = getPlayerSeatIndexInHut(data, uid);
       if (seatIdx < 0 || seatIdx > 7) {
@@ -1948,7 +1948,7 @@ export async function selectStagingGeneral(
       );
       if (takenByIdx >= 0) {
         const taker = slots[takenByIdx]?.displayName ?? 'Another player';
-        throw new Error(`${taker} already selected that General.`);
+        throw new Error(`${taker} already selected that Shaman.`);
       }
 
       const nextGenerals = [...data.stagingGenerals] as StagingGenerals8;
@@ -2003,7 +2003,7 @@ export async function setStagingReady(
       }
 
       if (ready && !data.stagingGenerals[seatIdx]) {
-        throw new Error('Select a General before marking Ready.');
+        throw new Error('Select a Shaman before marking Ready.');
       }
 
       const nextReady = [...data.stagingReady] as StagingBool8;
@@ -2022,7 +2022,7 @@ export async function setStagingReady(
   } catch (error) {
     if (
       error instanceof Error &&
-      (error.message.includes('Select a General') ||
+      (error.message.includes('Select a Shaman') ||
         error.message.includes('Launch Room'))
     ) {
       throw error;
@@ -2078,7 +2078,7 @@ export async function launchHut(hutId: string, hostUid: string): Promise<void> {
             throw new Error(`Waiting for ${slot.displayName} to finish syncing.`);
           }
           if (!data.stagingGenerals[i]) {
-            throw new Error(`Waiting for ${slot.displayName} to choose a General.`);
+            throw new Error(`Waiting for ${slot.displayName} to choose a Shaman.`);
           }
           if (!data.stagingReady[i]) {
             throw new Error(`Waiting for ${slot.displayName} to click Ready.`);

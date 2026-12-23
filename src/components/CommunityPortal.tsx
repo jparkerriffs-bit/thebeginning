@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, lazy, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bot,
@@ -64,7 +64,11 @@ import {
   subscribeMyMapSubmissions,
   unpublishMapFromMatchmaker,
 } from '../services/mapSubmissionService';
-import { Level3DPreviewModal } from './Level3DPreviewModal';
+const Level3DPreviewModal = lazy(() =>
+  import('./Level3DPreviewModal').then((m) => ({
+    default: m.Level3DPreviewModal,
+  })),
+);
 import {
   approveClanSubmission,
   ClanMemberRecord,
@@ -104,11 +108,18 @@ import {
   RANK_BAR_COLOR,
   RankIcon,
 } from './RankIcon';
+import { AnimatedBoxSprite } from './AnimatedBoxSprite';
+import { GeneralPortraitSprite } from './GeneralPortraitSprite';
+import { GeneralAnimState, GeneralSpriteVariant } from '../game/generalSprites';
+import { WelcomeShowcase } from './WelcomeShowcase';
+const TutorialPage = lazy(() =>
+  import('./TutorialPage').then((m) => ({ default: m.TutorialPage })),
+);
 
 export type PortalTabId =
   | 'main'
   | 'news'
-  | 'forum'
+  | 'tutorial'
   | 'downloads'
   | 'links'
   | 'clans'
@@ -118,6 +129,9 @@ interface CommunityPortalProps {
   profile: LobbyPlayer | null;
   isCreator: boolean;
   initialTab?: PortalTabId;
+  activeTab?: PortalTabId;
+  onTabChange?: (tab: PortalTabId) => void;
+  renderMatchMaker?: () => ReactNode;
   onReturnToMatchMaker: () => void;
   onOpenCampaign: () => void;
   onOpenLevelEditor: () => void;
@@ -125,90 +139,175 @@ interface CommunityPortalProps {
 }
 
 const PORTAL_NAV: ReadonlyArray<{ id: PortalTabId; label: string }> = [
-  { id: 'main', label: 'Main Page' },
   { id: 'news', label: 'Welcome' },
-  { id: 'forum', label: 'Forum' },
+  { id: 'main', label: 'Matchmaker' },
+  { id: 'tutorial', label: 'Tutorial' },
   { id: 'downloads', label: 'Downloads' },
   { id: 'links', label: 'Links' },
   { id: 'clans', label: 'Clans' },
 ];
 
+type FeatureSpriteVisual =
+  | {
+      kind: 'shaman';
+      variant: GeneralSpriteVariant;
+      animState: GeneralAnimState;
+      fallbackUrl: string;
+    }
+  | {
+      kind: 'unit';
+      unit: 'brave' | 'brave_yellow' | 'brave_loki' | 'wildman';
+    };
+
 const LANDING_FEATURES: ReadonlyArray<{
   icon: typeof Globe;
+  iconImg: string;
+  accentClass: string;
+  sprite: FeatureSpriteVisual;
   title: string;
   body: string;
 }> = [
   {
     icon: Globe,
+    iconImg: '/spellpanel/world.png',
+    accentClass: 'from-sky-500/20 to-cyan-500/5 border-sky-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'blue',
+      animState: 'walk',
+      fallbackUrl: '/assets/aistudio/gen_blue_shaman_hd2x_portrait.png',
+    },
     title: 'A World Reforged',
     body: 'Battles play out across a living spherical planet — rolling terrain, GPU-driven weather, and a shaman’s-eye view of the realm below.',
   },
   {
     icon: Users,
+    iconImg: '/spellpanel/people/knight.png',
+    accentClass: 'from-amber-500/20 to-yellow-500/5 border-amber-400/30',
+    sprite: { kind: 'unit', unit: 'brave' },
     title: 'The MatchMaker Village',
     body: 'A persistent 3D village hub where every hut is a lobby. Create or join games for up to 8 players, set alliances or free-for-all, rotate spawns, and pick your mods.',
   },
   {
     icon: Crown,
-    title: 'Twelve Legendary Generals',
-    body: 'Black Wizard, Crimson Shaman, Sunlight Wizard, Green Wizard, Solar Warlord, Jade Oracle, Iron Dreadlord, Jotunn God of Ice & Snow, Arcane Sage, Thor God of Thunder, Azure General, and Void Sovereign — each in crisp HD2X on the field.',
+    iconImg: '/spellpanel/ShamanTeamsSelect.png',
+    accentClass: 'from-yellow-500/20 to-orange-500/5 border-yellow-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'sunlight_wizard',
+      animState: 'cast',
+      fallbackUrl: '/assets/aistudio/gen_yellow_shaman_hd2x_portrait.png',
+    },
+    title: 'Twelve Legendary Shamans',
+    body: 'Black Wizard, Crimson Shaman, Sunlight Wizard, Green Wizard, Solar Warlord, Jade Oracle, Iron Dreadlord, Jotunn God of Ice & Snow, Arcane Sage, Thor God of Thunder, Azure Shaman, and Void Sovereign — each in crisp HD2X on the field.',
   },
   {
     icon: Wand2,
+    iconImg: '/spellpanel/lightning.png',
+    accentClass: 'from-violet-500/20 to-purple-500/5 border-violet-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'arcane_sage',
+      animState: 'cast',
+      fallbackUrl: '/assets/aistudio/gen_arcane_sage_hd2x_portrait.png',
+    },
     title: 'The Full Spellbook',
     body: 'All 12 classic spells — Convert, Blast, Ghost Army, Swarm, Landbridge, Lightning, Tornado, Flatten, Earthquake, Erode, Firestorm, and Volcano — with a rebindable hotkey editor and Guard Tower range bonuses.',
   },
   {
     icon: Coins,
+    iconImg: '/spellpanel/people/warrior.png',
+    accentClass: 'from-emerald-500/20 to-teal-500/5 border-emerald-400/30',
+    sprite: { kind: 'unit', unit: 'brave_yellow' },
     title: 'Authentic Populous Economy',
-    body: 'Grow tribes to the 199 population cap for maximum mana, train Knights, Warriors, and Firewarriors, and queue up to 6 gather-and-drop orders per Knight.',
+    body: 'Grow tribes to the 199 population cap for maximum mana, train Braves, Warriors, and Firewarriors, and queue up to 6 gather-and-drop orders per Brave.',
   },
   {
     icon: Shield,
-    title: 'Tribes, Alliances & Ranked Ladder',
-    body: 'Eight tribe colors, FFA or four alliance groups, and an old-school win/loss ratio ladder that records every ranked match.',
+    iconImg: '/spellpanel/people/firewarrior.png',
+    accentClass: 'from-rose-500/20 to-red-500/5 border-rose-400/30',
+    sprite: { kind: 'unit', unit: 'brave_loki' },
+    title: 'Tribes & Alliances',
+    body: 'Eight tribe colors, free-for-all skirmishes, and four customizable alliance groups for intense team warfare.',
   },
   {
     icon: Trophy,
+    iconImg: '/spellpanel/firestorm.png',
+    accentClass: 'from-orange-500/20 to-amber-500/5 border-orange-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'red',
+      animState: 'attack',
+      fallbackUrl: '/assets/aistudio/gen_crimson_hd2x_portrait.png',
+    },
     title: 'Clans & Clan Wars',
-    body: 'Forge a clan, wear your [TAG] in the MatchMaker, and unlock Ranked Clan Games when two or more tagged players share a hut.',
+    body: 'Forge a clan, wear your [TAG] in the MatchMaker, and team up with fellow tagged players inside any village hut.',
   },
   {
     icon: Bot,
+    iconImg: '/spellpanel/convert.png',
+    accentClass: 'from-lime-500/20 to-emerald-500/5 border-lime-400/30',
+    sprite: { kind: 'unit', unit: 'wildman' },
     title: 'Singleplayer Campaign',
     body: 'Face AI tribes across custom campaign worlds in Standard, Hard, or Master difficulty — with a peaceful 3-minute opening and fair expansion up to the pop cap.',
   },
   {
     icon: Map,
-    title: 'Level Editor & Custom Maps',
-    body: 'Build worlds in the Level Editor, export .json/.dat files, and submit them for staff review — approved maps go live in the MatchMaker Level dropdown.',
-  },
-  {
-    icon: CloudRain,
-    title: 'Living Atmosphere',
-    body: 'Dynamic spherical weather, tribal totem iconography, and a fully orchestrated soundtrack that shuffles across every map you play.',
+    iconImg: '/spellpanel/tornado.png',
+    accentClass: 'from-indigo-500/20 to-sky-500/5 border-indigo-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'thor',
+      animState: 'cast',
+      fallbackUrl: '/assets/aistudio/gen_thor_hd2x_portrait.png',
+    },
+    title: 'Level Editor & Living Atmosphere',
+    body: 'Build worlds in the Level Editor, submit custom maps, and battle beneath dynamic spherical weather and an orchestrated soundtrack.',
   },
 ];
 
-const LANDING_MODES: ReadonlyArray<{
-  icon: typeof Swords;
+const SHOWCASE_SPELLS: ReadonlyArray<{
+  name: string;
+  img: string;
+  tag: string;
+}> = [
+  { name: 'Convert', img: '/spellpanel/convert.png', tag: 'Recruit Wildmen' },
+  { name: 'Blast', img: '/spellpanel/blast.png', tag: 'Knockback Bolt' },
+  { name: 'Ghost Army', img: '/spellpanel/ghostarmy.png', tag: 'Spectral Copies' },
+  { name: 'Swarm', img: '/spellpanel/swarm.png', tag: 'Scatter Foes' },
+  { name: 'Landbridge', img: '/spellpanel/landbridge.png', tag: 'Shape Terrain' },
+  { name: 'Lightning', img: '/spellpanel/lightning.png', tag: 'Sky Strike' },
+  { name: 'Tornado', img: '/spellpanel/tornado.png', tag: 'Cyclone Fury' },
+  { name: 'Flatten', img: '/spellpanel/flatten.png', tag: 'Level Ground' },
+  { name: 'Earthquake', img: '/spellpanel/earthquake.png', tag: 'Shatter Huts' },
+  { name: 'Erode', img: '/spellpanel/erode.png', tag: 'Sink Land' },
+  { name: 'Firestorm', img: '/spellpanel/firestorm.png', tag: 'Meteor Rain' },
+  { name: 'Volcano', img: '/spellpanel/volcano.png', tag: 'Lava Eruption' },
+];
+
+const SHOWCASE_HIGHLIGHTS: ReadonlyArray<{
   title: string;
   body: string;
+  img: string;
+  accent: string;
 }> = [
   {
-    icon: Swords,
-    title: 'Multiplayer Huts',
-    body: 'Gather your warband in a village hut and launch ranked or casual matches on Pressured Point or any community map.',
+    title: 'Dynamic 3D Spherical Battles',
+    body: 'Terraced heightmaps, coastal cliffs, living weather, and smooth camera control bring every skirmish to life across the globe.',
+    img: '/spellpanel/world.png',
+    accent: 'border-sky-400/30 from-sky-500/15 to-transparent',
   },
   {
-    icon: Bot,
-    title: 'AI Skirmish & Training',
-    body: 'Practice spell timings and build orders against AI generals that expand, raid, and defend like real opponents.',
+    title: 'Guard Towers & High Ground',
+    body: 'Garrison your Shaman in elevated Guard Towers to expand casting range and command your Braves, Warriors, and Firewarriors.',
+    img: '/spellpanel/build.png',
+    accent: 'border-amber-400/30 from-amber-500/15 to-transparent',
   },
   {
-    icon: Sparkles,
-    title: 'Community Creations',
-    body: 'Download approved custom maps, watch live streams embedded in the portal, and discuss tactics in the Forum.',
+    title: 'Live 8-Player Village Huts',
+    body: 'Walk the drifting-mist MatchMaker island as a Brave, join up to 8-player huts, team up with clans, and drop straight into battle.',
+    img: '/spellpanel/pop.png',
+    accent: 'border-emerald-400/30 from-emerald-500/15 to-transparent',
   },
 ];
 
@@ -228,13 +327,27 @@ function formatDate(ts: { toDate: () => Date } | null): string {
 export function CommunityPortal({
   profile,
   isCreator,
-  initialTab = 'main',
+  initialTab = 'news',
+  activeTab: controlledTab,
+  onTabChange,
+  renderMatchMaker,
   onReturnToMatchMaker,
   onOpenCampaign,
   onOpenLevelEditor,
   onProfileClanUpdated,
 }: CommunityPortalProps) {
-  const [activeTab, setActiveTab] = useState<PortalTabId>(initialTab);
+  const [internalTab, setInternalTab] = useState<PortalTabId>(initialTab);
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = useCallback(
+    (next: PortalTabId) => {
+      if (onTabChange) {
+        onTabChange(next);
+      } else {
+        setInternalTab(next);
+      }
+    },
+    [onTabChange],
+  );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1036,17 +1149,21 @@ export function CommunityPortal({
       }}
     >
       {/* Crisp 3-Zone Top Bar */}
-      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[#d6ae55]/25 bg-[#0b1320]/82 px-5 py-3 backdrop-blur-sm">
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-4 border-b border-[#d6ae55]/25 bg-[#0b1320]/82 px-5 py-3 backdrop-blur-sm lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#f6c959]/60 bg-[#1a150a] text-[#f6c959]">
-            <Swords className="h-4 w-4" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#d6ae55]/70 bg-[#1a150a] shadow-[0_0_16px_rgba(246,201,89,0.22)]">
+            <img
+              src="/assets/aistudio/image_b2a80dfd.png"
+              alt="Populous: Reincarnated The Ending Logo"
+              className="h-full w-full object-cover object-top"
+            />
           </div>
           <div className="min-w-0">
             <h1 className="truncate font-display text-sm font-bold tracking-[0.06em] uppercase text-[#f6d98a]">
               Populous: Reincarnated The Ending
             </h1>
             <p className="truncate text-[11px] text-[#8ba0b8]">
-              Official Rankings · Clans · Community Portal
+              Clans · Streams · Community Portal
             </p>
           </div>
         </div>
@@ -1103,31 +1220,43 @@ export function CommunityPortal({
           )}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadAllPortalData()}
-            disabled={loading}
-            title="Refresh portal data"
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#a1a1aa] hover:border-white/25 hover:text-white disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-          <button
-            type="button"
-            onClick={onReturnToMatchMaker}
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/70 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to MatchMaker</span>
-          </button>
+        <div className="flex shrink-0 items-center justify-end gap-2">
+          {activeTab !== 'main' && (
+            <>
+              <button
+                type="button"
+                onClick={() => void loadAllPortalData()}
+                disabled={loading}
+                title="Refresh portal data"
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#a1a1aa] hover:border-white/25 hover:text-white disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Refresh</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  renderMatchMaker ? setActiveTab('main') : onReturnToMatchMaker()
+                }
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/70 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>MatchMaker</span>
+              </button>
+            </>
+          )}
         </div>
       </header>
 
-      {/* Main Scrollable Content */}
-      <main className="flex-1 overflow-y-auto px-5 py-6">
-        <div className="mx-auto max-w-6xl space-y-6">
+      {/* Main Page renders MatchMaker directly beneath the persistent header */}
+      {activeTab === 'main' && renderMatchMaker ? (
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          {renderMatchMaker()}
+        </div>
+      ) : (
+        /* Main Scrollable Content */
+        <main className="flex-1 overflow-y-auto px-5 py-6">
+          <div className="mx-auto max-w-6xl space-y-6">
           {/* Floating Status / Error Toasts */}
           {errorMessage && (
             <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-red-400/25 border-l-4 border-l-red-400/70 bg-[#1a0f14]/90 py-2.5 pl-4 pr-3 text-xs text-red-100 shadow-2xl backdrop-blur-md">
@@ -1519,778 +1648,87 @@ export function CommunityPortal({
                 variant="embedded"
               />
 
-              {/* Main 2-Column Layout (Moved Below Streams): Rankings Table + Top Clans / Latest News */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {/* Left 2 Columns: Stored Old-School W/L Rankings Table */}
-                <section className="lg:col-span-2 rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
+              {/* Main Content Below Streams: Top Clans */}
+              <div className="grid grid-cols-1 gap-6">
+                <section className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
                   <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <Trophy className="h-4 w-4 text-[#f6c959]" />
+                      <Flag className="h-4 w-4 text-[#f6c959]" />
                       <h3 className="text-sm font-bold text-[#f2f6fb]">
-                        Global Player Rankings
+                        Active Clans
                       </h3>
                     </div>
-                    <span className="text-[11px] text-[#a1a1aa] tabular-nums">
-                      {rankings.length} ranked{' '}
-                      {rankings.length === 1 ? 'commander' : 'commanders'}
-                    </span>
-                  </div>
-
-                  {loading ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#a1a1aa]">
-                      Loading ladder standings...
-                    </div>
-                  ) : rankings.length === 0 ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#a1a1aa]">
-                      No ranked games recorded yet. Complete a Ranked match in
-                      MatchMaker to claim the #1 spot on the ladder.
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-white/[0.07] bg-[#0a1019] text-[10px] font-semibold uppercase tracking-[0.08em] text-[#a1a1aa]">
-                            <th className="px-4 py-2.5">#</th>
-                            <th className="px-3 py-2.5">Commander</th>
-                            <th className="px-3 py-2.5">Rank Progress</th>
-                            <th className="px-3 py-2.5">Clan</th>
-                            <th className="px-3 py-2.5 text-right">W</th>
-                            <th className="px-3 py-2.5 text-right">L</th>
-                            <th className="px-3 py-2.5 text-right">W/L</th>
-                            <th className="px-4 py-2.5 text-right">MMR</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-white/[0.05]">
-                          {(() => {
-                            const topPctMap = computeRankedTopPercentiles(rankings);
-                            return rankings.map((row, idx) => {
-                              const ratio = computeWinLossRatio(
-                                row.wins,
-                                row.losses,
-                              );
-                              const rating = computeClassicRating(
-                                row.wins,
-                                row.losses,
-                              );
-                              const ladder = computeLadderProgress(
-                                row.wins,
-                                row.losses,
-                                row.gamesPlayed,
-                                topPctMap.get(row.uid) ?? null,
-                              );
-                              const isSelf = profile?.uid === row.uid;
-                              return (
-                                <tr
-                                  key={row.uid}
-                                  className={`transition-colors ${
-                                    isSelf
-                                      ? 'bg-[#1a2433]/80'
-                                      : 'hover:bg-white/[0.04]'
-                                  }`}
-                                >
-                                  <td className="px-4 py-2.5 font-mono font-bold text-[#c7a959] tabular-nums">
-                                    {ladder.isPlacement ? '—' : idx + 1}
-                                  </td>
-                                  <td className="px-3 py-2.5">
-                                    <div className="flex items-center gap-2">
-                                      <RankIcon
-                                        iconId={ladder.iconId}
-                                        rankLabel={ladder.rank}
-                                        size={18}
-                                      />
-                                      <span className="font-semibold text-[#edf3fa]">
-                                        {row.displayName}
-                                      </span>
-                                      <span className="text-[11px] text-[#a1a1aa]">
-                                        · {ladder.rank}
-                                      </span>
-                                    </div>
-                                  </td>
-                                  <td className="px-3 py-2.5 min-w-[140px]">
-                                    <div
-                                      className="flex flex-col gap-1"
-                                      title={ladder.detailLabel}
-                                    >
-                                      <div className="flex items-center justify-between gap-2 text-[10px]">
-                                        <span className="text-[#a1a1aa]">
-                                          {ladder.isPlacement
-                                            ? 'Placement'
-                                            : ladder.nextRank
-                                              ? `→ ${ladder.nextRank}`
-                                              : 'Top Tier'}
-                                        </span>
-                                        <span className="font-mono font-semibold text-[#e6eef7] tabular-nums">
-                                          {ladder.progressLabel}
-                                        </span>
-                                      </div>
-                                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#09101a]">
-                                        <div
-                                          className={`h-full rounded-full bg-gradient-to-r ${RANK_BAR_COLOR[ladder.iconId]}`}
-                                          style={{
-                                            width: `${Math.max(ladder.isPlacement && ladder.gamesPlayed === 0 ? 4 : 8, ladder.barFillPct)}%`,
-                                          }}
-                                        />
-                                      </div>
-                                    </div>
-                                  </td>
-                                  <td className="px-3 py-2.5 font-mono text-[11px] font-semibold text-[#f6c959]">
-                                    {row.clanTag ? `[${row.clanTag}]` : '—'}
-                                  </td>
-                                  <td className="px-3 py-2.5 text-right font-mono font-semibold text-emerald-400 tabular-nums">
-                                    {row.wins}
-                                  </td>
-                                  <td className="px-3 py-2.5 text-right font-mono font-semibold text-rose-400 tabular-nums">
-                                    {row.losses}
-                                  </td>
-                                  <td className="px-3 py-2.5 text-right font-mono font-bold text-[#f7e3a8] tabular-nums">
-                                    {ratio.toFixed(2)}
-                                  </td>
-                                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-[#f6c959] tabular-nums">
-                                    {rating}
-                                  </td>
-                                </tr>
-                              );
-                            });
-                          })()}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-
-                {/* Right Column: Top Clans + Latest News */}
-                <aside className="space-y-6">
-                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
-                    <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <Flag className="h-4 w-4 text-[#f6c959]" />
-                        <h3 className="text-sm font-bold text-[#f2f6fb]">
-                          Top Clans
-                        </h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('clans')}
-                        className="cursor-pointer text-[11px] font-semibold text-[#f6c959] hover:underline"
-                      >
-                        View All
-                      </button>
-                    </div>
-                    <div className="divide-y divide-white/[0.05]">
-                      {clans.length === 0 ? (
-                        <div className="px-4 py-6 text-xs text-[#a1a1aa]">
-                          No clans registered yet. Be the first to found a Clan.
-                        </div>
-                      ) : (
-                        clans.slice(0, 5).map((clan, idx) => (
-                          <div
-                            key={clan.id}
-                            className="flex items-center justify-between px-4 py-2.5 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <div className="truncate font-semibold text-[#edf3fa]">
-                                <span className="mr-1.5 font-mono text-[#c7a959] tabular-nums">
-                                  #{idx + 1}
-                                </span>
-                                <span className="mr-1 font-mono text-[#f6c959]">
-                                  [{clan.tag}]
-                                </span>
-                                {clan.name}
-                              </div>
-                              <div className="text-[11px] text-[#a1a1aa] tabular-nums">
-                                {clan.memberCount}{' '}
-                                {clan.memberCount === 1 ? 'member' : 'members'} ·{' '}
-                                {clan.wins}W-{clan.losses}L
-                              </div>
-                            </div>
-                            <div className="shrink-0 font-mono text-xs font-bold text-[#f7e3a8] tabular-nums">
-                              {computeWinLossRatio(clan.wins, clan.losses).toFixed(2)}
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </section>
-
-                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
-                    <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <Newspaper className="h-4 w-4 text-[#f6c959]" />
-                        <h3 className="text-sm font-bold text-[#f2f6fb]">
-                          Latest News
-                        </h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('news')}
-                        className="cursor-pointer text-[11px] font-semibold text-[#f6c959] hover:underline"
-                      >
-                        Archive
-                      </button>
-                    </div>
-                    <div className="divide-y divide-white/[0.05]">
-                      {news.slice(0, 3).map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setActiveTab('news')}
-                          className="block w-full cursor-pointer px-4 py-3 text-left hover:bg-white/[0.04]"
-                        >
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#d9b25a]">
-                            {item.tag} · {formatDate(item.createdAt)}
-                          </div>
-                          <div className="mt-0.5 text-xs font-bold text-[#eef4fa]">
-                            {item.title}
-                          </div>
-                          <p className="mt-1 line-clamp-2 text-[11px] text-[#a1a1aa]">
-                            {item.summary}
-                          </p>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                </aside>
-              </div>
-            </div>
-          )}
-
-          {/* ======================= NEWS ======================= */}
-          {activeTab === 'news' && (
-            <div className="space-y-10">
-              {/* ============ LANDING HERO ============ */}
-              <section className="relative overflow-hidden rounded-3xl border border-[#f6c959]/20 bg-[#0d1726]/70 px-6 py-12 text-center shadow-[0_20px_60px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md sm:px-12 sm:py-16">
-                <div className="pointer-events-none absolute -top-28 left-1/2 h-72 w-[42rem] max-w-full -translate-x-1/2 rounded-full bg-[#f6c959]/10 blur-3xl" />
-                <div className="pointer-events-none absolute -bottom-32 -left-20 h-60 w-60 rounded-full bg-[#62a9e8]/10 blur-3xl" />
-                <div className="pointer-events-none absolute -bottom-32 -right-20 h-60 w-60 rounded-full bg-[#f6c959]/10 blur-3xl" />
-                <div className="relative">
-                  <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#f6c959]/40 bg-[#f6c959]/10 text-[#f6c959] shadow-[0_0_30px_rgba(246,201,89,0.25)]">
-                    <Globe className="h-8 w-8" />
-                  </div>
-                  <h2 className="font-display text-4xl font-bold tracking-[-0.02em] text-[#f7f9fc] sm:text-5xl">
-                    Reincarnated{' '}
-                    <span className="bg-gradient-to-r from-[#f6c959] to-[#ffe8ad] bg-clip-text text-transparent">
-                      The Ending
-                    </span>
-                  </h2>
-                  <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-[#a1a1aa] sm:text-base">
-                    A faithful, ground-up reimagining of Populous — real-time
-                    tribe warfare across a spherical world, forged in the
-                    MatchMaker village and tempered by ranked ladders, clans,
-                    campaigns, and a community of mapmakers.
-                  </p>
-                  <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
                     <button
                       type="button"
-                      onClick={onReturnToMatchMaker}
-                      className="cursor-pointer rounded-xl border border-[#f6c959]/60 bg-gradient-to-b from-[#f3cb60] to-[#c7952d] px-6 py-2.5 text-sm font-bold tracking-wide text-[#10141c] shadow-[0_8px_24px_rgba(246,201,89,0.3)] transition-[filter,box-shadow] hover:brightness-110 hover:shadow-[0_8px_30px_rgba(246,201,89,0.45)]"
+                      onClick={() => setActiveTab('clans')}
+                      className="cursor-pointer text-[11px] font-semibold text-[#f6c959] hover:underline"
                     >
-                      Enter the MatchMaker
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenCampaign}
-                      className="cursor-pointer rounded-xl border border-white/15 bg-white/[0.06] px-6 py-2.5 text-sm font-semibold text-[#e6edf5] backdrop-blur-sm transition-colors hover:border-white/25 hover:bg-white/[0.1]"
-                    >
-                      Singleplayer Campaign
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenLevelEditor}
-                      className="cursor-pointer rounded-xl border border-white/15 bg-white/[0.06] px-6 py-2.5 text-sm font-semibold text-[#e6edf5] backdrop-blur-sm transition-colors hover:border-white/25 hover:bg-white/[0.1]"
-                    >
-                      Level Editor
+                      View All
                     </button>
                   </div>
-                  <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
-                    {[
-                      '8 Generals',
-                      '12 Spells',
-                      '199 Pop Cap',
-                      '8 Tribe Colors',
-                      '8-Player Huts',
-                      'Ranked Ladder',
-                    ].map((chip) => (
-                      <span
-                        key={chip}
-                        className="rounded-full border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] font-semibold text-[#a1a1aa]"
-                      >
-                        {chip}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </section>
-
-              {/* ============ FEATURE GRID ============ */}
-              <section>
-                <div className="mb-4 flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f6c959]/10 text-[#f6c959]">
-                    <Sparkles className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <h3 className="font-display text-base font-bold tracking-[-0.01em] text-[#f2f6fb]">
-                      Everything In The Box
-                    </h3>
-                    <p className="text-[11px] text-[#a1a1aa]">
-                      The systems that make this its own game.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {LANDING_FEATURES.map((feature) => {
-                    const FeatureIcon = feature.icon;
-                    return (
-                      <article
-                        key={feature.title}
-                        className="group rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md transition-colors hover:border-[#f6c959]/30"
-                      >
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#f6c959]/25 bg-[#f6c959]/10 text-[#f6c959] transition-transform group-hover:scale-105">
-                          <FeatureIcon className="h-5 w-5" />
-                        </span>
-                        <h4 className="mt-3 font-display text-sm font-bold text-[#f2f6fb]">
-                          {feature.title}
-                        </h4>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#a1a1aa]">
-                          {feature.body}
-                        </p>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* ============ MODES ============ */}
-              <section>
-                <div className="mb-4 flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#62a9e8]/10 text-[#62a9e8]">
-                    <Swords className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <h3 className="font-display text-base font-bold tracking-[-0.01em] text-[#f2f6fb]">
-                      Three Ways To Play
-                    </h3>
-                    <p className="text-[11px] text-[#a1a1aa]">
-                      Whether you came for war, practice, or creation.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  {LANDING_MODES.map((mode) => {
-                    const ModeIcon = mode.icon;
-                    return (
-                      <article
-                        key={mode.title}
-                        className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md"
-                      >
-                        <ModeIcon className="h-5 w-5 text-[#62a9e8]" />
-                        <h4 className="mt-3 font-display text-sm font-bold text-[#f2f6fb]">
-                          {mode.title}
-                        </h4>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#a1a1aa]">
-                          {mode.body}
-                        </p>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* ============ DISPATCHES ============ */}
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#f7f9fc]">
-                    Dispatches
-                  </h2>
-                  <p className="text-xs text-[#a1a1aa]">
-                    Official updates, ladder seasons, and community tournaments.
-                  </p>
-                </div>
-                {isCreator && (
-                  <button
-                    type="button"
-                    onClick={() => setNewsComposerOpen((v) => !v)}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Publish Article</span>
-                  </button>
-                )}
-              </div>
-
-              {isCreator && newsComposerOpen && (
-                <form
-                  onSubmit={handlePublishNews}
-                  className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0d1726]/60 backdrop-blur-md p-4"
-                >
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                        Headline
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={80}
-                        value={newsTitle}
-                        onChange={(e) => setNewsTitle(e.target.value)}
-                        placeholder="Season 1 Ladder Update"
-                        className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                        Category
-                      </label>
-                      <select
-                        value={newsTag}
-                        onChange={(e) =>
-                          setNewsTag(e.target.value as NewsTagId)
-                        }
-                        className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                      >
-                        <option value="Announcement">Announcement</option>
-                        <option value="Patch">Patch</option>
-                        <option value="Tournament">Tournament</option>
-                        <option value="Community">Community</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                      Short Summary
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={180}
-                      value={newsSummary}
-                      onChange={(e) => setNewsSummary(e.target.value)}
-                      placeholder="Brief highlight shown on the Main Page..."
-                      className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                      Full Article
-                    </label>
-                    <textarea
-                      required
-                      rows={4}
-                      maxLength={2000}
-                      value={newsBody}
-                      onChange={(e) => setNewsBody(e.target.value)}
-                      placeholder="Write the full announcement..."
-                      className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                    />
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setNewsComposerOpen(false)}
-                      className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#a1a1aa]"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
-                    >
-                      {busy ? 'Publishing...' : 'Publish'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              <div className="space-y-4">
-                {news.map((item) => (
-                  <article
-                    key={item.id}
-                    className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-5"
-                  >
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#d9b25a]">
-                      {item.tag} · {item.authorName} · {formatDate(item.createdAt)}
-                    </div>
-                    <h3 className="mt-1.5 font-display text-base font-bold text-[#f7f9fc]">
-                      {item.title}
-                    </h3>
-                    <p className="mt-2 text-xs font-medium text-[#c3d2e4]">
-                      {item.summary}
-                    </p>
-                    <p className="mt-2.5 whitespace-pre-wrap text-xs leading-relaxed text-[#a1a1aa]">
-                      {item.body}
-                    </p>
-                  </article>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ======================= FORUM ======================= */}
-          {activeTab === 'forum' && (
-            <div className="space-y-5">
-              {selectedPost ? (
-                <div className="space-y-4">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPost(null)}
-                    className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#f6c959] hover:underline"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Back to All Topics</span>
-                  </button>
-
-                  <article className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#d9b25a]">
-                      {selectedPost.category} · {formatDate(selectedPost.createdAt)}
-                    </div>
-                    <h2 className="mt-1 font-display text-lg font-bold text-[#f7f9fc]">
-                      {selectedPost.title}
-                    </h2>
-                    <div className="mt-2 flex items-center gap-2 text-xs text-[#a1a1aa]">
-                      <RankIcon iconId={selectedPost.authorIconId} size={16} />
-                      <span className="font-semibold text-[#eaf2fa]">
-                        {selectedPost.authorClanTag
-                          ? `[${selectedPost.authorClanTag}] `
-                          : ''}
-                        {selectedPost.authorName}
-                      </span>
-                      <span>· {selectedPost.authorRank}</span>
-                    </div>
-                    <p className="mt-4 whitespace-pre-wrap border-t border-[#1c2939] pt-4 text-xs leading-relaxed text-[#c3d2e4]">
-                      {selectedPost.body}
-                    </p>
-                  </article>
-
-                  <div className="space-y-3">
-                    <div className="text-xs font-bold uppercase tracking-wider text-[#8ba0b8]">
-                      Replies ({postReplies.length})
-                    </div>
-                    {loadingReplies ? (
-                      <div className="rounded-xl border border-white/[0.07] bg-white/[0.04] px-4 py-6 text-xs text-[#a1a1aa]">
-                        Loading replies...
-                      </div>
-                    ) : postReplies.length === 0 ? (
-                      <div className="rounded-xl border border-white/[0.07] bg-white/[0.04] px-4 py-6 text-xs text-[#a1a1aa]">
-                        No replies yet. Start the discussion below.
+                  <div className="divide-y divide-white/[0.05]">
+                    {clans.length === 0 ? (
+                      <div className="px-4 py-6 text-xs text-[#a1a1aa]">
+                        No clans registered yet. Be the first to found a Clan.
                       </div>
                     ) : (
-                      postReplies.map((reply) => (
+                      clans.slice(0, 6).map((clan) => (
                         <div
-                          key={reply.id}
-                          className="rounded-xl border border-white/[0.07] bg-white/[0.04] p-4 backdrop-blur-sm"
+                          key={clan.id}
+                          className="flex items-center justify-between px-4 py-2.5 text-xs"
                         >
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <div className="flex items-center gap-2">
-                              <RankIcon iconId={reply.authorIconId} size={16} />
-                              <span className="font-semibold text-[#edf3fa]">
-                                {reply.authorClanTag
-                                  ? `[${reply.authorClanTag}] `
-                                  : ''}
-                                {reply.authorName}
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-[#edf3fa]">
+                              <span className="mr-1.5 font-mono text-[#f6c959]">
+                                [{clan.tag}]
                               </span>
-                              <span className="text-[11px] text-[#a1a1aa]">
-                                · {reply.authorRank}
-                              </span>
+                              {clan.name}
                             </div>
-                            <span className="text-[11px] text-[#a1a1aa]">
-                              {formatDate(reply.createdAt)}
-                            </span>
+                            <div className="text-[11px] text-[#a1a1aa] tabular-nums">
+                              {clan.memberCount}{' '}
+                              {clan.memberCount === 1 ? 'member' : 'members'}
+                            </div>
                           </div>
-                          <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[#c3d2e4]">
-                            {reply.body}
-                          </p>
+                          <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#c3d2e4]">
+                            Clan
+                          </span>
                         </div>
                       ))
                     )}
-
-                    {profile && (
-                      <form
-                        onSubmit={handlePostReply}
-                        className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-4 space-y-2.5"
-                      >
-                        <label className="block text-xs font-semibold text-[#c3d2e4]">
-                          Post a Reply
-                        </label>
-                        <textarea
-                          required
-                          rows={3}
-                          maxLength={800}
-                          value={replyDraft}
-                          onChange={(e) => setReplyDraft(e.target.value)}
-                          placeholder="Share strategy, clan recruitment notes, or feedback..."
-                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                        />
-                        <div className="flex justify-end">
-                          <button
-                            type="submit"
-                            disabled={busy}
-                            className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
-                          >
-                            {busy ? 'Posting...' : 'Post Reply'}
-                          </button>
-                        </div>
-                      </form>
-                    )}
                   </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="font-display text-lg font-bold text-[#f7f9fc]">
-                        Community Forum
-                      </h2>
-                      <p className="text-xs text-[#8ba0b8]">
-                        Tactics, clan recruitment, custom worlds, and tournament talk.
-                      </p>
-                    </div>
-                    {profile && (
-                      <button
-                        type="button"
-                        onClick={() => setTopicComposerOpen((v) => !v)}
-                        className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>New Topic</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Category Filter Tabs */}
-                  <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] pb-2">
-                    {(['All', ...FORUM_CATEGORIES] as const).map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setForumCategoryFilter(cat)}
-                        className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                          forumCategoryFilter === cat
-                            ? 'bg-[#f6c959]/15 text-[#ffe8ad]'
-                            : 'text-[#a1a1aa] hover:bg-white/[0.06] hover:text-white'
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-
-                  {topicComposerOpen && (
-                    <form
-                      onSubmit={handleCreateTopic}
-                      className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0d1726]/60 backdrop-blur-md p-4"
-                    >
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div className="sm:col-span-2">
-                          <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                            Topic Title
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            maxLength={80}
-                            value={topicTitle}
-                            onChange={(e) => setTopicTitle(e.target.value)}
-                            placeholder="Best Guard Tower openings on Pressured Point?"
-                            className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                            Board
-                          </label>
-                          <select
-                            value={topicCategory}
-                            onChange={(e) =>
-                              setTopicCategory(e.target.value as ForumCategoryId)
-                            }
-                            className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                          >
-                            {FORUM_CATEGORIES.map((cat) => (
-                              <option key={cat} value={cat}>
-                                {cat}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                          Message
-                        </label>
-                        <textarea
-                          required
-                          rows={4}
-                          maxLength={1500}
-                          value={topicBody}
-                          onChange={(e) => setTopicBody(e.target.value)}
-                          placeholder="Write your post..."
-                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                        />
-                      </div>
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setTopicComposerOpen(false)}
-                          className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#a1a1aa]"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={busy}
-                          className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
-                        >
-                          {busy ? 'Creating...' : 'Create Topic'}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  <div className="divide-y divide-white/[0.05] rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
-                    {filteredForumPosts.length === 0 ? (
-                      <div className="px-4 py-10 text-center text-xs text-[#a1a1aa]">
-                        No topics in this board yet. Click New Topic to start one.
-                      </div>
-                    ) : (
-                      filteredForumPosts.map((post) => (
-                        <button
-                          key={post.id}
-                          type="button"
-                          onClick={() => void handleOpenPost(post)}
-                          className="flex w-full cursor-pointer items-center justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.04]"
-                        >
-                          <div className="min-w-0 space-y-1">
-                            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#d9b25a]">
-                              {post.category} · {formatDate(post.createdAt)}
-                            </div>
-                            <div className="truncate text-sm font-bold text-[#eef4fa]">
-                              {post.title}
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[11px] text-[#a1a1aa]">
-                              <RankIcon iconId={post.authorIconId} size={14} />
-                              <span>
-                                {post.authorClanTag
-                                  ? `[${post.authorClanTag}] `
-                                  : ''}
-                                {post.authorName}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-3 text-xs text-[#a1a1aa] tabular-nums">
-                            <span className="flex items-center gap-1">
-                              <MessageSquare className="h-3.5 w-3.5" />
-                              {post.replyCount}
-                            </span>
-                            <ChevronRight className="h-4 w-4 text-[#617791]" />
-                          </div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </>
-              )}
+                </section>
+              </div>
             </div>
+          )}
+
+          {/* ======================= WELCOME ======================= */}
+          {activeTab === 'news' && (
+            <WelcomeShowcase
+              onEnterMatchmaker={() =>
+                renderMatchMaker ? setActiveTab('main') : onReturnToMatchMaker()
+              }
+              onOpenTutorial={() => setActiveTab('tutorial')}
+              onOpenCampaign={onOpenCampaign}
+              onOpenClans={() => setActiveTab('clans')}
+            />
+          )}
+
+          {/* ======================= TUTORIAL ======================= */}
+          {activeTab === 'tutorial' && (
+            <Suspense
+              fallback={
+                <div className="flex min-h-[40vh] items-center justify-center text-sm text-[#c6d4e4]">
+                  Loading tutorials...
+                </div>
+              }
+            >
+              <TutorialPage
+                onEnterMatchmaker={() =>
+                  renderMatchMaker ? setActiveTab('main') : onReturnToMatchMaker()
+                }
+                onOpenCampaign={onOpenCampaign}
+              />
+            </Suspense>
           )}
 
           {/* ======================= DOWNLOADS ======================= */}
@@ -3364,21 +2802,24 @@ export function CommunityPortal({
               </div>
             </div>
           )}
-        </div>
-      </main>
+          </div>
+        </main>
+      )}
 
       {previewSubmission && (
-        <Level3DPreviewModal
-          mapName={previewSubmission.title}
-          slotColors={[...DEFAULT_SLOT_COLORS]}
-          slotEnabled={Array.from(
-            { length: 8 },
-            (_, i) => i < previewSubmission.tribeCount,
-          )}
-          slotOccupied={Array.from({ length: 8 }, () => false)}
-          customLevel={parseSubmissionLevelHeightmap(previewSubmission)}
-          onClose={() => setPreviewSubmission(null)}
-        />
+        <Suspense fallback={null}>
+          <Level3DPreviewModal
+            mapName={previewSubmission.title}
+            slotColors={[...DEFAULT_SLOT_COLORS]}
+            slotEnabled={Array.from(
+              { length: 8 },
+              (_, i) => i < previewSubmission.tribeCount,
+            )}
+            slotOccupied={Array.from({ length: 8 }, () => false)}
+            customLevel={parseSubmissionLevelHeightmap(previewSubmission)}
+            onClose={() => setPreviewSubmission(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

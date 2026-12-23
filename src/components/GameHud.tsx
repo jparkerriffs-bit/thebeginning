@@ -186,7 +186,7 @@ function getRoleLabel(
   if (role === 'general') return generalName;
   if (role === 'warrior') return 'Warrior';
   if (role === 'firewarrior') return 'Firewarrior';
-  return 'Knight';
+  return 'Brave';
 }
 
 export function GameHud({
@@ -610,7 +610,7 @@ export function GameHud({
                             key={`empty-${idx}`}
                             title={
                               isTrainingBuilding
-                                ? 'Empty training slot — send Knights to train'
+                                ? 'Empty training slot — send Braves to train'
                                 : 'Empty occupant slot'
                             }
                             className="flex h-[44px] w-[40px] items-center justify-center rounded-[2px] border border-[#6b4913]/60 bg-[#775316]/75"
@@ -647,7 +647,7 @@ export function GameHud({
                             if (isSpectator) return;
                             onEjectFromHut(hoveredHut.id, undefined, true);
                           }}
-                          title="Knights lined up outside waiting to train — Click to select all"
+                          title="Braves lined up outside waiting to train — Click to select all"
                           className="ml-0.5 flex h-[38px] items-center gap-1 rounded-[2px] border border-[#f5d072]/75 bg-[#63430e] px-1.5 text-[#ffeeb8] hover:bg-[#8c6018] transition-colors cursor-pointer"
                         >
                           {hoveredHut.knightPortraitUrl && (
@@ -1449,8 +1449,8 @@ export function GameHud({
                   ? 'The Fire Giant and its obsidian Temple have fallen! Your speedrun time has been recorded for today’s daily seed.'
                   : 'Time ran out or your tribe fell before the Fire Giant’s Temple could be destroyed.'
                 : general.gameOutcome === 'victory'
-                  ? 'All Red Knights and the Red Wizard are gone. Your tribe claims total dominion over the world.'
-                  : 'All Team 1 Knights and the Water Shaman are gone. Without followers to anchor the Reincarnation Site, Team 1 has fallen.'}
+                  ? 'All Red Braves and the Red Wizard are gone. Your tribe claims total dominion over the world.'
+                  : 'All Team 1 Braves and the Water Shaman are gone. Without followers to anchor the Reincarnation Site, Team 1 has fallen.'}
             </p>
             {general.armageddon?.active && (
               <div className="mt-4 rounded-xl border border-amber-400/25 bg-[#0d141d] p-3.5 text-left">
@@ -1767,7 +1767,7 @@ export function GameHud({
                   onZoomToGeneral();
                 }}
                 title={`${general.generalName || 'Water Shaman'} — Left-click: Select & Open Spells · Right-click: Pan Camera & Open Spells`}
-                aria-label={`${general.generalName || 'Water Shaman'} portrait — left-click to select General and open Spells, right-click to pan camera to General and open Spells`}
+                aria-label={`${general.generalName || 'Water Shaman'} portrait — left-click to select Shaman and open Spells, right-click to pan camera to Shaman and open Spells`}
                 className={`absolute flex items-center justify-center overflow-hidden rounded-[4px] transition-[filter,transform] duration-150 hover:brightness-115 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#7cd6ff] ${
                   general.status === 'reincarnating' ? 'opacity-70' : ''
                 }`}
@@ -2159,7 +2159,7 @@ export function GameHud({
                             </div>
                             <div className="mt-1.5 space-y-0.5 border-t border-white/10 pt-1.5 text-[11px] font-mono-data">
                               <div className="flex justify-between">
-                                <span style={{ color: '#9eb4c8' }}>General</span>
+                                <span style={{ color: '#9eb4c8' }}>Shaman</span>
                                 <span className="capitalize text-[#eef4fa]">
                                   {!hoveredEntry.active
                                     ? 'Not on map'
@@ -2182,7 +2182,7 @@ export function GameHud({
                               style={{ color: '#8ea5ba' }}
                             >
                               {hoveredEntry.isSelf
-                                ? 'Click: Select & Focus Your General'
+                                ? 'Click: Select & Focus Your Shaman'
                                 : hoveredEntry.active
                                   ? 'Left-click: Toggle Ally/Enemy · Right-click: Focus Camera'
                                   : 'Place this tribe spawn in the Map Editor or host a 5–8p Hut'}
@@ -2281,7 +2281,7 @@ export function GameHud({
               className="mt-1 inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-[3px] px-3 py-1.5 text-xs font-semibold text-[#eef4fa] transition-[filter] duration-150 hover:brightness-115 whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-[#7cd6ff]"
             >
               <Shield className="h-3.5 w-3.5 text-[#58bfff]" aria-hidden="true" />
-              <span>Guard General</span>
+              <span>Guard Shaman</span>
               <span className="font-mono-data text-[10px] text-[#e2b352]">
                 [G]
               </span>
@@ -2378,7 +2378,7 @@ export function GameHud({
                     : selectedHut.kind === 'warrior_hut' ||
                         selectedHut.kind === 'firewarrior_hut'
                       ? `Training (${Math.round(selectedHut.trainingPct * 100)}%)`
-                      : 'Knights inside'}
+                      : 'Braves inside'}
                 </span>
                 {selectedHut.kind === 'guard_tower' && selectedHut.alarmActive && (
                   <button
@@ -2402,7 +2402,7 @@ export function GameHud({
                       : selectedHut.kind === 'warrior_hut' ||
                           selectedHut.kind === 'firewarrior_hut'
                         ? 'Cancel Trainee'
-                        : 'Eject Knight'}
+                        : 'Eject Brave'}
                   </span>
                 </button>
               </div>
@@ -2457,7 +2457,7 @@ export function GameHud({
                       {selectedHut.team === 1
                         ? selectedHut.occupants > 0
                           ? `Training ${selectedHut.kind === 'warrior_hut' ? 'Warrior' : 'Firewarrior'} ${Math.round(selectedHut.trainingPct * 100)}% (${selectedHut.occupants}/${selectedHut.maxOccupants})`
-                          : `Send a Knight here to train ${selectedHut.kind === 'warrior_hut' ? 'Warriors' : 'Firewarriors'}`
+                          : `Send a Brave here to train ${selectedHut.kind === 'warrior_hut' ? 'Warriors' : 'Firewarriors'}`
                         : selectedHut.kind === 'warrior_hut'
                           ? 'Rival Warrior Barracks'
                           : 'Rival Firewarrior Sanctuary'}

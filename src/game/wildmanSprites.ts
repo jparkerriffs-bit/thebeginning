@@ -264,28 +264,43 @@ export function createWildmanSpriteAtlas(): WildmanSpriteAtlas {
     });
   };
 
-  for (const [url, slot] of urlToSlot.entries()) {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => {
-      if (disposed || !ctx) return;
-      const col = slot % ATLAS_COLS;
-      const row = Math.floor(slot / ATLAS_COLS);
-      const cellX = col * CELL_SIZE;
-      const cellY = row * CELL_SIZE;
-      ctx.clearRect(cellX, cellY, CELL_SIZE, CELL_SIZE);
-      const drawW = Math.min(CELL_SIZE, img.naturalWidth || img.width);
-      const drawH = Math.min(
-        CELL_SIZE - BOTTOM_PAD,
-        img.naturalHeight || img.height,
-      );
-      const dx = cellX + Math.floor((CELL_SIZE - drawW) / 2);
-      const dy = cellY + CELL_SIZE - BOTTOM_PAD - drawH;
-      ctx.drawImage(img, dx, dy, drawW, drawH);
-      scheduleTextureUpdate();
-    };
-    img.src = url;
-  }
+  // Single packed lossless atlas PNG (exact same 16x16 grid of 64x64 cells)
+  // eliminates 94 concurrent HTTP requests on MatchMaker and level load.
+  const packedImg = new Image();
+  packedImg.decoding = 'async';
+  packedImg.onload = () => {
+    if (disposed || !ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(packedImg, 0, 0, canvas.width, canvas.height);
+    scheduleTextureUpdate();
+  };
+  packedImg.onerror = () => {
+    if (disposed || !ctx) return;
+    // Graceful fallback to individual frames only if packed atlas is missing
+    for (const [url, slot] of urlToSlot.entries()) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if (disposed || !ctx) return;
+        const col = slot % ATLAS_COLS;
+        const row = Math.floor(slot / ATLAS_COLS);
+        const cellX = col * CELL_SIZE;
+        const cellY = row * CELL_SIZE;
+        ctx.clearRect(cellX, cellY, CELL_SIZE, CELL_SIZE);
+        const drawW = Math.min(CELL_SIZE, img.naturalWidth || img.width);
+        const drawH = Math.min(
+          CELL_SIZE - BOTTOM_PAD,
+          img.naturalHeight || img.height,
+        );
+        const dx = cellX + Math.floor((CELL_SIZE - drawW) / 2);
+        const dy = cellY + CELL_SIZE - BOTTOM_PAD - drawH;
+        ctx.drawImage(img, dx, dy, drawW, drawH);
+        scheduleTextureUpdate();
+      };
+      img.src = url;
+    }
+  };
+  packedImg.src = '/assets/aistudio/wildman_packed_atlas.png';
 
   const positionAttr = new THREE.BufferAttribute(SHARED_SPRITE_POSITIONS, 3);
 

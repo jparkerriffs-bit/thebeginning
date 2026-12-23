@@ -571,7 +571,7 @@ export function createEnemyKnightSpriteAtlas(
   const sheetImg = new Image();
   sheetImg.decoding = 'async';
   sheetImg.onerror = () => {
-    console.error(`Failed to load rival Knight sprite sheet: ${sheetImg.src}`);
+    console.error(`Failed to load rival Brave sprite sheet: ${sheetImg.src}`);
   };
   sheetImg.onload = () => {
     if (disposed || !ctx) return;

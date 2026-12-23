@@ -14,20 +14,36 @@ export default defineConfig(() => {
         // app page so the auth popup can report credentials back to the opener.
         name: 'firebase-oauth-coop',
         configureServer(server) {
-          server.middlewares.use((_req, res, next) => {
+          server.middlewares.use((req, res, next) => {
             res.setHeader(
               'Cross-Origin-Opener-Policy',
               'same-origin-allow-popups',
             );
+            const url = req.url ?? '';
+            if (
+              url.startsWith('/assets/') ||
+              url.startsWith('/spellpanel/') ||
+              url.startsWith('/src/assets/images/')
+            ) {
+              res.setHeader('Cache-Control', 'public, max-age=3600');
+            }
             next();
           });
         },
         configurePreviewServer(server) {
-          server.middlewares.use((_req, res, next) => {
+          server.middlewares.use((req, res, next) => {
             res.setHeader(
               'Cross-Origin-Opener-Policy',
               'same-origin-allow-popups',
             );
+            const url = req.url ?? '';
+            if (
+              url.startsWith('/assets/') ||
+              url.startsWith('/spellpanel/') ||
+              url.startsWith('/src/assets/images/')
+            ) {
+              res.setHeader('Cache-Control', 'public, max-age=3600');
+            }
             next();
           });
         },
@@ -63,11 +79,6 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // Vite blocks unknown Host headers; the sandbox proxies this port from a
-      // public *.prod-runtime.all-hands.dev domain.
-      allowedHosts: process.env.ALLOWED_HOSTS?.split(',') ?? [
-        '.prod-runtime.all-hands.dev',
-      ],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

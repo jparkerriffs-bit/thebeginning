@@ -1474,7 +1474,7 @@ export function createLevelEditorEngine(
       consider(
         entities.team2Spawn.x,
         entities.team2Spawn.z,
-        'Team 2 General Spawn Point',
+        'Team 2 Shaman Spawn Point',
         () => {
           entities.team2Spawn = null;
         },
@@ -1484,7 +1484,7 @@ export function createLevelEditorEngine(
       consider(
         entities.team3Spawn.x,
         entities.team3Spawn.z,
-        'Team 3 General Spawn Area',
+        'Team 3 Shaman Spawn Area',
         () => {
           entities.team3Spawn = null;
         },
@@ -1494,7 +1494,7 @@ export function createLevelEditorEngine(
       consider(
         entities.team4Spawn.x,
         entities.team4Spawn.z,
-        'Team 4 General Spawn Area',
+        'Team 4 Shaman Spawn Area',
         () => {
           entities.team4Spawn = null;
         },
@@ -1621,7 +1621,7 @@ export function createLevelEditorEngine(
       );
     }
     entities.knights.forEach((k, idx) => {
-      consider(k.x, k.z, 'Knight', () => {
+      consider(k.x, k.z, 'Brave', () => {
         entities.knights.splice(idx, 1);
       });
     });
@@ -1743,28 +1743,28 @@ export function createLevelEditorEngine(
 
     if (placeItem === 'team1_spawn') {
       entities.team1Spawn = { x: px, z: pz };
-      callbacks.onNotice('Placed Black General Spawn Point.');
+      callbacks.onNotice('Placed Black Shaman Spawn Point.');
     } else if (placeItem === 'team2_spawn') {
       entities.team2Spawn = { x: px, z: pz };
-      callbacks.onNotice('Placed Crimson General Spawn Point.');
+      callbacks.onNotice('Placed Crimson Shaman Spawn Point.');
     } else if (placeItem === 'team3_spawn') {
       entities.team3Spawn = { x: px, z: pz };
-      callbacks.onNotice('Placed Sunlight General Spawn Point.');
+      callbacks.onNotice('Placed Sunlight Shaman Spawn Point.');
     } else if (placeItem === 'team4_spawn') {
       entities.team4Spawn = { x: px, z: pz };
-      callbacks.onNotice('Placed Green General Spawn Point.');
+      callbacks.onNotice('Placed Green Shaman Spawn Point.');
     } else if (placeItem === 'team5_spawn') {
       entities.team5Spawn = { x: px, z: pz };
-      callbacks.onNotice('Placed Solar General Spawn Point (Solar Warlord).');
+      callbacks.onNotice('Placed Solar Shaman Spawn Point (Solar Warlord).');
     } else if (placeItem === 'team6_spawn') {
       entities.team6Spawn = { x: px, z: pz };
-      callbacks.onNotice('Placed Jade General Spawn Point (Jade Oracle).');
+      callbacks.onNotice('Placed Jade Shaman Spawn Point (Jade Oracle).');
     } else if (placeItem === 'team7_spawn') {
       entities.team7Spawn = { x: px, z: pz };
-      callbacks.onNotice('Placed Dreadlord General Spawn Point (Iron Dreadlord).');
+      callbacks.onNotice('Placed Dreadlord Shaman Spawn Point (Iron Dreadlord).');
     } else if (placeItem === 'team8_spawn') {
       entities.team8Spawn = { x: px, z: pz };
-      callbacks.onNotice('Placed Jotunn General Spawn Point (Jotunn God of Ice & Snow).');
+      callbacks.onNotice('Placed Jotunn Shaman Spawn Point (Jotunn God of Ice & Snow).');
     } else if (placeItem === 'team1_general') {
       entities.team1General = { x: px, z: pz };
       callbacks.onNotice('Placed Water Shaman.');
@@ -1791,7 +1791,7 @@ export function createLevelEditorEngine(
       callbacks.onNotice('Placed Team 8 Jotunn God of Ice & Snow.');
     } else if (placeItem === 'knight') {
       entities.knights.push({ x: px, z: pz });
-      callbacks.onNotice(`Placed Brave / Knight (${entities.knights.length} total).`);
+      callbacks.onNotice(`Placed Brave (${entities.knights.length} total).`);
     } else if (placeItem === 'wildman') {
       if (!entities.wildmen) entities.wildmen = [];
       entities.wildmen.push({ x: px, z: pz });

@@ -2466,7 +2466,7 @@ export class RoundWorldEngine {
       this.rebuildPlacedObjectMeshes();
       this.callbacks.onPlacedObjectsChange?.([...this.placedObjects]);
       this.emitStatsUpdate();
-      this.callbacks.onStatusToast?.('Removed General Spawn Point (Mystic Shaman).', 'info');
+      this.callbacks.onStatusToast?.('Removed Shaman Spawn Point (Mystic Shaman).', 'info');
     }
   }
 
@@ -2498,7 +2498,7 @@ export class RoundWorldEngine {
     const lk = unitDirToFaceUV(pDir.x, pDir.y, pDir.z);
     const localH = this.sampleFaceBilinear(lk.face, lk.u01, lk.v01);
     if (localH < 12) {
-      this.callbacks.onStatusToast?.('Place the General Spawn Point on dry land.', 'error');
+      this.callbacks.onStatusToast?.('Place the Shaman Spawn Point on dry land.', 'error');
       return;
     }
 
@@ -2524,7 +2524,7 @@ export class RoundWorldEngine {
       id: 'team1-mystic-shaman-spawn',
       type,
       team: 1,
-      label: 'General Spawn Point · Mystic Shaman',
+      label: 'Shaman Spawn Point · Mystic Shaman',
       dir: [pDir.x, pDir.y, pDir.z],
       yaw,
     };
@@ -2540,7 +2540,7 @@ export class RoundWorldEngine {
     this.callbacks.onPlacedObjectsChange?.([...this.placedObjects]);
     this.emitStatsUpdate();
     this.callbacks.onStatusToast?.(
-      'Team 1 General Spawn Point (Mystic Shaman) set. Press First Person (F) to start here.',
+      'Team 1 Shaman Spawn Point (Mystic Shaman) set. Press First Person (F) to start here.',
       'success'
     );
   }

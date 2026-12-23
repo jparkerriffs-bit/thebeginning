@@ -262,7 +262,7 @@ export const GENERAL_ROSTER: readonly GeneralRosterEntry[] = [
   },
   {
     variant: 'azure_general',
-    name: 'Azure General',
+    name: 'Azure Shaman',
     title: 'Stormbound Warden',
     accentHex: '#0284c7',
     portraitUrl: '/assets/aistudio/gen_azure_general_hd2x_portrait.png',

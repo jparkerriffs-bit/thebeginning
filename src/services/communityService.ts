@@ -1283,11 +1283,11 @@ export const OFFICIAL_FALLBACK_NEWS: readonly SiteNewsRecord[] = [
     authorUid: 'system',
     authorName: 'Reincarnated Dev Team',
     tag: 'Patch',
-    title: 'Four New Generals Enter the Realm',
+    title: 'Four New Shamans Enter the Realm',
     summary:
       'Solar Warlord, Jade Oracle, Iron Dreadlord, and Jotunn God of Ice & Snow join the roster alongside unified spell cast timings.',
     body:
-      'Choose your commander from eight distinct Generals inside MatchMaker Options or the lobby header: Black Wizard, Crimson Shaman, Sunlight Wizard, Green Wizard, Solar Warlord, Jade Oracle, Iron Dreadlord, and Jotunn God of Ice & Snow. All spells now share Blast spell’s crisp cast timing, and Earthquake features a clean icon + white transparent Spacebar-flippable cast bar.',
+      'Choose your commander from eight distinct Shamans inside MatchMaker Options or the lobby header: Black Wizard, Crimson Shaman, Sunlight Wizard, Green Wizard, Solar Warlord, Jade Oracle, Iron Dreadlord, and Jotunn God of Ice & Snow. All spells now share Blast spell’s crisp cast timing, and Earthquake features a clean icon + white transparent Spacebar-flippable cast bar.',
     createdAt: null,
     builtIn: true,
   },
@@ -1300,7 +1300,7 @@ export const OFFICIAL_FALLBACK_NEWS: readonly SiteNewsRecord[] = [
     summary:
       'Four symmetrical highland plateaus connected by central crossroads, built for competitive multiplayer and AI training.',
     body:
-      'Pressured Point is the flagship 4-Tribe map for both Multiplayer Huts and AI Training. Guard Towers garrison your General for extended spell range, enemy AI tribes expand up to the 199 population cap at fair player build speeds, and Knights support up to 6 Ctrl-queued gather and drop orders.',
+      'Pressured Point is the flagship 4-Tribe map for both Multiplayer Huts and AI Training. Guard Towers garrison your Shaman for extended spell range, enemy AI tribes expand up to the 199 population cap at fair player build speeds, and Braves support up to 6 Ctrl-queued gather and drop orders.',
     createdAt: null,
     builtIn: true,
   },

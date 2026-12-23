@@ -47,7 +47,7 @@ const PANEL_BUILDING_SLOTS: PanelBuildingSlot[] = [
     woodCost: HUT_WOOD_COST,
     footprint: '3×3',
     summary:
-      'Houses Knights to breed new followers and upgrades up to Stage 3 when supplied with wood.',
+      'Houses Braves to breed new followers and upgrades up to Stage 3 when supplied with wood.',
     kind: 'hut',
     hotkey: 'V',
     rotatable: true,
@@ -78,7 +78,7 @@ const PANEL_BUILDING_SLOTS: PanelBuildingSlot[] = [
     woodCost: WARRIOR_HUT_WOOD_COST,
     footprint: '3×3',
     summary:
-      'Trains Knights into Warriors (Life 12, Str 14, Weak 6) for heavy melee, building siege, and Guard Tower Call to Arms.',
+      'Trains Braves into Warriors (Life 12, Str 14, Weak 6) for heavy melee, building siege, and Guard Tower Call to Arms.',
     kind: 'warrior_hut',
     hotkey: 'C',
     rotatable: true,
@@ -120,7 +120,7 @@ const PANEL_BUILDING_SLOTS: PanelBuildingSlot[] = [
     woodCost: FIREWARRIOR_HUT_WOOD_COST,
     footprint: '4×4',
     summary:
-      'Trains Knights into Firewarriors (Life 4, Str 3, Weak 4) who hurl ranged AoE Blast fireballs from hills and Guard Towers.',
+      'Trains Braves into Firewarriors (Life 4, Str 3, Weak 4) who hurl ranged AoE Blast fireballs from hills and Guard Towers.',
     kind: 'firewarrior_hut',
     hotkey: 'X',
     rotatable: true,

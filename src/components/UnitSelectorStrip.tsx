@@ -35,7 +35,7 @@ export const UNIT_COLUMNS: UnitColumnDef[] = [
   },
   {
     key: 'knight',
-    label: 'Braves / Knights',
+    label: 'Braves',
     category: 'knight',
     summary:
       'Builders, woodchoppers, and hut breeders who power your tribe and train into specialists.',
@@ -333,7 +333,7 @@ export function UnitSelectorStrip({
           aria-label={
             manaWasted
               ? 'Mana wasted — enable spell charging or train followers'
-              : `Mana used: ${displayManaUsed} of ${displayManaPerMin} per minute across ${population} followers and General`
+              : `Mana used: ${displayManaUsed} of ${displayManaPerMin} per minute across ${population} followers and Shaman`
           }
           onPointerEnter={() => setHoveredKey('meter')}
           className="relative overflow-hidden"
@@ -440,7 +440,7 @@ export function UnitSelectorStrip({
               </div>
               <div className="mt-1.5 space-y-1 border-t border-white/10 pt-1.5 text-[11px] font-mono-data">
                 <div className="flex items-center justify-between">
-                  <span style={{ color: '#b6c7d8' }}>General Mana</span>
+                  <span style={{ color: '#b6c7d8' }}>Shaman Mana</span>
                   <span style={{ color: '#9ed9ff' }}>
                     +{displayGeneralMana.toLocaleString()}/m
                   </span>

@@ -62,7 +62,7 @@ export function extractKnightSheetRows(image: HTMLImageElement): SpriteRect[][] 
     willReadFrequently: true,
   });
   if (!scanContext) {
-    throw new Error('Unable to inspect the tribe Knight sprite sheet.');
+    throw new Error('Unable to inspect the tribe Brave sprite sheet.');
   }
 
   scanContext.drawImage(image, 0, 0);

@@ -1515,7 +1515,7 @@ export class RoundWorldEngine {
             id: `level-team${spawn.team}-spawn`,
             type: teamObjectType(spawn.team, 'spawn'),
             team: spawn.team,
-            label: `Team ${spawn.team} General Spawn Point`,
+            label: `Team ${spawn.team} Shaman Spawn Point`,
             dir: pointToDir(spawn.x, spawn.z),
             yaw: 0,
           });
@@ -1526,7 +1526,7 @@ export class RoundWorldEngine {
             id: `level-team${general.team}-general`,
             type: teamObjectType(general.team, 'general'),
             team: general.team,
-            label: `Team ${general.team} General / Shaman`,
+            label: `Team ${general.team} Shaman`,
             dir: pointToDir(general.x, general.z),
             yaw: 0,
           });
@@ -1546,7 +1546,7 @@ export class RoundWorldEngine {
             id: `level-knight-${index}`,
             type: 'knight',
             team: 1,
-            label: 'Brave / Knight',
+            label: 'Brave',
             dir: pointToDir(unit.x, unit.z),
             yaw: 0,
           });
@@ -3705,15 +3705,15 @@ export class RoundWorldEngine {
       team: isTeamId(team) ? team : 1,
       label:
         type === 'mystic-shaman-spawn'
-          ? 'General Spawn Point · Mystic Shaman'
+          ? 'Shaman Spawn Point · Mystic Shaman'
           : type.endsWith('_spawn')
-            ? `Team ${team} General Spawn Point`
+            ? `Team ${team} Shaman Spawn Point`
             : type.endsWith('_general')
-              ? `Team ${team} General / Shaman`
+              ? `Team ${team} Shaman`
               : type === 'wildman'
                 ? 'Wildman'
                 : type === 'knight'
-                  ? 'Brave / Knight'
+                  ? 'Brave'
                   : type.replace('hut-', '').toUpperCase() + ' Hut',
       dir: [pDir.x, pDir.y, pDir.z],
       yaw,

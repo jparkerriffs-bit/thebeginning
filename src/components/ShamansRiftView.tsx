@@ -689,8 +689,8 @@ export const ShamansRiftView: React.FC<ShamansRiftViewProps> = ({ onExit }) => {
                 </h2>
                 <p className="mt-1.5 text-xs text-slate-300">
                   {hud.matchResult === 'victory'
-                    ? 'You shattered the Red General Spawn Reincarnation Site!'
-                    : 'Your General Spawn Reincarnation Site fell to the Red Tribe.'}
+                    ? 'You shattered the Red Shaman Spawn Reincarnation Site!'
+                    : 'Your Shaman Spawn Reincarnation Site fell to the Red Tribe.'}
                 </p>
 
                 <div className="mt-4 grid grid-cols-3 gap-2 rounded-lg border border-white/10 bg-slate-950/60 p-3 font-mono-data tabular-nums text-xs">

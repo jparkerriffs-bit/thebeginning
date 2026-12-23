@@ -1715,7 +1715,7 @@ export function createRtsEngine(
       occupantList.unshift({
         id: GENERAL_GARRISON_ID,
         role: 'general',
-        label: genSnap.generalName || 'General',
+        label: genSnap.generalName || 'Shaman',
         portraitUrl: genSnap.portraitDataUrl,
         selected: genSnap.selected,
       });
@@ -2084,8 +2084,8 @@ export function createRtsEngine(
       if (!assigned && !isChainedPlan && !suppressNoKnightNotice) {
         callbacks.onNotice(
           keepPlacing
-            ? 'Plan placed — eject or send a Knight to gather wood and build it. Release Ctrl to finish placing.'
-            : 'Plan placed — eject or send a Knight to gather wood and build it.',
+            ? 'Plan placed — eject or send a Brave to gather wood and build it. Release Ctrl to finish placing.'
+            : 'Plan placed — eject or send a Brave to gather wood and build it.',
         );
       }
     }
@@ -2103,7 +2103,7 @@ export function createRtsEngine(
       hutSystem.setPlacementMode(null);
       emitPlacement();
       canvas.style.cursor = 'default';
-      callbacks.onNotice('No Knights available — only Knights can build.');
+      callbacks.onNotice('No Braves available — only Braves can build.');
       syncHudNow();
       return;
     }
@@ -2599,7 +2599,7 @@ export function createRtsEngine(
               syncHudNow();
             } else if (hut.stage === 0 && selectedKnight.role !== 'knight') {
               callbacks.onNotice(
-                'Warriors and Firewarriors cannot construct buildings — assign a Knight.',
+                'Warriors and Firewarriors cannot construct buildings — assign a Brave.',
               );
             } else if (!ctrlKey) {
               activeSelectedHutId = hut.id;
@@ -2611,7 +2611,7 @@ export function createRtsEngine(
         } else if (generalSelected) {
           if (hut.stage === 0) {
             callbacks.onNotice(
-              'The Water Shaman will not perform menial tasks — send a Knight to gather wood and build.',
+              'The Water Shaman will not perform menial tasks — send a Brave to gather wood and build.',
             );
           } else if (hut.team === 1 && hut.kind === 'guard_tower') {
             if (hut.garrisonRole === 'general') {
@@ -2730,7 +2730,7 @@ export function createRtsEngine(
             syncHudNow();
           } else if (selectedKnight.role !== 'knight') {
             callbacks.onNotice(
-              'Warriors and Firewarriors cannot chop wood — assign a Knight.',
+              'Warriors and Firewarriors cannot chop wood — assign a Brave.',
             );
           }
           return;
@@ -2748,7 +2748,7 @@ export function createRtsEngine(
             syncHudNow();
           } else if (selectedKnight.role !== 'knight') {
             callbacks.onNotice(
-              'Warriors and Firewarriors cannot haul wood — assign a Knight.',
+              'Warriors and Firewarriors cannot haul wood — assign a Brave.',
             );
           }
           return;
@@ -2774,9 +2774,9 @@ export function createRtsEngine(
             const patrolResult = generalSystem.queueCirclePatrolArea(_hitPoint);
             if (patrolResult === 'added') {
               generalMoved = true;
-              callbacks.onNotice('General patrol area added. Ctrl+Alt+click up to 6 areas.');
+              callbacks.onNotice('Shaman patrol area added. Ctrl+Alt+click up to 6 areas.');
             } else if (patrolResult === 'full') {
-              callbacks.onNotice('General patrol route is full (6 areas).');
+              callbacks.onNotice('Shaman patrol route is full (6 areas).');
             } else {
               callbacks.onNotice('That patrol area is unreachable. Choose walkable ground.');
             }
@@ -3728,7 +3728,7 @@ export function createRtsEngine(
               true,
             );
             if (ghostArmyTargetKind === 'general') {
-              return '"Tusa!" Summoned a transparent Ghost General decoy!';
+              return '"Tusa!" Summoned a transparent Ghost Shaman decoy!';
             }
             if (ghostArmyTargetKind === 'firewarrior') {
               return '"Tusa!" Summoned 6 Ghost Firewarriors (visual decoy fireballs)!';
@@ -3736,7 +3736,7 @@ export function createRtsEngine(
             if (ghostArmyTargetKind === 'warrior') {
               return '"Tusa!" Summoned 6 Ghost Warriors!';
             }
-            return '"Tusa!" Summoned 6 Ghost Knights!';
+            return '"Tusa!" Summoned 6 Ghost Braves!';
           },
           onLandbridgeComplete: () => {
             const collapsed = hutSystem.destroySubmergedBuildings();

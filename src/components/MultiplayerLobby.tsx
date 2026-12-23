@@ -180,6 +180,7 @@ interface MultiplayerLobbyProps {
   onRestoreDefaultFirstLevel: () => void;
   loadError: string | null;
   onDismissError: () => void;
+  embedded?: boolean;
 }
 
 const SIGNIN_EMBERS = [
@@ -205,6 +206,33 @@ function formatClock(ts: { toDate: () => Date } | null): string {
   return `${hh}:${mm}`;
 }
 
+const HEARTBEAT_INTERVAL_MS = 25_000;
+const STALE_LOBBY_PLAYER_MS = 75_000;
+const STALE_IN_GAME_PLAYER_MS = 150_000;
+const PRESENCE_SWEEP_INTERVAL_MS = 15_000;
+
+function getPlayerUpdatedAtMs(player: LobbyPlayer): number | null {
+  const ts = player.updatedAt;
+  if (!ts || typeof ts.toMillis !== 'function') return null;
+  const ms = ts.toMillis();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function isLobbyPlayerFresh(
+  player: LobbyPlayer,
+  nowMs: number,
+  selfUid: string | null,
+): boolean {
+  if (selfUid && player.uid === selfUid) return true;
+  if (!player.online) return false;
+  const updatedMs = getPlayerUpdatedAtMs(player);
+  if (updatedMs === null) return true;
+  const maxAge = player.inGame
+    ? STALE_IN_GAME_PLAYER_MS
+    : STALE_LOBBY_PLAYER_MS;
+  return nowMs - updatedMs <= maxAge;
+}
+
 export function MultiplayerLobby({
   onLaunchGame,
   onSpectatePlayer,
@@ -222,7 +250,9 @@ export function MultiplayerLobby({
   onRestoreDefaultFirstLevel,
   loadError,
   onDismissError,
+  embedded = false,
 }: MultiplayerLobbyProps) {
+  const rootSizeClass = embedded ? 'h-full w-full' : 'h-screen w-screen';
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<LobbyPlayer | null>(null);
@@ -275,6 +305,7 @@ export function MultiplayerLobby({
     null,
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [presenceNowMs, setPresenceNowMs] = useState(() => Date.now());
   const [busyAction, setBusyAction] = useState(false);
   const [seatBusy, setSeatBusy] = useState(false);
   const [moderatingKey, setModeratingKey] = useState<string | null>(null);
@@ -311,9 +342,11 @@ export function MultiplayerLobby({
   const pmEndRef = useRef<HTMLDivElement | null>(null);
   const optionsFileInputRef = useRef<HTMLInputElement | null>(null);
   const launchedHutRef = useRef<string | null>(null);
+  const launchingOutRef = useRef(false);
   const activeUidRef = useRef<string | null>(null);
   const signingOutRef = useRef(false);
   const lastPresenceRecoverAtRef = useRef(0);
+  const onlinePlayersLoadedRef = useRef(false);
   const activeHutIdRef = useRef<string | null>(null);
   const joiningHutIdRef = useRef<string | null>(null);
   const switchingFromHutIdRef = useRef<string | null>(null);
@@ -371,6 +404,8 @@ export function MultiplayerLobby({
     const currentUser = userRef.current;
     if (!authReady || !userUid || !currentUser) return;
     let cancelled = false;
+    const mountedAtMs = Date.now();
+    launchingOutRef.current = false;
     activeUidRef.current = userUid;
 
     upsertLobbyPlayerWithMeta(currentUser, activeHutIdRef.current)
@@ -432,37 +467,50 @@ export function MultiplayerLobby({
         }
       });
 
-    const handleBeforeUnload = () => {
-      if (activeUidRef.current) {
-        if (
-          activeHutIdRef.current &&
-          launchedHutRef.current !== activeHutIdRef.current
-        ) {
-          void leaveHut(activeHutIdRef.current, activeUidRef.current, true);
-        }
-        // If this tab is idle while another tab of the same account is actively in a Hut,
-        // do not mark the shared player document offline or wipe its currentHutId.
-        const otherTabInHut = Boolean(
-          !activeHutIdRef.current && profileRef.current?.currentHutId,
-        );
-        if (!otherTabInHut) {
-          void setPlayerOffline(activeUidRef.current);
-        }
-      }
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+    let pageExitHandled = false;
+    const handlePageExit = () => {
+      if (pageExitHandled || !activeUidRef.current) return;
+      pageExitHandled = true;
       if (
-        activeUidRef.current &&
         activeHutIdRef.current &&
         launchedHutRef.current !== activeHutIdRef.current
       ) {
-        void leaveHut(activeHutIdRef.current, activeUidRef.current).catch(
-          () => {},
-        );
+        void leaveHut(activeHutIdRef.current, activeUidRef.current, true);
+      }
+      // If this tab is idle while another tab of the same account is actively in a Hut,
+      // do not mark the shared player document offline or wipe its currentHutId.
+      const otherTabInHut = Boolean(
+        !activeHutIdRef.current && profileRef.current?.currentHutId,
+      );
+      if (!otherTabInHut) {
+        void setPlayerOffline(activeUidRef.current);
+      }
+    };
+    window.addEventListener('beforeunload', handlePageExit);
+    window.addEventListener('pagehide', handlePageExit);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('beforeunload', handlePageExit);
+      window.removeEventListener('pagehide', handlePageExit);
+      const uid = activeUidRef.current;
+      const hutId = activeHutIdRef.current;
+      const isStrictModeBounce = Date.now() - mountedAtMs < 500;
+      if (uid && hutId && launchedHutRef.current !== hutId && !isStrictModeBounce) {
+        void leaveHut(hutId, uid).catch(() => {});
+      }
+      const otherTabInHut = Boolean(
+        !hutId && profileRef.current?.currentHutId,
+      );
+      if (
+        uid &&
+        !isStrictModeBounce &&
+        !signingOutRef.current &&
+        !launchingOutRef.current &&
+        !launchedHutRef.current &&
+        !otherTabInHut
+      ) {
+        void setPlayerOffline(uid);
       }
     };
   }, [authReady, userUid]);
@@ -587,6 +635,14 @@ export function MultiplayerLobby({
           userRef.current,
           activeHutIdRef.current,
         ).catch(() => {});
+        void fetchOnlinePlayersFromServer()
+          .then((serverPlayers) => {
+            onlinePlayersLoadedRef.current = true;
+            setOnlinePlayers(serverPlayers);
+            setPresenceNowMs(Date.now());
+            setLobbySyncedLive(true);
+          })
+          .catch(() => {});
       }
     };
     window.addEventListener('online', handleReconnect);
@@ -621,7 +677,11 @@ export function MultiplayerLobby({
     if (!authReady || !profileUid || isBanned) return;
 
     const unsubPlayers = subscribeOnlinePlayers(
-      (players) => setOnlinePlayers(players),
+      (players) => {
+        onlinePlayersLoadedRef.current = true;
+        setOnlinePlayers(players);
+        setPresenceNowMs(Date.now());
+      },
       (err) => setFatalError(err),
       (meta) => setLobbySyncedLive(!meta.fromCache),
     );
@@ -643,10 +703,17 @@ export function MultiplayerLobby({
       if (!signingOutRef.current) {
         void heartbeatLobbyPresence(profileUid, activeHutIdRef.current);
       }
-    }, 25000);
+    }, HEARTBEAT_INTERVAL_MS);
+
+    // Local staleness sweep (zero Firestore reads) so players who crash or close their
+    // browser without signing out disappear promptly from the list, village, and open Huts.
+    const presenceSweepTimer = window.setInterval(() => {
+      setPresenceNowMs(Date.now());
+    }, PRESENCE_SWEEP_INTERVAL_MS);
 
     return () => {
       window.clearInterval(heartbeatTimer);
+      window.clearInterval(presenceSweepTimer);
       unsubPlayers();
       unsubHuts();
       unsubGlobalChat();
@@ -661,7 +728,9 @@ export function MultiplayerLobby({
     try {
       await upsertLobbyPlayer(currentUser, activeHutIdRef.current);
       const serverPlayers = await fetchOnlinePlayersFromServer();
+      onlinePlayersLoadedRef.current = true;
       setOnlinePlayers(serverPlayers);
+      setPresenceNowMs(Date.now());
       setLobbySyncedLive(true);
     } catch (err) {
       setStatusBanner(
@@ -802,9 +871,18 @@ export function MultiplayerLobby({
     [rankingsByUid, rankedTopPercentileByUid],
   );
 
+  // Drop stale / departed players who stopped heartbeating so ghost entries vanish automatically
+  const freshOnlinePlayers = useMemo(
+    () =>
+      onlinePlayers.filter((p) =>
+        isLobbyPlayerFresh(p, presenceNowMs, profileUid),
+      ),
+    [onlinePlayers, presenceNowMs, profileUid],
+  );
+
   // Sort logged-in players: Creator/Staff -> Shaman -> Fire Warrior -> Preacher -> Warrior -> Spy -> Brave -> Wildman
   const sortedPlayers = useMemo(() => {
-    const copy = [...onlinePlayers];
+    const copy = [...freshOnlinePlayers];
     copy.sort((a, b) => {
       const effA = resolvePlayerEffectiveRank(a);
       const effB = resolvePlayerEffectiveRank(b);
@@ -821,7 +899,7 @@ export function MultiplayerLobby({
       return a.displayName.localeCompare(b.displayName);
     });
     return copy;
-  }, [onlinePlayers, resolvePlayerEffectiveRank]);
+  }, [freshOnlinePlayers, resolvePlayerEffectiveRank]);
 
   const activeLobbyPlayers = useMemo(
     () => sortedPlayers.filter((p) => !p.inGame),
@@ -835,11 +913,11 @@ export function MultiplayerLobby({
 
   const onlinePlayersByUid = useMemo(() => {
     const map = new Map<string, LobbyPlayer>();
-    for (const p of onlinePlayers) {
+    for (const p of freshOnlinePlayers) {
       map.set(p.uid, p);
     }
     return map;
-  }, [onlinePlayers]);
+  }, [freshOnlinePlayers]);
 
   // (Orphaned huts from prior sessions are closed on mount when genuinely offline/stale,
   // or cleanly closed right before explicitly hosting a new Hut—never reactively from openHuts
@@ -855,6 +933,38 @@ export function MultiplayerLobby({
       return Boolean(hostOnline && hostOnline.currentHutId === hut.id);
     });
   }, [openHuts, activeHutId, profileUid, onlinePlayersByUid]);
+
+  // If a guest is seated in an open Hut whose host leaves MatchMaker or goes stale,
+  // release the guest back to the lobby after a brief grace period.
+  useEffect(() => {
+    if (
+      !activeHut ||
+      !profileUid ||
+      activeHut.status !== 'open' ||
+      activeHut.hostUid === profileUid ||
+      !lobbySyncedLive ||
+      !onlinePlayersLoadedRef.current
+    ) {
+      return;
+    }
+    const hostOnline = onlinePlayersByUid.get(activeHut.hostUid);
+    if (hostOnline) return;
+
+    const timer = window.setTimeout(() => {
+      if (
+        activeHutIdRef.current === activeHut.id &&
+        launchedHutRef.current !== activeHut.id
+      ) {
+        activeHutIdRef.current = null;
+        setActiveHut(null);
+        setActiveHutId(null);
+        setStatusBanner('The host left MatchMaker, so you left the Hut.');
+        void leaveHut(activeHut.id, profileUid).catch(() => {});
+      }
+    }, 5_000);
+
+    return () => window.clearTimeout(timer);
+  }, [activeHut, profileUid, lobbySyncedLive, onlinePlayersByUid]);
 
   const mutedSet = useMemo(() => new Set(mutedUids), [mutedUids]);
   const blockedSet = useMemo(() => new Set(blockedUids), [blockedUids]);
@@ -967,8 +1077,10 @@ export function MultiplayerLobby({
         const hut = target.inGameHutId
           ? await getHutById(target.inGameHutId)
           : null;
+        launchingOutRef.current = true;
         onSpectatePlayer(target, hut);
       } catch (err) {
+        launchingOutRef.current = false;
         setStatusBanner(
           err instanceof Error
             ? err.message
@@ -1552,6 +1664,7 @@ export function MultiplayerLobby({
         setActiveHutId(null);
         setActiveHut(null);
       }
+      launchingOutRef.current = true;
       onLaunchSinglePlayer();
     } finally {
       setBusyAction(false);
@@ -1567,6 +1680,7 @@ export function MultiplayerLobby({
         setActiveHutId(null);
         setActiveHut(null);
       }
+      launchingOutRef.current = true;
       onLaunchShamansRift();
     } finally {
       setBusyAction(false);
@@ -1829,7 +1943,7 @@ export function MultiplayerLobby({
   if (!authReady) {
     return (
       <main
-        className="flex h-screen w-screen items-center justify-center bg-[#09111d] bg-cover bg-center text-[#f4efe2]"
+        className={`flex ${rootSizeClass} items-center justify-center bg-[#09111d] bg-cover bg-center text-[#f4efe2]`}
         style={{
           backgroundImage:
             "linear-gradient(rgba(6, 11, 20, 0.72), rgba(6, 11, 20, 0.8)), url('/assets/reincarnated-bg.jpg')",
@@ -1847,7 +1961,7 @@ export function MultiplayerLobby({
     return (
       <main
         onContextMenu={(e) => e.preventDefault()}
-        className="relative flex h-screen w-screen flex-col items-center justify-center overflow-hidden bg-[#060a11] px-6 text-[#f4efe2]"
+        className={`relative flex ${rootSizeClass} flex-col items-center justify-center overflow-hidden bg-[#060a11] px-6 text-[#f4efe2]`}
       >
         <div
           aria-hidden="true"
@@ -1901,7 +2015,7 @@ export function MultiplayerLobby({
         <div className="w-full max-w-md rounded-lg border border-[#d6ae55]/50 bg-[#0a1220]/82 p-7 shadow-2xl backdrop-blur-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <RankIcon iconId="creator" rankLabel="Creator" size={40} />
+              <RankIcon iconId="brave" rankLabel="Brave" size={40} />
               <div className="min-w-0">
                 <h1 className="font-display text-2xl font-bold tracking-wide text-[#f6c959]">
                   MatchMaker
@@ -2046,7 +2160,7 @@ export function MultiplayerLobby({
   if (isBanned) {
     return (
       <main
-        className="relative flex h-screen w-screen flex-col items-center justify-center overflow-hidden bg-[#060a11] bg-cover bg-center px-6 text-[#f4efe2]"
+        className={`relative flex ${rootSizeClass} flex-col items-center justify-center overflow-hidden bg-[#060a11] bg-cover bg-center px-6 text-[#f4efe2]`}
         style={{
           backgroundImage:
             "linear-gradient(rgba(18, 7, 12, 0.72), rgba(6, 10, 17, 0.85)), url('/assets/reincarnated-bg.jpg')",
@@ -2162,7 +2276,7 @@ export function MultiplayerLobby({
   return (
     <main
       onContextMenu={(e) => e.preventDefault()}
-      className="flex h-screen w-screen flex-col overflow-hidden bg-[#080f1a] bg-cover bg-center text-[#eef4fa] select-none"
+      className={`flex ${rootSizeClass} flex-col overflow-hidden bg-[#080f1a] bg-cover bg-center text-[#eef4fa] select-none`}
       style={{
         backgroundImage:
           "linear-gradient(rgba(6, 11, 20, 0.68), rgba(6, 11, 20, 0.76)), url('/assets/reincarnated-bg.jpg')",
@@ -2217,7 +2331,9 @@ export function MultiplayerLobby({
               onUpdateSettings={handleUpdateHutSettings}
               onToggleSeat={handleToggleTribeSeat}
               onLaunchGame={handleLaunchActiveHut}
-              onOpenCommunitySite={() => onOpenCommunitySite('main')}
+              onOpenCommunitySite={() =>
+                onOpenCommunitySite(embedded ? 'news' : 'main')
+              }
               onOpenInbox={
                 hasInboxAccess ? () => onOpenCommunitySite('inbox') : undefined
               }
@@ -2230,7 +2346,9 @@ export function MultiplayerLobby({
               variant="compact-bar"
               busyAction={busyAction}
               pendingInboxCount={hasInboxAccess ? pendingInboxCount : 0}
-              onOpenCommunitySite={() => onOpenCommunitySite('main')}
+              onOpenCommunitySite={() =>
+                onOpenCommunitySite(embedded ? 'news' : 'main')
+              }
               onOpenInbox={
                 hasInboxAccess ? () => onOpenCommunitySite('inbox') : undefined
               }
@@ -2383,29 +2501,18 @@ export function MultiplayerLobby({
                     );
                     setContextMenu({ player, x, y });
                   }}
-                  title={`${ladder.detailLabel} — Right-click for Mute, Block, Game History & Private Message`}
+                  title="Right-click for Mute, Block, Game History & Private Message"
                   className={`flex items-center gap-2.5 rounded-xl border px-2.5 py-2 transition-colors cursor-context-menu ${
-                    isDevPlayer && isMe
-                      ? 'border-amber-400/30 bg-gradient-to-r from-amber-500/[0.12] via-slate-800/75 to-slate-800/60 shadow-sm'
-                      : isMe
-                        ? 'border-white/15 bg-slate-800/75 shadow-sm'
-                        : 'border-transparent bg-slate-800/25 hover:border-white/10 hover:bg-slate-800/55'
+                    isMe
+                      ? 'border-white/15 bg-slate-800/75 shadow-sm'
+                      : 'border-transparent bg-slate-800/25 hover:border-white/10 hover:bg-slate-800/55'
                   }`}
                 >
-                  {isDevPlayer ? (
-                    <span
-                      title={displayRankLabel}
-                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/25 via-slate-900/90 to-yellow-600/20 shadow-[0_0_12px_rgba(245,158,11,0.22)]"
-                    >
-                      <DevShamanMaskIcon className="h-8 w-8" />
-                    </span>
-                  ) : (
-                    <RankIcon
-                      iconId={displayIconId}
-                      rankLabel={displayRankLabel}
-                      size={32}
-                    />
-                  )}
+                  <RankIcon
+                    iconId="brave"
+                    rankLabel="Brave"
+                    size={32}
+                  />
                   <div className="min-w-0 flex-1 leading-tight">
                     {isMe && editingName ? (
                       <form onSubmit={handleSaveName} className="flex items-center gap-1">
@@ -2485,10 +2592,7 @@ export function MultiplayerLobby({
                         </div>
                         <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10.5px] text-slate-400">
                           <span className="truncate">
-                            {displayRankLabel}
-                            {player.staffRole && player.staffRole !== 'none'
-                              ? ` · ${STAFF_ROLE_LABEL[player.staffRole]}`
-                              : ''}
+                            Brave
                             {player.currentHutId ? ' · In Hut' : ''}
                             {player.muted ||
                             locallyMuted ||
@@ -2497,22 +2601,6 @@ export function MultiplayerLobby({
                               : ''}
                             {locallyBlocked ? ' · Blocked' : ''}
                           </span>
-                          <span className="shrink-0 font-mono-data text-[9.5px] font-semibold tabular-nums text-slate-300/90">
-                            {ladder.progressLabel}
-                          </span>
-                        </div>
-                        <div
-                          className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-950/75"
-                          title={ladder.detailLabel}
-                        >
-                          <div
-                            className={`h-full rounded-full bg-gradient-to-r transition-all duration-300 ${
-                              RANK_BAR_COLOR[ladder.iconId]
-                            }`}
-                            style={{
-                              width: `${Math.max(ladder.isPlacement && ladder.gamesPlayed === 0 ? 4 : 8, ladder.barFillPct)}%`,
-                            }}
-                          />
                         </div>
                       </>
                     )}
@@ -2690,9 +2778,9 @@ export function MultiplayerLobby({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <RankIcon
-                        iconId={bp.iconId}
-                        rankLabel={bp.rank}
-                        size={40}
+                        iconId="brave"
+                        rankLabel="Brave"
+                        size={32}
                       />
                       <span className="text-xs font-medium text-rose-100 truncate">
                         {bp.displayName}
@@ -3262,7 +3350,7 @@ export function MultiplayerLobby({
                     {historyTarget.displayName} — Game History
                   </h3>
                   <p className="text-[11px] text-[#8fa5bc]">
-                    Old-School Win/Loss Ratio Ladder Record
+                    Match History
                   </p>
                 </div>
               </div>
@@ -3282,38 +3370,7 @@ export function MultiplayerLobby({
               </div>
             ) : (
               <div className="mt-4 space-y-4">
-                {(() => {
-                  const ladder = computeLadderProgress(
-                    historyRanking?.wins ?? 0,
-                    historyRanking?.losses ?? 0,
-                    historyRanking?.gamesPlayed,
-                    rankedTopPercentileByUid.get(historyTarget.uid) ?? null,
-                  );
-                  return (
-                    <div className="rounded border border-white/10 bg-[#080f18] p-3">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-[#eef4fa]">
-                          {ladder.isPlacement
-                            ? 'Wildman · Unranked Placement'
-                            : `${ladder.rank}${ladder.nextRank ? ` → ${ladder.nextRank}` : ' · Top Tier'}`}
-                        </span>
-                        <span className="font-mono font-bold text-[#78c8ff] tabular-nums">
-                          {ladder.progressLabel}
-                        </span>
-                      </div>
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-900">
-                        <div
-                          className={`h-full rounded-full bg-gradient-to-r ${RANK_BAR_COLOR[ladder.iconId]}`}
-                          style={{
-                            width: `${Math.max(ladder.isPlacement && ladder.gamesPlayed === 0 ? 4 : 8, ladder.barFillPct)}%`,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                <div className="grid grid-cols-4 gap-2 rounded border border-white/10 bg-[#080f18] p-3 text-center">
+                <div className="grid grid-cols-3 gap-2 rounded border border-white/10 bg-[#080f18] p-3 text-center">
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-[#7e95ad]">
                       W / L
@@ -3349,17 +3406,6 @@ export function MultiplayerLobby({
                         historyRanking?.losses ?? 0,
                       ).toFixed(0)}
                       %
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wider text-[#7e95ad]">
-                      MMR
-                    </div>
-                    <div className="mt-0.5 font-mono text-sm font-bold text-[#78c8ff] tabular-nums">
-                      {computeClassicRating(
-                        historyRanking?.wins ?? 0,
-                        historyRanking?.losses ?? 0,
-                      )}
                     </div>
                   </div>
                 </div>

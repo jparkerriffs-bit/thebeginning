@@ -613,7 +613,7 @@ export function CampaignHub({
           <div className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/75 p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="font-display text-[10px] font-bold uppercase tracking-[0.12em] text-[#8ba0b8]">
-                Your General
+                Your Shaman
               </span>
               <span
                 className="truncate text-[11px] font-bold"
