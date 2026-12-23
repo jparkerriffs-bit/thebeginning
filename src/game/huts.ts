@@ -67,17 +67,10 @@ import {
   attachChimneySmokePuffs,
   createCoastalBoatProps,
   createCommunalFirePit,
-<<<<<<< HEAD
   createHutSideProps,
   createWeaponRackProp,
 } from './buildingDecor';
 import { createTribalHutModel } from './tribalHutModel';
-=======
-  createGuardPostCairnCampfire,
-  createHutSideProps,
-  createWeaponRackProp,
-} from './buildingDecor';
->>>>>>> dc99daa645ecde4a1f6472513349a0729f9aa938
 
 export type BuildingKind =
   | 'hut'
@@ -1883,7 +1876,6 @@ export function createSuppliedModelBuildingVisual(
   const group = new THREE.Group();
   const animParts: HutAnimatedParts = { smokePuffs: [] };
 
-<<<<<<< HEAD
   if (kind === 'hut' && stage >= 1) {
     group.add(createTribalHutModel(stage as 1 | 2 | 3, team));
     // Non-blocking hut props: stacked firewood + hand-thrown clay pots
@@ -1902,16 +1894,6 @@ export function createSuppliedModelBuildingVisual(
     }
     const chimneyY = stage === 1 ? 2.78 : stage === 2 ? 3.35 : 4.6;
     animParts.smokePuffs = attachChimneySmokePuffs(group, 0, chimneyY, 0, 12);
-=======
-  // Theme Guard Posts as stone trail cairns + crackling council campfires
-  if (kind === 'guard_tower' && stage >= 1) {
-    const cairnFire = createGuardPostCairnCampfire(team);
-    group.add(cairnFire.group);
-    animParts.fireFlameOuter = cairnFire.fireFlameOuter;
-    animParts.fireFlameInner = cairnFire.fireFlameInner;
-    animParts.brazierFlames = cairnFire.brazierFlames;
-    animParts.smokePuffs = cairnFire.smokePuffs;
->>>>>>> dc99daa645ecde4a1f6472513349a0729f9aa938
     return { group, animParts };
   }
 
@@ -1919,28 +1901,7 @@ export function createSuppliedModelBuildingVisual(
     attachBuildingModel(group, kind, stage, team);
 
     if (stage >= 1) {
-<<<<<<< HEAD
       if (kind === 'warrior_hut' || kind === 'firewarrior_hut') {
-=======
-      if (kind === 'hut') {
-        // Non-blocking hut props: stacked firewood + hand-thrown clay pots
-        group.add(createHutSideProps());
-        if (nearWater) {
-          group.add(createCoastalBoatProps());
-        }
-        // Communal hearth fire pit outside upgraded huts (and cozy embers on larger villages)
-        if (stage >= 2) {
-          const hearth = createCommunalFirePit(stage === 3 ? 0.88 : 0.72, stage * 1.7 + team);
-          hearth.group.position.set(0.05, 0, 2.05);
-          group.add(hearth.group);
-          animParts.fireFlameOuter = hearth.fireFlameOuter;
-          animParts.fireFlameInner = hearth.fireFlameInner;
-          animParts.brazierFlames = hearth.brazierFlames;
-        }
-        const chimneyY = stage === 1 ? 2.35 : stage === 2 ? 2.85 : 3.35;
-        animParts.smokePuffs = attachChimneySmokePuffs(group, 0, chimneyY, 0, 12);
-      } else if (kind === 'warrior_hut' || kind === 'firewarrior_hut') {
->>>>>>> dc99daa645ecde4a1f6472513349a0729f9aa938
         // Weapon racks beside Warrior & Firewarrior/Archer lodges + central hearth fire
         const rack = createWeaponRackProp(team, kind === 'firewarrior_hut');
         rack.position.set(kind === 'firewarrior_hut' ? 2.25 : 1.95, 0, 0.75);
