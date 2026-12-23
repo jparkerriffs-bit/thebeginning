@@ -81,10 +81,15 @@ import {
   resolveDisplayRankLabel,
 } from './RankIcon';
 import { TribalLaunchSinglePlayerIcon } from './TribalTechIcons';
+import {
+  animateShamansRiftPortal,
+  createShamansRiftPortal,
+  ShamansRiftPortalModel,
+} from '../game/shamansRiftPortalModel';
 
-const ARMAGEDDON_HUT_SLOT = 5; // Hut 6 (1-indexed)
-const SINGLEPLAYER_HUT_SLOT = 6; // Hut 7 (1-indexed)
-const SHAMANS_RIFT_HUT_SLOT = 7; // Hut 8 (1-indexed) — Shamans Rift MOBA
+const ARMAGEDDON_HUT_SLOT = 0; // Far-left: Test - Armageddon Hut
+const SHAMANS_RIFT_HUT_SLOT = 6; // Right-side: Shamans Rift 6 (3D Portal)
+const SINGLEPLAYER_HUT_SLOT = 7; // Far-right: Singleplayer 7
 
 interface MatchMakerVillageCanvasProps {
   onlinePlayers: LobbyPlayer[];
@@ -118,15 +123,17 @@ interface HutPlotSpec {
 const GENERAL_SPAWN_X = 0;
 const GENERAL_SPAWN_Z = 8.2;
 
+// Ordered strictly left-to-right across the village island:
+// Test - Armageddon Hut, Hut 1, Hut 2, Hut 3, Hut 4, Hut 5, Shamans Rift 6, Singleplayer 7
 const RAW_HUT_COORDS: ReadonlyArray<readonly [number, number]> = [
-  [-17.2, -9.2],
-  [-5.8, -12.6],
-  [5.8, -12.6],
-  [17.2, -9.2],
-  [-22.2, 1.8],
-  [-15.2, 11.2],
-  [15.2, 11.2],
-  [22.2, 1.8],
+  [-22.2, 1.8],   // Slot 0: Test - Armageddon Hut
+  [-17.2, -9.2],  // Slot 1: Hut 1
+  [-15.2, 11.2],  // Slot 2: Hut 2
+  [-5.8, -12.6],  // Slot 3: Hut 3
+  [5.8, -12.6],   // Slot 4: Hut 4
+  [15.2, 11.2],   // Slot 5: Hut 5
+  [17.2, -9.2],   // Slot 6: Shamans Rift 6 (Portal)
+  [22.2, 1.8],    // Slot 7: Singleplayer 7
 ];
 
 const HUT_PLOTS: readonly HutPlotSpec[] = RAW_HUT_COORDS.map(([x, z], index) => {
@@ -147,14 +154,14 @@ const HUT_PLOTS: readonly HutPlotSpec[] = RAW_HUT_COORDS.map(([x, z], index) => 
 
 // Each of the 8 interactive village huts has its own distinct authentic in-game tribe & stage
 const DEFAULT_HUT_STYLES: ReadonlyArray<{ stage: 1 | 2 | 3; team: BuildingTeam }> = [
-  { stage: 1, team: 1 }, // Hut 1: Blue Stage 1
-  { stage: 2, team: 2 }, // Hut 2: Red Stage 2
-  { stage: 2, team: 4 }, // Hut 3: Green Stage 2
-  { stage: 1, team: 3 }, // Hut 4: Yellow Stage 1
-  { stage: 3, team: 2 }, // Hut 5: Red Stage 3
-  { stage: 1, team: 2 }, // Hut 6 (Armageddon Test Hut): Red Stage 1
-  { stage: 3, team: 3 }, // Hut 7 (Singleplayer): Yellow/Gold Stage 3
-  { stage: 3, team: 1 }, // Hut 8 (Shamans Rift MOBA): Blue Stage 3
+  { stage: 1, team: 2 }, // Slot 0: Test - Armageddon Hut (Red Stage 1)
+  { stage: 1, team: 1 }, // Slot 1: Hut 1 (Blue Stage 1)
+  { stage: 2, team: 2 }, // Slot 2: Hut 2 (Red Stage 2)
+  { stage: 2, team: 4 }, // Slot 3: Hut 3 (Green Stage 2)
+  { stage: 1, team: 3 }, // Slot 4: Hut 4 (Yellow Stage 1)
+  { stage: 3, team: 2 }, // Slot 5: Hut 5 (Red Stage 3)
+  { stage: 3, team: 1 }, // Slot 6: Shamans Rift 6 (3D Portal)
+  { stage: 3, team: 3 }, // Slot 7: Singleplayer 7 (Yellow/Gold Stage 3)
 ];
 
 // --- High-poly village terrain -------------------------------------------------
@@ -748,12 +755,12 @@ function getSantaHatSpec(kind: SpriteKind): {
   height: number;
 } {
   if (kind === 'wildman') {
-    return { visible: true, baseY: 1.66, width: 0.94, height: 0.78 };
+    return { visible: true, baseY: 1.68, width: 0.9, height: 0.74 };
   }
   if (kind === 'knight') {
-    return { visible: true, baseY: 1.47, width: 0.86, height: 0.72 };
+    return { visible: true, baseY: 1.5, width: 0.82, height: 0.68 };
   }
-  return { visible: false, baseY: 1.5, width: 0.86, height: 0.72 };
+  return { visible: false, baseY: 1.5, width: 0.82, height: 0.68 };
 }
 
 const FESTIVE_NPC_SPECS: readonly FestiveNpcSpec[] = [
@@ -922,6 +929,8 @@ interface HutSlotRuntime {
 const _projVec = new THREE.Vector3();
 const _camFwd = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
+const _camBasisUp = new THREE.Vector3();
+const _camBasisBack = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 
@@ -1530,6 +1539,7 @@ export function MatchMakerVillageCanvas({
   // Stable mapping of open Firestore Hut IDs -> multiplayer village hut slots (slot 6 = Singleplayer, slot 7 = Shamans Rift)
   const hutIdToSlotRef = useRef<Map<string, number>>(new Map());
   const preferredCreateSlotRef = useRef<number | null>(null);
+  const riftPortalRef = useRef<ShamansRiftPortalModel | null>(null);
 
   const slotToHut = useMemo<Array<HutRoom | null>>(() => {
     const map = hutIdToSlotRef.current;
@@ -2618,22 +2628,33 @@ export function MatchMakerVillageCanvas({
         stage: 1 as const,
         team: 1 as BuildingTeam,
       };
+      const isPortalPlot = plot.index === SHAMANS_RIFT_HUT_SLOT;
       const initialVisual = hutFactory.createHutVisual(
         defaultStyle.stage,
         defaultStyle.team,
       );
-      // Empty huts start quiet (chimney smoke hidden until occupied)
-      for (const puff of initialVisual.animParts.smokePuffs) {
-        puff.visible = false;
+      if (isPortalPlot) {
+        for (const puff of initialVisual.animParts.smokePuffs) {
+          puff.visible = false;
+        }
+        const riftPortal = createShamansRiftPortal(1.12);
+        riftPortal.group.position.set(0, 0, 0);
+        visualHolder.add(riftPortal.group);
+        riftPortalRef.current = riftPortal;
+      } else {
+        // Empty huts start quiet (chimney smoke hidden until occupied)
+        for (const puff of initialVisual.animParts.smokePuffs) {
+          puff.visible = false;
+        }
+        visualHolder.add(initialVisual.group);
+        attachBuildingModel(
+          initialVisual.group,
+          'hut',
+          defaultStyle.stage,
+          defaultStyle.team,
+          initialVisual.animParts.smokePuffs,
+        );
       }
-      visualHolder.add(initialVisual.group);
-      attachBuildingModel(
-        initialVisual.group,
-        'hut',
-        defaultStyle.stage,
-        defaultStyle.team,
-        initialVisual.animParts.smokePuffs,
-      );
 
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0xf6c959,
@@ -2702,7 +2723,7 @@ export function MatchMakerVillageCanvas({
 
       const hatSpec = getSantaHatSpec(spec.kind);
       const hatSprite = new THREE.Sprite(santaHats.rightMat);
-      hatSprite.center.set(0.5, 0.14);
+      hatSprite.center.set(0.453, 0.14);
       hatSprite.scale.set(hatSpec.width, hatSpec.height, 1);
       hatSprite.position.y = hatSpec.baseY;
       hatSprite.renderOrder = 7;
@@ -2740,6 +2761,10 @@ export function MatchMakerVillageCanvas({
       nextTeam: BuildingTeam,
       nextOccupied: boolean,
     ) => {
+      if (runtime.plot.index === SHAMANS_RIFT_HUT_SLOT) {
+        runtime.occupied = nextOccupied;
+        return;
+      }
       runtime.occupied = nextOccupied;
       if (runtime.currentStage !== nextStage || runtime.currentTeam !== nextTeam) {
         while (runtime.visualHolder.children.length > 0) {
@@ -2912,7 +2937,7 @@ export function MatchMakerVillageCanvas({
 
           const hatSpec = getSantaHatSpec(desiredKind);
           const hatSprite = new THREE.Sprite(santaHats.rightMat);
-          hatSprite.center.set(0.5, 0.14);
+          hatSprite.center.set(0.453, 0.14);
           hatSprite.scale.set(hatSpec.width, hatSpec.height, 1);
           hatSprite.position.y = hatSpec.baseY;
           hatSprite.visible = hatSpec.visible;
@@ -3257,6 +3282,10 @@ export function MatchMakerVillageCanvas({
       // Animate rising chimney smoke puffs on active/occupied huts
       for (let i = 0; i < hutRuntimes.length; i++) {
         const rt = hutRuntimes[i];
+        if (i === SHAMANS_RIFT_HUT_SLOT && riftPortalRef.current) {
+          animateShamansRiftPortal(riftPortalRef.current, elapsed);
+          continue;
+        }
         if (!rt.occupied) continue;
         const puffs = rt.animParts.smokePuffs;
         for (let p = 0; p < puffs.length; p++) {
@@ -3271,7 +3300,10 @@ export function MatchMakerVillageCanvas({
         }
       }
 
-      // Camera basis in XZ plane for 8-direction billboard sprite facing
+      // Camera basis in XZ plane for 8-direction billboard sprite facing + exact 3D camera billboard basis for head hats
+      camera.updateMatrixWorld();
+      _camBasisUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+      _camBasisBack.setFromMatrixColumn(camera.matrixWorld, 2).normalize();
       camera.getWorldDirection(_camFwd);
       _camFwd.y = 0;
       if (_camFwd.lengthSq() > 0.0001) _camFwd.normalize();
@@ -3332,7 +3364,13 @@ export function MatchMakerVillageCanvas({
 
         const hatSpec = getSantaHatSpec(actor.spriteKind);
         if (hatSpec.visible) {
-          actor.hatSprite.position.y = hatSpec.baseY + walkBob;
+          const anchorY = 0.04 + walkBob;
+          actor.hatSprite.position.set(
+            _camBasisUp.x * hatSpec.baseY + _camBasisBack.x * 0.02,
+            anchorY + _camBasisUp.y * hatSpec.baseY + _camBasisBack.y * 0.02,
+            _camBasisUp.z * hatSpec.baseY + _camBasisBack.z * 0.02,
+          );
+          actor.hatSprite.center.set(flipX ? 0.547 : 0.453, 0.14);
           actor.hatSprite.material = flipX
             ? santaHats.leftMat
             : santaHats.rightMat;
@@ -3398,8 +3436,8 @@ export function MatchMakerVillageCanvas({
           villageTerrainHeight(npc.x, npc.z),
           npc.z,
         );
-        npc.sprite.position.y = 0.04 + walkBob;
-        npc.hatSprite.position.y = npc.hatBaseY + walkBob;
+        const anchorY = 0.04 + walkBob;
+        npc.sprite.position.y = anchorY;
 
         const rightDot = npc.facingX * _camRight.x + npc.facingZ * _camRight.z;
         const towardCamDot = -(npc.facingX * _camFwd.x + npc.facingZ * _camFwd.z);
@@ -3409,6 +3447,12 @@ export function MatchMakerVillageCanvas({
           Math.max(0, Math.floor((angle + Math.PI / 8) / (Math.PI / 4))),
         ) as 0 | 1 | 2 | 3 | 4;
         const flipX = dir > 0 && dir < 4 && rightDot < 0;
+        npc.hatSprite.position.set(
+          _camBasisUp.x * npc.hatBaseY + _camBasisBack.x * 0.02,
+          anchorY + _camBasisUp.y * npc.hatBaseY + _camBasisBack.y * 0.02,
+          _camBasisUp.z * npc.hatBaseY + _camBasisBack.z * 0.02,
+        );
+        npc.hatSprite.center.set(flipX ? 0.547 : 0.453, 0.14);
         npc.hatSprite.material = flipX ? santaHats.leftMat : santaHats.rightMat;
 
         const atlas = atlasMap.get(npc.kind);
@@ -3512,6 +3556,10 @@ export function MatchMakerVillageCanvas({
       for (const rt of hutRuntimes) {
         rt.ringMat.dispose();
       }
+      if (riftPortalRef.current) {
+        riftPortalRef.current.dispose();
+        riftPortalRef.current = null;
+      }
       envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) {
@@ -3587,11 +3635,11 @@ export function MatchMakerVillageCanvas({
               }
               title={
                 isSinglePlayerHut
-                  ? 'Launch Single Player Campaign Levels & Storage'
+                  ? 'Singleplayer 7 — Launch Single Player Campaign Levels & Storage'
                   : isShamansRiftHut
-                    ? 'Hut 8 · Shamans Rift — 3-Lane God-Power MOBA Mode'
+                    ? 'Shamans Rift 6 — 3-Lane God-Power MOBA Portal'
                     : isArmageddonSlot
-                      ? `Hut 6 · Armageddon Test — 10-Min Daily Speedrun (${dailySeedCode}) vs Fire Giant Boss (1–8P Co-op)`
+                      ? `Test - Armageddon Hut — 10-Min Daily Speedrun (${dailySeedCode}) vs Fire Giant Boss (1–8P Co-op)`
                       : undefined
               }
               disabled={
@@ -3630,7 +3678,7 @@ export function MatchMakerVillageCanvas({
                   <div className="flex items-center gap-1.5 text-[11px] font-bold leading-tight whitespace-nowrap">
                     <TribalLaunchSinglePlayerIcon className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                     <span className="font-display tracking-wide text-amber-100">
-                      Hut 7 · Singleplayer
+                      Singleplayer 7
                     </span>
                   </div>
                   <span className="mt-0.5 text-[9.5px] font-semibold leading-tight text-amber-300/90 whitespace-nowrap">
@@ -3642,11 +3690,11 @@ export function MatchMakerVillageCanvas({
                   <div className="flex items-center gap-1.5 text-[11px] font-bold leading-tight whitespace-nowrap">
                     <Swords className="h-3.5 w-3.5 shrink-0 text-sky-300" />
                     <span className="font-display tracking-wide text-sky-100">
-                      Hut 8 · Shamans Rift
+                      Shamans Rift 6
                     </span>
                   </div>
                   <span className="mt-0.5 text-[9.5px] font-semibold leading-tight text-sky-300/95 whitespace-nowrap">
-                    {isHovered ? 'Click to Enter MOBA' : '3-Lane God-Power MOBA'}
+                    {isHovered ? 'Enter Rift Portal' : '3-Lane God-Power MOBA'}
                   </span>
                 </>
               ) : isArmageddonSlot ? (
@@ -3654,7 +3702,7 @@ export function MatchMakerVillageCanvas({
                   <div className="flex items-center gap-1.5 text-[11px] font-bold leading-tight whitespace-nowrap">
                     <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" />
                     <span className="font-display tracking-wide text-amber-100">
-                      Hut 6 · Armageddon Test
+                      Test - Armageddon Hut
                     </span>
                     <span className="font-mono-data tabular-nums text-amber-300">
                       {hut ? `${hut.playerCount}/8` : '0/8'}
@@ -3716,7 +3764,7 @@ export function MatchMakerVillageCanvas({
                 </>
               ) : (
                 <span className="text-[10.5px] font-semibold tracking-wide whitespace-nowrap">
-                  {isHovered ? `Hut ${idx + 1} · Open` : `Hut ${idx + 1} · Empty`}
+                  {isHovered ? `Hut ${idx} · Open` : `Hut ${idx} · Empty`}
                 </span>
               )}
             </button>
@@ -3773,16 +3821,16 @@ export function MatchMakerVillageCanvas({
           </span>
           <span className="hidden sm:inline text-[11.5px] text-slate-300 whitespace-nowrap">
             {hoveredSlotIdx === SINGLEPLAYER_HUT_SLOT
-              ? 'Hut 7 · Singleplayer Campaign — click to launch'
+              ? 'Singleplayer 7 — Campaign — click to launch'
               : hoveredSlotIdx === SHAMANS_RIFT_HUT_SLOT
-                ? 'Hut 8 · Shamans Rift — 3-Lane God-Power MOBA Mode — click to enter'
+                ? 'Shamans Rift 6 — 3-Lane God-Power MOBA Portal — click to enter'
                 : hoveredSlotIdx === ARMAGEDDON_HUT_SLOT
-                  ? 'Hut 6 · Armageddon Test — 10m Daily Seed vs Fire Giant Boss (1–8P Co-op)'
+                  ? 'Test - Armageddon Hut — 10m Daily Seed vs Fire Giant Boss (1–8P Co-op)'
                   : hoveredSlotIdx !== null
                     ? hoveredHut
-                      ? `Hut ${hoveredSlotIdx + 1}: ${hoveredHut.mapName} (${hoveredHut.slot1.displayName}) · ${hoveredHut.playerCount}/${hoveredHut.maxPlayers}`
-                      : `Hut ${hoveredSlotIdx + 1} is empty — click to host Pressured Point`
-                    : 'Click any Hut to host/join · Hut 6 Armageddon · Hut 7 Singleplayer · Hut 8 Shamans Rift'}
+                      ? `Hut ${hoveredSlotIdx}: ${hoveredHut.mapName} (${hoveredHut.slot1.displayName}) · ${hoveredHut.playerCount}/${hoveredHut.maxPlayers}`
+                      : `Hut ${hoveredSlotIdx} is empty — click to host Pressured Point`
+                    : 'Test - Armageddon Hut · Huts 1–5 · Shamans Rift 6 · Singleplayer 7'}
           </span>
         </div>
 

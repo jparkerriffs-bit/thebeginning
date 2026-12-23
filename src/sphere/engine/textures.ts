@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, mulberry32 } from './noise';
 
 /**
- * Generates a tileable 512x512 painterly stratified sandstone/slate cliff texture.
+ * Generates a tileable 512x512 weathered coastal grey granite cliff & boulder texture.
  */
 export function createRockStrataTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 512;
@@ -17,20 +17,20 @@ export function createRockStrataTexture(maxAnisotropy: number): THREE.CanvasText
 
   const rand = mulberry32(4109);
 
-  // Base warm stone coat
-  ctx.fillStyle = '#7e7365';
+  // Base cool weathered granite grey coat
+  ctx.fillStyle = '#737982';
   ctx.fillRect(0, 0, size, size);
 
-  // Horizontal sedimentary strata bands with wavy displacement
+  // Horizontal fractured granite ledges & strata bands with cool slate-to-silver variation
   const bands = 28;
   for (let b = 0; b < bands; b++) {
     const yBase = (b / bands) * size;
     const bandH = size / bands + (rand() * 8 - 3);
-    const toneShift = (rand() - 0.5) * 34;
-    const warmShift = (rand() - 0.5) * 18;
-    const r = clamp(Math.round(132 + toneShift + warmShift), 60, 195);
-    const g = clamp(Math.round(118 + toneShift + warmShift * 0.45), 55, 180);
-    const bl = clamp(Math.round(101 + toneShift - warmShift * 0.4), 50, 165);
+    const toneShift = (rand() - 0.5) * 40;
+    const coolShift = (rand() - 0.5) * 10;
+    const r = clamp(Math.round(114 + toneShift - coolShift * 0.35), 54, 186);
+    const g = clamp(Math.round(119 + toneShift), 58, 192);
+    const bl = clamp(Math.round(126 + toneShift + coolShift * 0.45), 62, 200);
 
     ctx.fillStyle = `rgb(${r},${g},${bl})`;
     ctx.beginPath();
@@ -58,9 +58,9 @@ export function createRockStrataTexture(maxAnisotropy: number): THREE.CanvasText
     ctx.closePath();
     ctx.fill();
 
-    // Subtle dark bedding seam + sunlit upper lip
-    ctx.strokeStyle = 'rgba(42, 34, 28, 0.38)';
-    ctx.lineWidth = 1.6;
+    // Crisp dark charcoal-slate bedding seam + pale silver-grey upper ridge highlight
+    ctx.strokeStyle = 'rgba(26, 31, 38, 0.44)';
+    ctx.lineWidth = 1.7;
     ctx.beginPath();
     for (let x = 0; x <= size; x += 8) {
       const t = (x / size) * Math.PI * 2;
@@ -71,7 +71,7 @@ export function createRockStrataTexture(maxAnisotropy: number): THREE.CanvasText
     }
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(218, 200, 172, 0.24)';
+    ctx.strokeStyle = 'rgba(206, 214, 224, 0.28)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     for (let x = 0; x <= size; x += 8) {
@@ -84,16 +84,16 @@ export function createRockStrataTexture(maxAnisotropy: number): THREE.CanvasText
     ctx.stroke();
   }
 
-  // Painterly angular rock facets & vertical fissures (wrapped across edges)
-  for (let i = 0; i < 160; i++) {
+  // Angular sculpted granite planes & weathered mineral grain (wrapped seamlessly)
+  for (let i = 0; i < 190; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
     const w = 12 + rand() * 34;
     const h = 6 + rand() * 18;
-    const isLight = rand() > 0.5;
+    const isLight = rand() > 0.48;
     ctx.fillStyle = isLight
-      ? `rgba(210, 192, 162, ${0.08 + rand() * 0.14})`
-      : `rgba(38, 33, 30, ${0.12 + rand() * 0.18})`;
+      ? `rgba(204, 212, 222, ${0.09 + rand() * 0.16})`
+      : `rgba(30, 35, 42, ${0.13 + rand() * 0.19})`;
 
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
@@ -111,12 +111,26 @@ export function createRockStrataTexture(maxAnisotropy: number): THREE.CanvasText
     }
   }
 
-  // Vertical fracture cracks
-  for (let c = 0; c < 48; c++) {
+  // Fine speckled granite quartz/mica mineral grain
+  for (let m = 0; m < 420; m++) {
+    const mx = rand() * size;
+    const my = rand() * size;
+    const rad = 0.8 + rand() * 1.6;
+    ctx.fillStyle =
+      rand() > 0.45
+        ? `rgba(218, 224, 232, ${0.1 + rand() * 0.16})`
+        : `rgba(28, 32, 38, ${0.12 + rand() * 0.18})`;
+    ctx.beginPath();
+    ctx.arc(mx, my, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Vertical slate fracture cracks
+  for (let c = 0; c < 54; c++) {
     let x = rand() * size;
     let y = rand() * size;
     const steps = 6 + Math.floor(rand() * 10);
-    ctx.strokeStyle = `rgba(32, 26, 22, ${0.22 + rand() * 0.28})`;
+    ctx.strokeStyle = `rgba(22, 26, 33, ${0.24 + rand() * 0.3})`;
     ctx.lineWidth = 1.0 + rand() * 1.4;
     ctx.beginPath();
     ctx.moveTo(x, y);
@@ -203,9 +217,9 @@ export function createTileableNoiseTexture(): THREE.DataTexture {
 }
 
 /**
- * Generates a seamless 512x512 painterly stylized meadow grass texture with layered directional
- * grass tufts, shaded roots, sunlit blade tips, and subtle clover/wildflower accents.
- * Used via triplanar mapping for crisp close-up turf detail with zero extra geometry cost.
+ * Generates a seamless 512x512 lush velvety meadow grass texture with fine organic
+ * layered micro-blades, shaded clover depth, warm sunlit meadow tips, and soft moss patches.
+ * Used via triplanar mapping for rich close-up natural grass detail.
  */
 export function createGrassMeadowTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 512;
@@ -219,19 +233,22 @@ export function createGrassMeadowTexture(maxAnisotropy: number): THREE.CanvasTex
 
   const rand = mulberry32(6143);
 
-  // Rich shaded mossy turf base
-  ctx.fillStyle = '#3b6428';
+  // Rich velvety emerald-meadow base
+  ctx.fillStyle = '#3d6d23';
   ctx.fillRect(0, 0, size, size);
 
-  // Soft mottled meadow depth & clover undertone patches (wrapped seamlessly)
-  for (let i = 0; i < 140; i++) {
+  // Soft sunlit golden-meadow & shaded clover patches (wrapped seamlessly)
+  for (let i = 0; i < 180; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
-    const rad = 18 + rand() * 44;
-    const bright = rand() > 0.48;
-    const col = bright
-      ? `rgba(116, 166, 56, ${0.08 + rand() * 0.11})`
-      : `rgba(34, 66, 26, ${0.1 + rand() * 0.14})`;
+    const rad = 16 + rand() * 48;
+    const tone = rand();
+    const col =
+      tone > 0.52
+        ? `rgba(134, 178, 52, ${0.09 + rand() * 0.12})`
+        : tone > 0.22
+          ? `rgba(74, 132, 36, ${0.09 + rand() * 0.11})`
+          : `rgba(28, 62, 20, ${0.11 + rand() * 0.14})`;
 
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
@@ -249,7 +266,7 @@ export function createGrassMeadowTexture(maxAnisotropy: number): THREE.CanvasTex
     }
   }
 
-  // Helper to stamp a multi-blade painterly grass tuft wrapped across texture borders
+  // Helper to stamp a fine multi-blade curved grass micro-tuft wrapped across texture borders
   const stampTuft = (
     cx: number,
     cy: number,
@@ -259,25 +276,26 @@ export function createGrassMeadowTexture(maxAnisotropy: number): THREE.CanvasTex
     fillStyle: string
   ) => {
     const baseAngle = rand() * Math.PI * 2;
-    const spread = 1.65 + rand() * 1.1;
+    const spread = 1.45 + rand() * 1.15;
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         const px = cx + ox;
         const py = cy + oy;
-        if (px < -24 || px > size + 24 || py < -24 || py > size + 24) continue;
+        if (px < -18 || px > size + 18 || py < -18 || py > size + 18) continue;
         ctx.fillStyle = fillStyle;
         for (let b = 0; b < blades; b++) {
           const frac = blades > 1 ? b / (blades - 1) - 0.5 : 0;
-          const ang = baseAngle + frac * spread + (rand() - 0.5) * 0.25;
-          const len = bladeLen * (0.72 + rand() * 0.52);
+          const ang = baseAngle + frac * spread + (rand() - 0.5) * 0.3;
+          const len = bladeLen * (0.68 + rand() * 0.55);
           const dx = Math.cos(ang);
           const dy = Math.sin(ang);
           const nx = -dy * bladeWidth;
           const ny = dx * bladeWidth;
+          const curve = (rand() - 0.5) * 2.2;
           ctx.beginPath();
           ctx.moveTo(px - nx, py - ny);
           ctx.lineTo(px + nx, py + ny);
-          ctx.lineTo(px + dx * len, py + dy * len);
+          ctx.lineTo(px + dx * len - dy * curve, py + dy * len + dx * curve);
           ctx.closePath();
           ctx.fill();
         }
@@ -285,56 +303,61 @@ export function createGrassMeadowTexture(maxAnisotropy: number): THREE.CanvasTex
     }
   };
 
-  // Pass 1: Dark shaded under-blades for crisp depth & root occlusion
-  for (let i = 0; i < 620; i++) {
-    const shade = Math.floor(rand() * 24);
+  // Pass 1: Shaded deep-root under-blades for velvety ground occlusion
+  for (let i = 0; i < 950; i++) {
+    const shade = Math.floor(rand() * 20);
     stampTuft(
       rand() * size,
       rand() * size,
       3 + Math.floor(rand() * 3),
-      7 + rand() * 9,
-      1.6 + rand() * 1.2,
-      `rgba(${28 + shade}, ${58 + shade}, ${22 + Math.floor(shade * 0.6)}, 0.72)`
+      4.5 + rand() * 6.5,
+      1.0 + rand() * 0.75,
+      `rgba(${24 + shade}, ${58 + shade}, ${18 + Math.floor(shade * 0.5)}, 0.68)`
     );
   }
 
-  // Pass 2: Mid-tone emerald blades
-  for (let i = 0; i < 720; i++) {
-    const r = 64 + Math.floor(rand() * 32);
-    const g = 118 + Math.floor(rand() * 38);
-    const b = 36 + Math.floor(rand() * 18);
+  // Pass 2: Dense mid-tone natural meadow blades
+  for (let i = 0; i < 1250; i++) {
+    const r = 64 + Math.floor(rand() * 34);
+    const g = 120 + Math.floor(rand() * 38);
+    const b = 30 + Math.floor(rand() * 18);
     stampTuft(
       rand() * size,
       rand() * size,
       3 + Math.floor(rand() * 3),
-      6 + rand() * 9,
-      1.3 + rand() * 1.1,
-      `rgba(${r}, ${g}, ${b}, 0.78)`
+      4.2 + rand() * 6.2,
+      0.85 + rand() * 0.65,
+      `rgba(${r}, ${g}, ${b}, 0.74)`
     );
   }
 
-  // Pass 3: Sunlit lime-gold blade tips catching light
-  for (let i = 0; i < 420; i++) {
-    const r = 128 + Math.floor(rand() * 44);
-    const g = 176 + Math.floor(rand() * 38);
-    const b = 52 + Math.floor(rand() * 26);
+  // Pass 3: Warm sunlit emerald-gold fine tips catching sunlight
+  for (let i = 0; i < 780; i++) {
+    const r = 132 + Math.floor(rand() * 44);
+    const g = 178 + Math.floor(rand() * 36);
+    const b = 46 + Math.floor(rand() * 24);
     stampTuft(
       rand() * size,
       rand() * size,
       2 + Math.floor(rand() * 3),
-      5 + rand() * 7.5,
-      1.0 + rand() * 0.85,
-      `rgba(${r}, ${g}, ${b}, 0.72)`
+      3.8 + rand() * 5.2,
+      0.65 + rand() * 0.52,
+      `rgba(${r}, ${g}, ${b}, 0.66)`
     );
   }
 
-  // Pass 4: Sparse, delicate meadow wildflower & clover flecks
-  for (let i = 0; i < 65; i++) {
+  // Pass 4: Subtle tiny clover & meadow blossom specks
+  for (let i = 0; i < 55; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
-    const rad = 1.3 + rand() * 1.6;
-    const isGold = rand() > 0.35;
-    ctx.fillStyle = isGold ? 'rgba(242, 214, 96, 0.78)' : 'rgba(244, 248, 232, 0.72)';
+    const rad = 0.9 + rand() * 1.1;
+    const pick = rand();
+    ctx.fillStyle =
+      pick > 0.45
+        ? 'rgba(248, 250, 238, 0.58)'
+        : pick > 0.16
+          ? 'rgba(246, 218, 92, 0.60)'
+          : 'rgba(164, 206, 248, 0.52)';
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         const px = cx + ox;
@@ -355,4 +378,57 @@ export function createGrassMeadowTexture(maxAnisotropy: number): THREE.CanvasTex
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Generates a soft feathered 256x256 mist puff texture for subtle low-lying tree fog wisps.
+ * Strictly fades to zero alpha well before the borders so individual planes never show seams.
+ */
+export function createSoftMistWispTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const rand = mulberry32(8429);
+    const puffs = [
+      { x: 0.5, y: 0.5, r: 0.42, a: 0.55 },
+      { x: 0.34, y: 0.48, r: 0.30, a: 0.42 },
+      { x: 0.66, y: 0.52, r: 0.30, a: 0.42 },
+      { x: 0.46, y: 0.37, r: 0.24, a: 0.32 },
+      { x: 0.56, y: 0.62, r: 0.25, a: 0.30 },
+    ];
+    for (let i = 0; i < 6; i++) {
+      puffs.push({
+        x: 0.32 + rand() * 0.36,
+        y: 0.34 + rand() * 0.32,
+        r: 0.16 + rand() * 0.14,
+        a: 0.18 + rand() * 0.16,
+      });
+    }
+    for (const p of puffs) {
+      const cx = p.x * size;
+      const cy = p.y * size;
+      const rad = p.r * size;
+      const grad = ctx.createRadialGradient(cx, cy, rad * 0.04, cx, cy, rad);
+      grad.addColorStop(0.0, `rgba(232, 242, 248, ${p.a})`);
+      grad.addColorStop(0.45, `rgba(224, 236, 244, ${p.a * 0.48})`);
+      grad.addColorStop(0.82, `rgba(218, 232, 242, ${p.a * 0.12})`);
+      grad.addColorStop(1.0, 'rgba(218, 232, 242, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 

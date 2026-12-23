@@ -707,11 +707,11 @@ export class ShamansRiftTerrainController {
     let deepened = false;
     this.forEachGridInBounds(cx - radius, cx + radius, cz - radius, cz + radius, (idx, wx, wz) => {
       const d = Math.hypot(wx - cx, wz - cz);
-      if (d >= radius * 0.78) return;
+      if (d >= radius * 0.88) return;
       const cur = liveWords[idx];
-      if (cur <= seaW - 10 && cur > deepFloor) {
-        const f = 1 - smoothstep(radius * 0.25, radius * 0.78, d);
-        const next = Math.max(deepFloor, Math.round(cur - 22 * f));
+      if (cur <= seaW - 2 && cur > deepFloor) {
+        const f = 1 - smoothstep(radius * 0.2, radius * 0.88, d);
+        const next = Math.max(deepFloor, Math.round(cur - 44 * f));
         if (next < cur) {
           liveWords[idx] = next;
           deepened = true;

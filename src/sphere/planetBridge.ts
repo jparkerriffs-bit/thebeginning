@@ -223,6 +223,15 @@ export interface PlanetBridge {
   setSoundEnabled: (enabled: boolean) => void;
   /** World-spy mode: whole-planet orbit view with free click-drag rotation. */
   setWorldView: (active: boolean) => void;
+  /** Stamp organic villager foot-traffic wear from grass into packed dirt. */
+  wearPathAtWorldXZ: (x: number, z: number, amount?: number) => void;
+  /** Scatter nearby ground critters (deer/rabbits/foxes) from chopping or disasters. */
+  triggerCritterPanicAtWorldXZ: (
+    x: number,
+    z: number,
+    radiusWorld?: number,
+    duration?: number,
+  ) => void;
   /** Debug/testing hooks — not used by the game itself. */
   readonly debug?: {
     getFlatCamera: () => THREE.PerspectiveCamera | null;
@@ -476,7 +485,11 @@ export function createPlanetBridge(
       minLift,
       (py - groundInfoAt(px, pz).groundY) * vertRatio,
     );
-    engine.getSurfacePointAtDir(_dir, _spherePos, lift);
+    if (!isSerpentNode && !node.userData?.groundHug) {
+      engine.getUnitSurfacePointAtDir(_dir, _spherePos, lift, 0.0055);
+    } else {
+      engine.getSurfacePointAtDir(_dir, _spherePos, lift);
+    }
     _qTilt.setFromUnitVectors(UP, _dir);
     _qNew.copy(_qTilt).multiply(_flatQuat);
     // Compose the sphere transform into the local matrix directly. The
@@ -889,6 +902,24 @@ export function createPlanetBridge(
     return _pos.z >= -1 && _pos.z <= 1;
   };
 
+  const wearPathAtWorldXZ = (x: number, z: number, amount = 0.045) => {
+    if (disposed) return;
+    flatToDir(x, z, _dir);
+    engine.wearPathAtDir(_dir, amount, 1.55);
+  };
+
+  const triggerCritterPanicAtWorldXZ = (
+    x: number,
+    z: number,
+    radiusWorld = 28,
+    duration = 5.5,
+  ) => {
+    if (disposed) return;
+    flatToDir(x, z, _dir);
+    const angRadius = Math.max(0.08, Math.min(0.65, radiusWorld / Math.max(60, engine.getRadius())));
+    engine.triggerCritterPanic(_dir, angRadius, duration);
+  };
+
   const bridge: PlanetBridge = {
     engine,
     syncTerrainRegion,
@@ -896,6 +927,8 @@ export function createPlanetBridge(
     getWeatherState: () => engine.getWeatherState(),
     setSoundEnabled: (enabled: boolean) => engine.setSoundEnabled(enabled),
     setWorldView,
+    wearPathAtWorldXZ,
+    triggerCritterPanicAtWorldXZ,
     debug: {
       getFlatCamera: () => flatCameraRef,
       getTerrain: () => terrainRef,

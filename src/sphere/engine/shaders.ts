@@ -351,12 +351,12 @@ export function createTerrainMaterial(
         float nMicro = microN.g;
         float nRidge = broadN.b * 0.55 + macroN.b * 0.45;
 
-        // Rich 4-tone sculptural green palette: deep forest -> rich emerald -> vibrant meadow -> sunlit lime
-        vec3 deepForest = vec3(0.032, 0.165, 0.042);
-        vec3 richEmerald = vec3(0.072, 0.305, 0.068);
-        vec3 vibrantMeadow = vec3(0.165, 0.485, 0.105);
-        vec3 sunlitLime = vec3(0.365, 0.645, 0.115);
-        vec3 grassHigh = vec3(0.42, 0.58, 0.14);
+        // Rich 4-tone velvety meadow green palette: deep clover -> lush emerald -> sunlit meadow -> golden sunlit crest
+        vec3 deepForest = vec3(0.036, 0.175, 0.036);
+        vec3 richEmerald = vec3(0.085, 0.325, 0.058);
+        vec3 vibrantMeadow = vec3(0.195, 0.495, 0.088);
+        vec3 sunlitLime = vec3(0.385, 0.625, 0.105);
+        vec3 grassHigh = vec3(0.42, 0.56, 0.13);
 
         float toneWave = clamp(nBroad * 0.52 + nMacro * 0.36 + nMicro * 0.12, 0.0, 1.0);
         float deepShadeZone = smoothstep(0.52, 0.18, toneWave);
@@ -370,33 +370,33 @@ export function createTerrainMaterial(
         float highFactor = smoothstep(260.0, 490.0, alt);
         grassBiome = mix(grassBiome, grassHigh, highFactor * 0.55);
 
-        vec3 grassCol = mix(grassBiome, turfSample * (0.58 + 0.88 * toneWave), 0.46);
+        vec3 grassCol = mix(grassBiome, turfSample * (0.62 + 0.86 * toneWave), 0.54);
         grassCol *= 0.86 + 0.28 * nMicro;
 
         // Alpine snow dusting on high peaks
         float alpineSnowMask = smoothstep(540.0, 660.0, alt + (nMacro - 0.5) * 65.0) * smoothstep(0.62, 0.84, upDot);
         grassCol = mix(grassCol, vec3(0.84, 0.90, 0.94), alpineSnowMask * 0.86);
 
-        // Weathered coastal granite/slate cliffs
+        // Cool weathered coastal grey granite cliffs
         vec3 cliffNorm = wNorm;
         float sunFace = clamp(dot(cliffNorm, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
         float heightGrad = smoothstep(-20.0, 240.0, alt);
-        float subtleGrain = (nMacro - 0.5) * 0.14 + (nMicro - 0.5) * 0.05;
-        vec3 rockTexSoft = sampleTriplanar(uRockTex, vWorldPos, cliffNorm, 0.022);
+        float subtleGrain = (nMacro - 0.5) * 0.16 + (nMicro - 0.5) * 0.06;
+        vec3 rockTexSoft = sampleTriplanar(uRockTex, vWorldPos, cliffNorm, 0.024);
         float softTexLuma = dot(rockTexSoft, vec3(0.3, 0.59, 0.11));
 
-        vec3 rockBaseSlate = vec3(0.055, 0.068, 0.078);
-        vec3 rockMidSlate = vec3(0.125, 0.132, 0.128);
-        vec3 rockSunGranite = vec3(0.195, 0.198, 0.185);
-        vec3 coastalMoss = vec3(0.055, 0.155, 0.058);
+        vec3 rockBaseSlate = vec3(0.088, 0.098, 0.112);
+        vec3 rockMidSlate = vec3(0.188, 0.200, 0.215);
+        vec3 rockSunGranite = vec3(0.325, 0.342, 0.365);
+        vec3 coastalMoss = vec3(0.065, 0.165, 0.052);
 
-        vec3 rockCol = mix(rockBaseSlate, rockMidSlate, clamp(heightGrad * 0.68 + 0.22 + subtleGrain, 0.0, 1.0));
-        rockCol = mix(rockCol, rockSunGranite, smoothstep(0.38, 0.90, sunFace) * 0.55);
-        float rockMossMask = smoothstep(0.42, 0.74, upDot) * smoothstep(0.32, 0.75, nMacro) * smoothstep(4.0, 48.0, alt);
-        rockCol = mix(rockCol, coastalMoss, rockMossMask * 0.58);
-        float wetRockDarken = 1.0 - smoothstep(-6.0, 28.0, alt);
-        rockCol *= mix(1.0, 0.62, wetRockDarken * 0.85);
-        rockCol *= mix(1.0, 0.86 + softTexLuma * 0.28, 0.26);
+        vec3 rockCol = mix(rockBaseSlate, rockMidSlate, clamp(heightGrad * 0.65 + 0.25 + subtleGrain, 0.0, 1.0));
+        rockCol = mix(rockCol, rockSunGranite, smoothstep(0.36, 0.88, sunFace) * 0.62);
+        float rockMossMask = smoothstep(0.46, 0.76, upDot) * smoothstep(0.36, 0.78, nMacro) * smoothstep(6.0, 48.0, alt);
+        rockCol = mix(rockCol, coastalMoss, rockMossMask * 0.45);
+        float wetRockDarken = 1.0 - smoothstep(-6.0, 26.0, alt);
+        rockCol *= mix(1.0, 0.64, wetRockDarken * 0.82);
+        rockCol *= mix(1.0, 0.78 + softTexLuma * 0.44, 0.38);
 
         // Grass-to-rock cliff transition
         float raggedEdge = (nMicro - 0.5) * 0.10 + (nMacro - 0.5) * 0.06;

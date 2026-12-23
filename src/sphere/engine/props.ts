@@ -143,14 +143,15 @@ export function createSculptedPineGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Faceted angular cliff wedge / coastal sea stack rock geometry with warm-to-slate vertex shading.
+ * Faceted angular coastal granite boulder / sea stack rock geometry with cool weathered
+ * grey-to-silver-granite vertex shading (zero warm brown/tan tint).
  */
 export function createAngularRockGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.DodecahedronGeometry(1.0, 0).toNonIndexed();
+  const geo = new THREE.IcosahedronGeometry(1.0, 1).toNonIndexed();
   const pos = geo.attributes.position;
   const rand = mulberry32(7741);
 
-  // Build deterministic vertex offset lookup by quantized position so shared corners stay watertight
+  // Deterministic vertex offset lookup by quantized position so shared corners stay watertight
   const offsets = new Map<string, [number, number, number]>();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -159,123 +160,675 @@ export function createAngularRockGeometry(): THREE.BufferGeometry {
     const key = `${Math.round(x * 100)},${Math.round(y * 100)},${Math.round(z * 100)}`;
     let off = offsets.get(key);
     if (!off) {
-      const sx = 0.85 + rand() * 0.45;
-      const sy = y > 0 ? 0.95 + rand() * 0.55 : 0.68 + rand() * 0.25;
-      const sz = 0.82 + rand() * 0.45;
+      // Sculpt crisp weathered coastal granite ledges & flattened seated base
+      const crag = 0.84 + rand() * 0.34;
+      const ledge = Math.sin(y * 5.2 + x * 2.4) * 0.08;
+      const sx = crag + ledge;
+      const sy = y > 0 ? 0.78 + rand() * 0.44 : 0.42 + rand() * 0.16;
+      const sz = 0.84 + rand() * 0.34 - ledge * 0.6;
       off = [sx, sy, sz];
       offsets.set(key, off);
     }
-    pos.setXYZ(i, x * off[0], y * off[1] + 0.35, z * off[2]);
+    pos.setXYZ(i, x * off[0], y * off[1] + 0.28, z * off[2]);
   }
   geo.computeVertexNormals();
 
-  return paintGeometryColor(
-    geo,
-    new THREE.Color('#474c54'),
-    new THREE.Color('#9a8973'),
-    -0.55,
-    1.55
-  );
+  // Paint cool weathered granite grey: deep slate base -> pale sunlit silver-grey ridges
+  const nrm = geo.attributes.normal;
+  const cols = new Float32Array(pos.count * 3);
+  const darkCrevice = new THREE.Color('#4a505a');
+  const midGranite = new THREE.Color('#7f8792');
+  const lightGranite = new THREE.Color('#bbc3cc');
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const ny = nrm.getY(i);
+    const hT = clamp((y + 0.35) / 1.55, 0, 1);
+    const upLight = clamp(ny * 0.5 + 0.5, 0, 1);
+    const blend = clamp(hT * 0.62 + upLight * 0.38, 0, 1);
+    if (blend < 0.5) {
+      tmp.copy(darkCrevice).lerp(midGranite, blend * 2);
+    } else {
+      tmp.copy(midGranite).lerp(lightGranite, (blend - 0.5) * 2);
+    }
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 /**
- * Ultra-lightweight 6-blade low-cut stylized meadow grass rosette (only 6 triangles per clump).
- * Vertex normals point strictly straight up along local +Y (radial planet normal once instanced),
- * eliminating dark spiky self-shadows so grass blends seamlessly into rolling hills.
+ * Helper: builds a slender 2-segment gracefully arched grass blade with pure radial +Y normals
+ * so dense meadow clusters blend smoothly into rolling hills without dark spiky self-shadows.
+ */
+function buildArchedGrassBlade(
+  w0: number,
+  w1: number,
+  y1: number,
+  z1: number,
+  y2: number,
+  z2: number,
+  baseOffsetX: number,
+  baseOffsetZ: number,
+  rotY: number,
+  baseColor: THREE.Color,
+  midColor: THREE.Color,
+  tipColor: THREE.Color
+): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const verts = new Float32Array([
+    // Lower quad (2 triangles)
+    -w0, 0, 0,
+     w0, 0, 0,
+     w1, y1, z1,
+
+    -w0, 0, 0,
+     w1, y1, z1,
+    -w1, y1, z1,
+
+    // Graceful tapered arched tip (1 triangle)
+    -w1, y1, z1,
+     w1, y1, z1,
+     0,  y2, z2,
+  ]);
+
+  const radialNormals = new Float32Array(27);
+  for (let i = 0; i < 9; i++) {
+    radialNormals[i * 3] = 0;
+    radialNormals[i * 3 + 1] = 1;
+    radialNormals[i * 3 + 2] = 0;
+  }
+
+  const cols = new Float32Array(27);
+  const vertColors = [
+    baseColor, baseColor, midColor,
+    baseColor, midColor, midColor,
+    midColor, midColor, tipColor,
+  ];
+  for (let i = 0; i < 9; i++) {
+    cols[i * 3] = vertColors[i].r;
+    cols[i * 3 + 1] = vertColors[i].g;
+    cols[i * 3 + 2] = vertColors[i].b;
+  }
+
+  g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(radialNormals, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  g.rotateY(rotY);
+  g.translate(baseOffsetX, 0, baseOffsetZ);
+
+  // Re-assert pure radial +Y normal after Y-rotation
+  const nAttr = g.attributes.normal as THREE.BufferAttribute;
+  for (let v = 0; v < nAttr.count; v++) {
+    nAttr.setXYZ(v, 0, 1, 0);
+  }
+  return g;
+}
+
+/**
+ * Natural 9-blade fine arched meadow grass clump (27 triangles per tuft).
+ * Replaces wide triangular starbursts with slender, organically curved multi-height blades
+ * in velvety root-to-sunlit-meadow green tones.
  */
 export function createGrassTuftGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const bladeCount = 6;
+  const rand = mulberry32(3191);
 
-  // Match terrain emerald base green at root -> sunlit meadow green at blade tips
-  const baseGreen = new THREE.Color('#225418');
-  const tipSunGreen = new THREE.Color('#96dc3a');
+  const rootGreen = new THREE.Color('#1d4b14');
+  const midGreen = new THREE.Color('#448522');
+  const tipSunGreen = new THREE.Color('#86be34');
+  const bladeCount = 9;
 
   for (let i = 0; i < bladeCount; i++) {
-    const ang = (i / bladeCount) * Math.PI * 2 + (i % 2) * 0.24;
-    const isOuter = i % 2 === 0;
-    const h = isOuter ? 0.40 + (i % 3) * 0.055 : 0.54 + (i % 2) * 0.065;
-    const lean = isOuter ? 0.64 : 0.34;
-    const w = isOuter ? 0.42 : 0.34;
-    const baseOffset = isOuter ? 0.18 : 0.07;
+    const isOuter = i < 6;
+    const ang =
+      (isOuter ? (i / 6) * Math.PI * 2 : ((i - 6) / 3) * Math.PI * 2 + 0.52) +
+      (rand() - 0.5) * 0.42;
+    const radius = isOuter ? 0.08 + rand() * 0.14 : rand() * 0.06;
+    const ox = Math.cos(ang) * radius;
+    const oz = Math.sin(ang) * radius;
 
-    const g = new THREE.BufferGeometry();
-    const verts = new Float32Array([
-      -w, 0, baseOffset,
-       w, 0, baseOffset,
-       0, h, baseOffset + lean,
-    ]);
-    // Pure outward radial normals (local +Y maps directly to unitDir from planet center)
-    const radialNormals = new Float32Array([
-      0, 1, 0,
-      0, 1, 0,
-      0, 1, 0,
-    ]);
-    g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(radialNormals, 3));
-    g.rotateY(ang);
-    // Re-assert pure radial +Y normal after Y-rotation
-    const nAttr = g.attributes.normal as THREE.BufferAttribute;
-    for (let v = 0; v < nAttr.count; v++) {
-      nAttr.setXYZ(v, 0, 1, 0);
-    }
-    parts.push(paintGeometryColor(g, baseGreen, tipSunGreen, 0, h));
+    const h = isOuter ? 0.28 + rand() * 0.17 : 0.38 + rand() * 0.18;
+    const lean = isOuter ? 0.18 + rand() * 0.15 : 0.10 + rand() * 0.10;
+    const w0 = 0.048 + rand() * 0.026;
+    const w1 = w0 * 0.56;
+
+    const tipTint = tipSunGreen.clone().offsetHSL((rand() - 0.5) * 0.025, 0, (rand() - 0.5) * 0.07);
+    const midTint = midGreen.clone().offsetHSL((rand() - 0.5) * 0.02, 0, (rand() - 0.5) * 0.05);
+
+    parts.push(
+      buildArchedGrassBlade(
+        w0,
+        w1,
+        h * 0.54,
+        lean * 0.40,
+        h,
+        lean,
+        ox,
+        oz,
+        ang + (rand() - 0.5) * 0.35,
+        rootGreen,
+        midTint,
+        tipTint
+      )
+    );
   }
 
   return mergeVertexColorGeometries(parts);
 }
 
 /**
- * Sleek arched single-blade grass geometry (3 triangles, 2 curved segments) for Grass 2 interior plateaus.
- * Gentle outward arch makes individual blades read cleanly from both high orbital views and ground level,
- * with pure outward +Y radial normals so blades blend smoothly without harsh self-shadows.
+ * Fine 4-blade slender meadow wisp (12 triangles per instance) for lush interior green plateaus.
+ * Slender arched blades blend cleanly with the velvety meadow ground texture from RTS altitude
+ * and close-up ground views alike.
  */
 export function createSingleBladeGrassGeometry(): THREE.BufferGeometry {
-  const baseGreen = new THREE.Color('#1f5016');
-  const tipSunGreen = new THREE.Color('#9ce03e');
+  const parts: THREE.BufferGeometry[] = [];
+  const rand = mulberry32(5209);
 
-  const w0 = 0.145;
-  const w1 = 0.095;
-  const y1 = 0.40;
-  const z1 = 0.22;
-  const y2 = 0.72;
-  const z2 = 0.56;
+  const rootGreen = new THREE.Color('#1e4e15');
+  const midGreen = new THREE.Color('#478924');
+  const tipSunGreen = new THREE.Color('#8ac236');
 
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2 + (rand() - 0.5) * 0.65;
+    const rad = 0.03 + rand() * 0.08;
+    const h = 0.26 + rand() * 0.20;
+    const lean = 0.12 + rand() * 0.14;
+    const w0 = 0.042 + rand() * 0.020;
+    const w1 = w0 * 0.55;
+    const tipTint = tipSunGreen.clone().offsetHSL((rand() - 0.5) * 0.025, 0, (rand() - 0.5) * 0.06);
+
+    parts.push(
+      buildArchedGrassBlade(
+        w0,
+        w1,
+        h * 0.55,
+        lean * 0.42,
+        h,
+        lean,
+        Math.cos(ang) * rad,
+        Math.sin(ang) * rad,
+        ang,
+        rootGreen,
+        midGreen,
+        tipTint
+      )
+    );
+  }
+
+  return mergeVertexColorGeometries(parts);
+}
+
+/**
+ * Lush organic multi-lobed leafy shrub / hedgerow bush grounded at y = 0.
+ * Built from overlapping sculpted low-poly foliage domes with deep shaded interior
+ * and warm sunlit outer leaf tips to frame forests, boulders, and village paths.
+ */
+export function createMeadowBushGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const rand = mulberry32(6817);
+
+  const lobes = [
+    { x: 0.0, y: 0.34, z: 0.0, rx: 0.52, ry: 0.42, rz: 0.50 },
+    { x: 0.36, y: 0.26, z: 0.14, rx: 0.38, ry: 0.32, rz: 0.36 },
+    { x: -0.34, y: 0.28, z: 0.18, rx: 0.36, ry: 0.30, rz: 0.35 },
+    { x: 0.12, y: 0.25, z: -0.34, rx: 0.38, ry: 0.30, rz: 0.36 },
+    { x: -0.24, y: 0.24, z: -0.26, rx: 0.33, ry: 0.28, rz: 0.34 },
+    { x: 0.16, y: 0.48, z: 0.04, rx: 0.34, ry: 0.28, rz: 0.32 },
+    { x: -0.14, y: 0.44, z: -0.08, rx: 0.30, ry: 0.26, rz: 0.30 },
+  ];
+
+  const deepLeaf = new THREE.Color('#163b14');
+  const midLeaf = new THREE.Color('#2d6b1c');
+  const sunLeaf = new THREE.Color('#6db030');
+  const tmp = new THREE.Color();
+
+  for (const lobe of lobes) {
+    const puff = new THREE.IcosahedronGeometry(1.0, 1).toNonIndexed();
+    const pos = puff.attributes.position;
+    const offsets = new Map<string, number>();
+
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const key = `${Math.round(vx * 50)},${Math.round(vy * 50)},${Math.round(vz * 50)}`;
+      let jitter = offsets.get(key);
+      if (jitter === undefined) {
+        jitter = 0.84 + rand() * 0.32;
+        offsets.set(key, jitter);
+      }
+      const px = vx * lobe.rx * jitter + lobe.x;
+      const py = Math.max(0.01, vy * lobe.ry * jitter + lobe.y);
+      const pz = vz * lobe.rz * jitter + lobe.z;
+      pos.setXYZ(i, px, py, pz);
+    }
+    puff.computeVertexNormals();
+
+    const nrm = puff.attributes.normal;
+    const cols = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const py = pos.getY(i);
+      const px = pos.getX(i);
+      const pz = pos.getZ(i);
+      const ny = nrm.getY(i);
+      const rad = Math.hypot(px, pz);
+      const t = clamp((py / 0.78) * 0.56 + (ny * 0.5 + 0.5) * 0.32 + rad * 0.14, 0, 1);
+      if (t < 0.48) {
+        tmp.copy(deepLeaf).lerp(midLeaf, t / 0.48);
+      } else {
+        tmp.copy(midLeaf).lerp(sunLeaf, (t - 0.48) / 0.52);
+      }
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+    puff.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    parts.push(puff);
+  }
+
+  return mergeVertexColorGeometries(parts);
+}
+
+/**
+ * Gentle wind-swaying bush material with vertex colors and seasonal snow dusting.
+ */
+export function createWindBushMaterial(): {
+  material: THREE.MeshStandardMaterial;
+  uTime: { value: number };
+  uWindStrength: { value: number };
+  uSnowCover: { value: number };
+} {
+  const uTime = { value: 0 };
+  const uWindStrength = { value: 1.0 };
+  const uSnowCover = { value: 0.0 };
+
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.88,
+    metalness: 0.02,
+    flatShading: true,
+  });
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uTime;
+    shader.uniforms.uWindStrength = uWindStrength;
+    shader.uniforms.uSnowCover = uSnowCover;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        uniform float uWindStrength;
+        varying float vBushTop;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float bSway = clamp(position.y / 0.75, 0.0, 1.0);
+        vBushTop = bSway;
+        vec3 bInst = vec3(0.0);
+        #ifdef USE_INSTANCING
+          bInst = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        #endif
+        float bPhase = dot(bInst, vec3(0.14, 0.11, 0.17)) + uTime * (1.8 + uWindStrength * 0.35);
+        float bAmp = bSway * bSway * (0.045 + 0.03 * uWindStrength);
+        transformed.x += sin(bPhase + position.z * 1.4) * bAmp;
+        transformed.z += cos(bPhase * 0.85 + position.x * 1.4) * bAmp;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uSnowCover;
+        varying float vBushTop;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        if (uSnowCover > 0.005) {
+          float frost = clamp(uSnowCover * smoothstep(0.25, 0.95, vBushTop) * 0.78, 0.0, 0.78);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.84, 0.90), frost);
+        }`
+      );
+  };
+  material.customProgramCacheKey = () => 'terrasphere-wind-bush-v1';
+  return { material, uTime, uWindStrength, uSnowCover };
+}
+
+/**
+ * Paired wildflower cluster geometry: slender green stems + basal leaves in `stemGeometry`,
+ * and matching delicate cupped meadow blossoms in `bloomGeometry` (pure bright white with subtle
+ * warm centers so per-instance colors tint each cluster into daisies, buttercups, or bluebells
+ * while stems remain lush green).
+ */
+export function createWildflowerClusterGeometries(): {
+  stemGeometry: THREE.BufferGeometry;
+  bloomGeometry: THREE.BufferGeometry;
+} {
+  const stemParts: THREE.BufferGeometry[] = [];
+  const bloomParts: THREE.BufferGeometry[] = [];
+
+  const stemRoot = new THREE.Color('#235418');
+  const stemTop = new THREE.Color('#4f8f26');
+  const petalOuter = new THREE.Color('#ffffff');
+  const petalCenter = new THREE.Color('#f6e49e');
+
+  const specs = [
+    { ox: 0.0, oz: 0.0, h: 0.44, leanX: 0.04, leanZ: 0.03, r: 0.11 },
+    { ox: 0.15, oz: 0.10, h: 0.36, leanX: 0.07, leanZ: 0.05, r: 0.095 },
+    { ox: -0.14, oz: 0.11, h: 0.39, leanX: -0.06, leanZ: 0.06, r: 0.10 },
+    { ox: 0.04, oz: -0.15, h: 0.33, leanX: 0.02, leanZ: -0.07, r: 0.09 },
+  ];
+
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    // Slender green stem
+    const stem = new THREE.CylinderGeometry(0.012, 0.018, s.h, 4, 1);
+    stem.translate(0, s.h * 0.5, 0);
+    // Gentle lean toward bloom tip
+    const sp = stem.attributes.position;
+    for (let v = 0; v < sp.count; v++) {
+      const t = clamp(sp.getY(v) / s.h, 0, 1);
+      sp.setXYZ(v, sp.getX(v) + s.ox + s.leanX * t, sp.getY(v), sp.getZ(v) + s.oz + s.leanZ * t);
+    }
+    stem.computeVertexNormals();
+    stemParts.push(paintGeometryColor(stem, stemRoot, stemTop, 0, s.h));
+
+    // Tiny basal leaf tucked at the stem root
+    const leafAng = i * 1.6 + 0.4;
+    stemParts.push(
+      buildArchedGrassBlade(
+        0.034,
+        0.02,
+        0.10,
+        0.07,
+        0.18,
+        0.15,
+        s.ox,
+        s.oz,
+        leafAng,
+        stemRoot,
+        stemTop,
+        stemTop
+      )
+    );
+
+    // 5-petal cupped meadow blossom head perched at stem tip
+    const tipX = s.ox + s.leanX;
+    const tipY = s.h;
+    const tipZ = s.oz + s.leanZ;
+    const petals = 5;
+    const verts: number[] = [];
+    const norms: number[] = [];
+    const cols: number[] = [];
+
+    for (let p = 0; p < petals; p++) {
+      const a0 = (p / petals) * Math.PI * 2 + i * 0.45;
+      const a1 = ((p + 0.5) / petals) * Math.PI * 2 + i * 0.45;
+      const a2 = ((p + 1.0) / petals) * Math.PI * 2 + i * 0.45;
+      const rMid = s.r * 1.15;
+      const rEdge = s.r * 0.62;
+      const cupLift = s.r * 0.34;
+
+      // Two triangles forming a pointed rounded petal radiating from center
+      const cx = tipX;
+      const cy = tipY;
+      const cz = tipZ;
+
+      const p1x = tipX + Math.cos(a0) * rEdge;
+      const p1y = tipY + cupLift * 0.45;
+      const p1z = tipZ + Math.sin(a0) * rEdge;
+
+      const pTipX = tipX + Math.cos(a1) * rMid;
+      const pTipY = tipY + cupLift;
+      const pTipZ = tipZ + Math.sin(a1) * rMid;
+
+      const p2x = tipX + Math.cos(a2) * rEdge;
+      const p2y = tipY + cupLift * 0.45;
+      const p2z = tipZ + Math.sin(a2) * rEdge;
+
+      verts.push(cx, cy, cz, p1x, p1y, p1z, pTipX, pTipY, pTipZ);
+      verts.push(cx, cy, cz, pTipX, pTipY, pTipZ, p2x, p2y, p2z);
+
+      for (let k = 0; k < 6; k++) {
+        norms.push(0, 1, 0);
+      }
+      const cList = [petalCenter, petalOuter, petalOuter, petalCenter, petalOuter, petalOuter];
+      for (const c of cList) {
+        cols.push(c.r, c.g, c.b);
+      }
+    }
+
+    const head = new THREE.BufferGeometry();
+    head.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    head.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
+    head.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    bloomParts.push(head);
+  }
+
+  return {
+    stemGeometry: mergeVertexColorGeometries(stemParts),
+    bloomGeometry: mergeVertexColorGeometries(bloomParts),
+  };
+}
+
+/**
+ * Shared wind sway material for wildflower stems & blossoms so both layers sway in exact unison.
+ */
+export function createWindFlowerMaterial(): {
+  material: THREE.MeshStandardMaterial;
+  uTime: { value: number };
+  uWindStrength: { value: number };
+  uSnowCover: { value: number };
+} {
+  const uTime = { value: 0 };
+  const uWindStrength = { value: 1.0 };
+  const uSnowCover = { value: 0.0 };
+
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.78,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uTime;
+    shader.uniforms.uWindStrength = uWindStrength;
+    shader.uniforms.uSnowCover = uSnowCover;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        uniform float uWindStrength;
+        varying vec3 vFlowerRadialNormal;
+        varying float vFlowerTip;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float fSway = clamp(position.y / 0.45, 0.0, 1.15);
+        vFlowerTip = fSway;
+        #ifdef USE_INSTANCING
+          vec3 fInst = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+          vec3 fWorldRadial = normalize(fInst);
+          float fWave = fInst.x * 0.068 + fInst.z * 0.056 + fInst.y * 0.044;
+        #else
+          vec3 fWorldRadial = normalize(position);
+          float fWave = 0.0;
+        #endif
+        vFlowerRadialNormal = normalize((viewMatrix * modelMatrix * vec4(fWorldRadial, 0.0)).xyz);
+        float fGust = (sin(uTime * 2.25 + fWave) * 0.14 + sin(uTime * 3.85 + fWave * 1.65) * 0.05) * uWindStrength;
+        float fCross = cos(uTime * 1.80 + fWave * 0.90) * 0.08 * uWindStrength;
+        float fBend = fSway * fSway;
+        transformed.x += fGust * fBend;
+        transformed.z += fCross * fBend;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uSnowCover;
+        varying vec3 vFlowerRadialNormal;
+        varying float vFlowerTip;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        if (uSnowCover > 0.005) {
+          float frost = clamp(uSnowCover * (0.4 + 0.4 * vFlowerTip), 0.0, 0.78);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.68, 0.76, 0.84), frost);
+        }`
+      )
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        normal = normalize(vFlowerRadialNormal);`
+      );
+  };
+  material.customProgramCacheKey = () => 'terrasphere-wind-flower-v1';
+  return { material, uTime, uWindStrength, uSnowCover };
+}
+
+/**
+ * Glossy obsidian-charcoal crow / raven body geometry facing +Z (up along +Y).
+ * Designed to pair with createSphereCrowWingGeometry(1) & (-1) for curved-planet flocks.
+ */
+export function createSphereCrowBodyGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const obsidian = new THREE.Color('#13161e');
+  const slateSheen = new THREE.Color('#252d3e');
+  const beakDark = new THREE.Color('#0c0e14');
+
+  // Streamlined torso
+  const torso = new THREE.SphereGeometry(0.20, 7, 5);
+  torso.scale(0.86, 0.74, 1.95);
+  parts.push(paintGeometryColor(torso, obsidian, slateSheen, -0.15, 0.18));
+
+  // Head
+  const head = new THREE.SphereGeometry(0.135, 6, 5);
+  head.scale(0.92, 0.90, 1.12);
+  head.translate(0, 0.075, 0.36);
+  parts.push(paintGeometryColor(head, obsidian, slateSheen, -0.05, 0.22));
+
+  // Sharp curved raven beak
+  const beak = new THREE.ConeGeometry(0.052, 0.24, 4);
+  beak.rotateX(Math.PI * 0.54);
+  beak.translate(0, 0.045, 0.54);
+  parts.push(paintGeometryColor(beak, beakDark, beakDark, -0.1, 0.2));
+
+  // Fanned wedge tail
+  const tail = new THREE.BoxGeometry(0.24, 0.032, 0.36);
+  tail.rotateX(-0.08);
+  tail.translate(0, 0.015, -0.44);
+  parts.push(paintGeometryColor(tail, obsidian, slateSheen, -0.05, 0.08));
+
+  return mergeVertexColorGeometries(parts);
+}
+
+/**
+ * Swept feathered crow wing geometry pivoted at the shoulder (x = 0) so local Z rotation
+ * drives smooth wingbeats & outstretched glides.
+ * @param side 1 for right wing (+X), -1 for left wing (-X)
+ */
+export function createSphereCrowWingGeometry(side: 1 | -1): THREE.BufferGeometry {
+  const s = side;
   const g = new THREE.BufferGeometry();
   const verts = new Float32Array([
-    // Lower blade quad (2 triangles)
-    -w0, 0,  0,
-     w0, 0,  0,
-     w1, y1, z1,
+    // Inner broad wing panel (shoulder -> elbow)
+    0, 0.02, 0.14,
+    0, 0.01, -0.18,
+    s * 0.50, 0.05, 0.08,
 
-    -w0, 0,  0,
-     w1, y1, z1,
-    -w1, y1, z1,
+    0, 0.01, -0.18,
+    s * 0.46, 0.02, -0.22,
+    s * 0.50, 0.05, 0.08,
 
-    // Pointed arched tip (1 triangle)
-    -w1, y1, z1,
-     w1, y1, z1,
-     0,  y2, z2,
+    // Swept outer primary feather tip
+    s * 0.50, 0.05, 0.08,
+    s * 0.46, 0.02, -0.22,
+    s * 1.02, -0.02, -0.14,
   ]);
 
-  const radialNormals = new Float32Array([
-    0, 1, 0,
-    0, 1, 0,
-    0, 1, 0,
+  const gNon = new THREE.BufferGeometry();
+  gNon.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  gNon.computeVertexNormals();
+  g.dispose();
 
-    0, 1, 0,
-    0, 1, 0,
-    0, 1, 0,
-
-    0, 1, 0,
-    0, 1, 0,
-    0, 1, 0,
-  ]);
-
-  g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(radialNormals, 3));
-  return paintGeometryColor(g, baseGreen, tipSunGreen, 0, y2);
+  return paintGeometryColor(
+    gNon,
+    new THREE.Color('#12151d'),
+    new THREE.Color('#273042'),
+    -0.06,
+    0.08
+  );
 }
+
+/**
+ * Layered low-lying ground mist geometry for subtle drifting fog among pine groves.
+ * Combines two gently offset horizontal & low-angled cloud planes so mist reads softly
+ * from both top-down RTS angles and low horizon/first-person views.
+ */
+export function createTreeMistGeometry(): THREE.BufferGeometry {
+  const p1 = new THREE.PlaneGeometry(1.0, 1.0, 1, 1);
+  p1.rotateX(-Math.PI / 2);
+
+  const p2 = new THREE.PlaneGeometry(0.86, 0.86, 1, 1);
+  p2.rotateX(-Math.PI / 2 + 0.18);
+  p2.rotateY(0.85);
+  p2.translate(0, 0.12, 0);
+
+  const geos = [p1.toNonIndexed(), p2.toNonIndexed()];
+  p1.dispose();
+  p2.dispose();
+
+  let total = 0;
+  for (const g of geos) total += g.attributes.position.count;
+
+  const positions = new Float32Array(total * 3);
+  const normals = new Float32Array(total * 3);
+  const uvs = new Float32Array(total * 2);
+
+  let off = 0;
+  for (const g of geos) {
+    const pos = g.attributes.position;
+    const nrm = g.attributes.normal;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const p3 = (off + i) * 3;
+      const p2i = (off + i) * 2;
+      positions[p3] = pos.getX(i);
+      positions[p3 + 1] = pos.getY(i);
+      positions[p3 + 2] = pos.getZ(i);
+      normals[p3] = nrm.getX(i);
+      normals[p3 + 1] = nrm.getY(i);
+      normals[p3 + 2] = nrm.getZ(i);
+      uvs[p2i] = uv.getX(i);
+      uvs[p2i + 1] = uv.getY(i);
+    }
+    off += pos.count;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 
 export const MAX_GRASS_TRAMPLE_POINTS = 24;
 

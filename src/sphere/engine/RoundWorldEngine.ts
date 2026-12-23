@@ -20,8 +20,10 @@ import {
 import {
   createGrassMeadowTexture,
   createRockStrataTexture,
+  createSoftMistWispTexture,
   createTileableNoiseTexture,
 } from './textures';
+import { LivingWorldSystem } from './livingWorld';
 import {
   createGeneralSpriteAtlas,
   GeneralSpriteAtlas,
@@ -65,14 +67,21 @@ import {
 import {
   createAngularRockGeometry,
   createGrassTuftGeometry,
+  createMeadowBushGeometry,
   createMysticShamanSpawnGroup,
   createDormantTreeGroup,
   createSculptedPineGeometry,
   createSingleBladeGrassGeometry,
   createSoftAoDiscTexture,
+  createSphereCrowBodyGeometry,
+  createSphereCrowWingGeometry,
   createStoneHeadGroup,
   createStonePillarGroup,
+  createTreeMistGeometry,
+  createWildflowerClusterGeometries,
   createWildmanGeometry,
+  createWindBushMaterial,
+  createWindFlowerMaterial,
   createWindGrassMaterial,
   createWindPineMaterial,
   MAX_GRASS_TRAMPLE_POINTS,
@@ -108,7 +117,41 @@ const MAX_TREES = 5000;
 const MAX_ROCKS = 4800;
 const MAX_TUFTS = 22000;
 const MAX_GRASS2_BLADES = 42000;
+const MAX_BUSHES = 2200;
+const MAX_FLOWERS = 4200;
+const MAX_CROWS = 28;
+const MAX_TREE_MIST = 180;
 const MAX_WILDMEN = 512;
+
+interface SphereCrowState {
+  mode: 'flying' | 'perched';
+  centerDir: THREE.Vector3;
+  tangentU: THREE.Vector3;
+  tangentV: THREE.Vector3;
+  orbitRadiusRad: number;
+  angle: number;
+  angSpeed: number;
+  altitude: number;
+  flapPhase: number;
+  flapSpeed: number;
+  glidePhase: number;
+  scale: number;
+  perchDir: THREE.Vector3;
+  perchSurfR: number;
+  perchYaw: number;
+}
+
+interface TreeMistWisp {
+  dir: THREE.Vector3;
+  tangentU: THREE.Vector3;
+  tangentV: THREE.Vector3;
+  baseRadius: number;
+  scaleX: number;
+  scaleZ: number;
+  yaw: number;
+  driftSpeed: number;
+  phase: number;
+}
 const BASTION_CAP_ANGLE = Math.PI * 0.36; // Flatter cap keeps tactical rows straighter on the globe
 const TEAM_IDS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 const GENERAL_VARIANT_BY_TEAM: Record<(typeof TEAM_IDS)[number], GeneralSpriteVariant> = {
@@ -349,6 +392,7 @@ export class RoundWorldEngine {
   private sunLight: THREE.DirectionalLight;
   private nightFillLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
+  private hdModeEnabled = true;
 
   private rockTex: THREE.CanvasTexture;
   private grassTex: THREE.CanvasTexture;
@@ -406,19 +450,49 @@ export class RoundWorldEngine {
   private rockAoTex: THREE.CanvasTexture;
   private grassMesh: THREE.InstancedMesh;
   private grass2Mesh: THREE.InstancedMesh;
+  private bushMesh: THREE.InstancedMesh;
+  private flowerStemMesh: THREE.InstancedMesh;
+  private flowerBloomMesh: THREE.InstancedMesh;
+  private crowBodyMesh: THREE.InstancedMesh;
+  private crowLeftWingMesh: THREE.InstancedMesh;
+  private crowRightWingMesh: THREE.InstancedMesh;
+  private treeMistMesh: THREE.InstancedMesh;
+  private treeMistTex: THREE.CanvasTexture;
+  private treeMistMat: THREE.MeshBasicMaterial;
   private wildmanMesh: THREE.InstancedMesh;
   private pineTimeUniform: { value: number };
   private pineWindUniform: { value: number };
   private grassTimeUniform: { value: number };
   private grassWindUniform: { value: number };
   private grassSnowUniform: { value: number };
+  private bushTimeUniform: { value: number };
+  private bushWindUniform: { value: number };
+  private bushSnowUniform: { value: number };
+  private flowerTimeUniform: { value: number };
+  private flowerWindUniform: { value: number };
+  private flowerSnowUniform: { value: number };
   private grassTramplePointsUniform: { value: THREE.Vector4[] };
   private grassTrampleCountUniform: { value: number };
+  private crows: SphereCrowState[] = [];
+  private treeMistWisps: TreeMistWisp[] = [];
+  private livingWorld = new LivingWorldSystem();
+  private dirtyPathChunks = new Set<number>();
+  private pathFlushTimer = 0;
   private lastLightningFlash = 0;
   private _trampleLocalPos = new THREE.Vector3();
   private _aoPos = new THREE.Vector3();
   private _aoScale = new THREE.Vector3();
   private _aoMat = new THREE.Matrix4();
+  private _crowDir = new THREE.Vector3();
+  private _crowFwd = new THREE.Vector3();
+  private _crowRight = new THREE.Vector3();
+  private _crowPos = new THREE.Vector3();
+  private _crowScale = new THREE.Vector3();
+  private _crowBasis = new THREE.Matrix4();
+  private _crowMat = new THREE.Matrix4();
+  private _crowWingMat = new THREE.Matrix4();
+  private _crowBankQuat = new THREE.Quaternion();
+  private _crowQuat = new THREE.Quaternion();
   private landmarkGroup = new THREE.Group();
   private placedObjectsGroup = new THREE.Group();
   private placedObjects: PlacedWorldObject[] = [];
@@ -745,13 +819,99 @@ export class RoundWorldEngine {
     this.grassMesh.count = 0;
     this.planetRoot.add(this.grassMesh);
 
-    // Grass 2: dedicated single-blade instanced mesh for interior green plateaus & lanes
+    // Grass 2: dedicated slender multi-blade meadow wisps for interior green plateaus & lanes
     this.grass2Mesh = new THREE.InstancedMesh(grass2Geo, grassPair.material, MAX_GRASS2_BLADES);
     this.grass2Mesh.castShadow = false;
     this.grass2Mesh.receiveShadow = true;
     this.grass2Mesh.frustumCulled = false;
     this.grass2Mesh.count = 0;
     this.planetRoot.add(this.grass2Mesh);
+
+    // Leafy meadow & forest-edge bushes
+    const bushGeo = createMeadowBushGeometry();
+    const bushPair = createWindBushMaterial();
+    this.bushTimeUniform = bushPair.uTime;
+    this.bushWindUniform = bushPair.uWindStrength;
+    this.bushSnowUniform = bushPair.uSnowCover;
+    this.bushMesh = new THREE.InstancedMesh(bushGeo, bushPair.material, MAX_BUSHES);
+    this.bushMesh.castShadow = !this.isSoftwareGl;
+    this.bushMesh.receiveShadow = true;
+    this.bushMesh.frustumCulled = false;
+    this.bushMesh.count = 0;
+    this.planetRoot.add(this.bushMesh);
+
+    // Meadow wildflower clusters (paired green stems + vividly tinted blossoms swaying in unison)
+    const { stemGeometry: flowerStemGeo, bloomGeometry: flowerBloomGeo } =
+      createWildflowerClusterGeometries();
+    const flowerPair = createWindFlowerMaterial();
+    this.flowerTimeUniform = flowerPair.uTime;
+    this.flowerWindUniform = flowerPair.uWindStrength;
+    this.flowerSnowUniform = flowerPair.uSnowCover;
+    this.flowerStemMesh = new THREE.InstancedMesh(flowerStemGeo, flowerPair.material, MAX_FLOWERS);
+    this.flowerStemMesh.castShadow = false;
+    this.flowerStemMesh.receiveShadow = true;
+    this.flowerStemMesh.frustumCulled = false;
+    this.flowerStemMesh.count = 0;
+    this.planetRoot.add(this.flowerStemMesh);
+
+    this.flowerBloomMesh = new THREE.InstancedMesh(flowerBloomGeo, flowerPair.material, MAX_FLOWERS);
+    this.flowerBloomMesh.castShadow = false;
+    this.flowerBloomMesh.receiveShadow = true;
+    this.flowerBloomMesh.frustumCulled = false;
+    this.flowerBloomMesh.count = 0;
+    this.planetRoot.add(this.flowerBloomMesh);
+
+    // Animated dark crows soaring over groves & perched on pines/boulders
+    const crowBodyGeo = createSphereCrowBodyGeometry();
+    const crowLeftGeo = createSphereCrowWingGeometry(-1);
+    const crowRightGeo = createSphereCrowWingGeometry(1);
+    const crowMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.48,
+      metalness: 0.14,
+      side: THREE.DoubleSide,
+    });
+    this.crowBodyMesh = new THREE.InstancedMesh(crowBodyGeo, crowMat, MAX_CROWS);
+    this.crowBodyMesh.castShadow = !this.isSoftwareGl;
+    this.crowBodyMesh.receiveShadow = false;
+    this.crowBodyMesh.frustumCulled = false;
+    this.crowBodyMesh.count = 0;
+    this.planetRoot.add(this.crowBodyMesh);
+
+    this.crowLeftWingMesh = new THREE.InstancedMesh(crowLeftGeo, crowMat, MAX_CROWS);
+    this.crowLeftWingMesh.castShadow = !this.isSoftwareGl;
+    this.crowLeftWingMesh.receiveShadow = false;
+    this.crowLeftWingMesh.frustumCulled = false;
+    this.crowLeftWingMesh.count = 0;
+    this.planetRoot.add(this.crowLeftWingMesh);
+
+    this.crowRightWingMesh = new THREE.InstancedMesh(crowRightGeo, crowMat, MAX_CROWS);
+    this.crowRightWingMesh.castShadow = !this.isSoftwareGl;
+    this.crowRightWingMesh.receiveShadow = false;
+    this.crowRightWingMesh.frustumCulled = false;
+    this.crowRightWingMesh.count = 0;
+    this.planetRoot.add(this.crowRightWingMesh);
+
+    // Occasional ~10% low-lying translucent mist drifting softly among pine trees
+    const treeMistGeo = createTreeMistGeometry();
+    this.treeMistTex = createSoftMistWispTexture();
+    this.treeMistMat = new THREE.MeshBasicMaterial({
+      map: this.treeMistTex,
+      color: new THREE.Color('#e2eff6'),
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.treeMistMesh = new THREE.InstancedMesh(treeMistGeo, this.treeMistMat, MAX_TREE_MIST);
+    this.treeMistMesh.castShadow = false;
+    this.treeMistMesh.receiveShadow = false;
+    this.treeMistMesh.frustumCulled = false;
+    this.treeMistMesh.renderOrder = 2;
+    this.treeMistMesh.visible = false;
+    this.treeMistMesh.count = 0;
+    this.planetRoot.add(this.treeMistMesh);
+    this.planetRoot.add(this.livingWorld.root);
 
     const wildmanGeo = createWildmanGeometry();
     const wildmanMat = new THREE.MeshStandardMaterial({
@@ -1208,6 +1368,44 @@ export class RoundWorldEngine {
     const c = hArr[y1 * FACE_N + x0];
     const d = hArr[y1 * FACE_N + x1];
     return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+  }
+
+  /**
+   * Samples the exact rendered mesh surface elevation for a quad using the same
+   * faceRenderHeights buffer and adaptive diagonal triangulation as syncPlanetChunks,
+   * eliminating bilinear-vs-triangle sag on steep cliff edges dropping into the ocean.
+   */
+  private sampleFaceRenderedTriangle(face: number, u01: number, v01: number): number {
+    const hArr = this.faceRenderHeights[face] ?? this.faceHeights[face];
+    const fx = clamp(u01, 0, 1) * (FACE_N - 1);
+    const fy = clamp(v01, 0, 1) * (FACE_N - 1);
+    const x0 = Math.min(FACE_N - 2, Math.floor(fx));
+    const y0 = Math.min(FACE_N - 2, Math.floor(fy));
+    const x1 = x0 + 1;
+    const y1 = y0 + 1;
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const hA = hArr[y0 * FACE_N + x0];
+    const hB = hArr[y0 * FACE_N + x1];
+    const hC = hArr[y1 * FACE_N + x0];
+    const hD = hArr[y1 * FACE_N + x1];
+    const diffBC = Math.abs(hB - hC);
+    const diffAD = Math.abs(hA - hD);
+    const stride = CHUNK_N - 1;
+    const lx = x0 % stride;
+    const ly = y0 % stride;
+    const useBC =
+      Math.abs(diffBC - diffAD) > 0.5 ? diffBC < diffAD : (lx + ly) % 2 === 0;
+    if (useBC) {
+      if (tx + ty <= 1) {
+        return hA + (hB - hA) * tx + (hC - hA) * ty;
+      }
+      return hD + (hC - hD) * (1 - tx) + (hB - hD) * (1 - ty);
+    }
+    if (tx >= ty) {
+      return hA + (hB - hA) * tx + (hD - hB) * ty;
+    }
+    return hA + (hD - hC) * tx + (hC - hA) * ty;
   }
 
   private updateOctahedralDepthTexture(): void {
@@ -2005,6 +2203,8 @@ export class RoundWorldEngine {
     };
 
     let treeCount = 0;
+    const pineSpots: { dir: THREE.Vector3; surfR: number; topHeight: number }[] = [];
+    const rockSpots: { dir: THREE.Vector3; surfR: number }[] = [];
     const placePine = (pDir: THREE.Vector3, scaleVal: number, yaw: number, minElev = 10): boolean => {
       if (treeCount >= MAX_TREES) return false;
       const lk = unitDirToFaceUV(pDir.x, pDir.y, pDir.z);
@@ -2017,9 +2217,10 @@ export class RoundWorldEngine {
       this._rotY.setFromAxisAngle(this._up, yaw);
       this._quat.multiply(this._rotY);
 
+      const yScale = scaleVal * (0.92 + rand() * 0.22);
       this._scale.set(
         scaleVal * (0.92 + rand() * 0.16),
-        scaleVal * (0.92 + rand() * 0.22),
+        yScale,
         scaleVal * (0.92 + rand() * 0.16)
       );
       this._mat4.compose(this._v1, this._quat, this._scale);
@@ -2027,6 +2228,9 @@ export class RoundWorldEngine {
 
       this._color.setHSL(0.28 + (rand() - 0.5) * 0.06, 0.46 + rand() * 0.18, 0.82 + rand() * 0.24);
       this.pineMesh.setColorAt(treeCount, this._color);
+      if (pineSpots.length < 360) {
+        pineSpots.push({ dir: pDir.clone(), surfR, topHeight: yScale * 4.35 });
+      }
       treeCount++;
       return true;
     };
@@ -2143,9 +2347,12 @@ export class RoundWorldEngine {
         this._aoMat.compose(this._aoPos, this._quat, this._aoScale);
         this.rockAoMesh.setMatrixAt(rockCount, this._aoMat);
 
-        const warm = 0.84 + rand() * 0.26;
-        this._color.setRGB(warm, warm * 0.95, warm * 0.89);
+        const granite = 0.84 + rand() * 0.26;
+        this._color.setRGB(granite * 0.96, granite * 0.98, granite * 1.02);
         this.rockMesh.setColorAt(rockCount, this._color);
+        if (rockSpots.length < 220 && jH > 8) {
+          rockSpots.push({ dir: dir.clone(), surfR: surfR + this._scale.y * 1.1 });
+        }
         rockCount++;
       }
 
@@ -2236,20 +2443,20 @@ export class RoundWorldEngine {
         this._rotY.setFromAxisAngle(this._up, rand() * Math.PI * 2);
         this._quat.multiply(this._rotY);
 
-        const gs = (0.96 + rand() * 0.54) * propScale;
+        const gs = (0.76 + rand() * 0.44) * propScale;
         this._scale.set(
-          gs * (1.08 + rand() * 0.28),
-          gs * (0.62 + rand() * 0.28),
-          gs * (1.08 + rand() * 0.28)
+          gs * (0.92 + rand() * 0.26),
+          gs * (0.62 + rand() * 0.30),
+          gs * (0.92 + rand() * 0.26)
         );
         this._mat4.compose(this._v1, this._quat, this._scale);
         this.grassMesh.setMatrixAt(tuftCount, this._mat4);
 
-        const isSunlit = rand() > 0.90;
+        const isSunlit = rand() > 0.84;
         this._color.setHSL(
-          isSunlit ? 0.21 + rand() * 0.03 : 0.27 + (rand() - 0.5) * 0.055,
-          0.48 + rand() * 0.18,
-          0.62 + rand() * 0.24
+          isSunlit ? 0.225 + rand() * 0.028 : 0.268 + (rand() - 0.5) * 0.045,
+          0.42 + rand() * 0.16,
+          0.56 + rand() * 0.20
         );
         this.grassMesh.setColorAt(tuftCount, this._color);
         tuftCount++;
@@ -2300,27 +2507,29 @@ export class RoundWorldEngine {
           this._rotY.setFromAxisAngle(this._up, rand() * Math.PI * 2);
           this._quat.multiply(this._rotY);
 
-          // Sleek, curved individual grass blades across Grass 2 plateau
-          const gs = (0.80 + rand() * 0.46) * propScale;
+          // Fine, natural arched meadow grass wisps across Grass 2 plateau
+          const gs = (0.68 + rand() * 0.40) * propScale;
           this._scale.set(
-            gs * (0.90 + rand() * 0.32),
-            gs * (0.60 + rand() * 0.36),
-            gs * (0.95 + rand() * 0.38)
+            gs * (0.86 + rand() * 0.28),
+            gs * (0.58 + rand() * 0.34),
+            gs * (0.86 + rand() * 0.28)
           );
           this._mat4.compose(this._v1, this._quat, this._scale);
           this.grass2Mesh.setMatrixAt(grass2Count, this._mat4);
 
-          const isSunlit = rand() > 0.88;
+          const isSunlit = rand() > 0.84;
           this._color.setHSL(
-            isSunlit ? 0.22 + rand() * 0.03 : 0.275 + (rand() - 0.5) * 0.055,
-            0.46 + rand() * 0.20,
-            0.56 + rand() * 0.26
+            isSunlit ? 0.225 + rand() * 0.028 : 0.27 + (rand() - 0.5) * 0.045,
+            0.40 + rand() * 0.18,
+            0.54 + rand() * 0.22
           );
           this.grass2Mesh.setColorAt(grass2Count, this._color);
           grass2Count++;
         }
       }
     }
+
+    this.populateAmbientFoliageAndWildlife(rand, propScale, pineSpots, rockSpots, isNearClearing, autoProps);
 
     this.pineMesh.count = treeCount;
     this.pineMesh.instanceMatrix.needsUpdate = true;
@@ -2428,6 +2637,8 @@ export class RoundWorldEngine {
     let rockCount = 0;
     let tuftCount = 0;
     let grass2Count = 0;
+    const pineSpots: { dir: THREE.Vector3; surfR: number; topHeight: number }[] = [];
+    const rockSpots: { dir: THREE.Vector3; surfR: number }[] = [];
 
     // Scatter sculpted pine trees on lush meadows
     const treeAttempts = Math.min(28000, treeTarget * 6 + 600);
@@ -2470,13 +2681,17 @@ export class RoundWorldEngine {
       this._quat.multiply(this._rotY);
 
       const s = (0.76 + rand() * 0.62) * propScale;
-      this._scale.set(s * (0.9 + rand() * 0.2), s * (0.88 + rand() * 0.34), s * (0.9 + rand() * 0.2));
+      const sy = s * (0.88 + rand() * 0.34);
+      this._scale.set(s * (0.9 + rand() * 0.2), sy, s * (0.9 + rand() * 0.2));
       this._mat4.compose(this._v1, this._quat, this._scale);
       this.pineMesh.setMatrixAt(treeCount, this._mat4);
 
       // Subtle forest hue & sunlit variation
       this._color.setHSL(0.28 + (rand() - 0.5) * 0.06, 0.42 + rand() * 0.18, 0.85 + rand() * 0.24);
       this.pineMesh.setColorAt(treeCount, this._color);
+      if (pineSpots.length < 360) {
+        pineSpots.push({ dir: dir.clone(), surfR, topHeight: sy * 4.35 });
+      }
       treeCount++;
     }
 
@@ -2535,9 +2750,12 @@ export class RoundWorldEngine {
       this._aoMat.compose(this._aoPos, this._quat, this._aoScale);
       this.rockAoMesh.setMatrixAt(rockCount, this._aoMat);
 
-      const warm = 0.85 + rand() * 0.28;
-      this._color.setRGB(warm, warm * 0.96, warm * 0.91);
+      const granite = 0.84 + rand() * 0.28;
+      this._color.setRGB(granite * 0.96, granite * 0.98, granite * 1.02);
       this.rockMesh.setColorAt(rockCount, this._color);
+      if (rockSpots.length < 220 && !isCoastalStack && jH > 12) {
+        rockSpots.push({ dir: dir.clone(), surfR: surfR + this._scale.y * 1.1 });
+      }
       rockCount++;
     }
 
@@ -2579,20 +2797,20 @@ export class RoundWorldEngine {
       this._rotY.setFromAxisAngle(this._up, rand() * Math.PI * 2);
       this._quat.multiply(this._rotY);
 
-      const gs = (0.96 + rand() * 0.52) * propScale;
+      const gs = (0.76 + rand() * 0.44) * propScale;
       this._scale.set(
-        gs * (1.05 + rand() * 0.26),
-        gs * (0.62 + rand() * 0.28),
-        gs * (1.05 + rand() * 0.26)
+        gs * (0.92 + rand() * 0.26),
+        gs * (0.62 + rand() * 0.30),
+        gs * (0.92 + rand() * 0.26)
       );
       this._mat4.compose(this._v1, this._quat, this._scale);
       this.grassMesh.setMatrixAt(tuftCount, this._mat4);
 
-      const isSunlit = rand() > 0.91;
+      const isSunlit = rand() > 0.84;
       this._color.setHSL(
-        isSunlit ? 0.22 + rand() * 0.03 : 0.27 + (rand() - 0.5) * 0.055,
-        0.46 + rand() * 0.18,
-        0.62 + rand() * 0.24
+        isSunlit ? 0.225 + rand() * 0.028 : 0.268 + (rand() - 0.5) * 0.045,
+        0.42 + rand() * 0.16,
+        0.56 + rand() * 0.20
       );
       this.grassMesh.setColorAt(tuftCount, this._color);
       tuftCount++;
@@ -2641,25 +2859,27 @@ export class RoundWorldEngine {
         this._rotY.setFromAxisAngle(this._up, rand() * Math.PI * 2);
         this._quat.multiply(this._rotY);
 
-        const gs = (0.80 + rand() * 0.46) * propScale;
+        const gs = (0.68 + rand() * 0.40) * propScale;
         this._scale.set(
-          gs * (0.90 + rand() * 0.32),
-          gs * (0.60 + rand() * 0.36),
-          gs * (0.95 + rand() * 0.38)
+          gs * (0.86 + rand() * 0.28),
+          gs * (0.58 + rand() * 0.34),
+          gs * (0.86 + rand() * 0.28)
         );
         this._mat4.compose(this._v1, this._quat, this._scale);
         this.grass2Mesh.setMatrixAt(grass2Count, this._mat4);
 
-        const isSunlit = rand() > 0.88;
+        const isSunlit = rand() > 0.84;
         this._color.setHSL(
-          isSunlit ? 0.22 + rand() * 0.03 : 0.275 + (rand() - 0.5) * 0.055,
-          0.46 + rand() * 0.20,
-          0.56 + rand() * 0.26
+          isSunlit ? 0.225 + rand() * 0.028 : 0.27 + (rand() - 0.5) * 0.045,
+          0.40 + rand() * 0.18,
+          0.54 + rand() * 0.22
         );
         this.grass2Mesh.setColorAt(grass2Count, this._color);
         grass2Count++;
       }
     }
+
+    this.populateAmbientFoliageAndWildlife(rand, propScale, pineSpots, rockSpots, isNearVillage, true);
 
     this.pineMesh.count = treeCount;
     this.pineMesh.instanceMatrix.needsUpdate = true;
@@ -2693,6 +2913,608 @@ export class RoundWorldEngine {
       chunks: this.chunks.length,
       isSoftwareGl: this.isSoftwareGl,
     });
+  }
+
+  /**
+   * Populates lush leafy bushes, meadow wildflower clusters, soaring & perched dark crows,
+   * and intermittent low-lying ~10% mist nestled among the pine groves.
+   */
+  private populateAmbientFoliageAndWildlife(
+    rand: () => number,
+    propScale: number,
+    pineSpots: { dir: THREE.Vector3; surfR: number; topHeight: number }[],
+    rockSpots: { dir: THREE.Vector3; surfR: number }[],
+    isBlocked: (d: THREE.Vector3) => boolean,
+    allowProps: boolean
+  ): void {
+    const R = this.currentRadius;
+    const hs = this.currentHeightScale;
+    const dir = new THREE.Vector3();
+    const nrm = new THREE.Vector3();
+    const whiteTint = new THREE.Color('#ffffff');
+
+    let bushCount = 0;
+    let flowerCount = 0;
+    this.crows = [];
+    this.treeMistWisps = [];
+
+    if (allowProps) {
+      const densityScale = clamp(0.62 + this.genConfig.treeDensity * 0.38, 0.45, 1);
+
+      // 1. Leafy hedgerow & woodland-edge bushes (clustered near pines, outcrops, and grassy slopes)
+      const bushCap = this.isSoftwareGl ? 620 : MAX_BUSHES;
+      const bushTarget = Math.min(bushCap, Math.round(1350 * densityScale));
+
+      const placeBush = (bDir: THREE.Vector3, scaleBoost = 1.0): boolean => {
+        if (bushCount >= bushTarget) return false;
+        if (isBlocked(bDir)) return false;
+        const lk = unitDirToFaceUV(bDir.x, bDir.y, bDir.z);
+        const fx = Math.min(FACE_N - 1, Math.round(lk.u01 * (FACE_N - 1)));
+        const fy = Math.min(FACE_N - 1, Math.round(lk.v01 * (FACE_N - 1)));
+        const jH = this.sampleFaceBilinear(lk.face, lk.u01, lk.v01);
+        if (jH < 24 || jH > 460) return false;
+        if (this.facePaths[lk.face][fy * FACE_N + fx] > 0.48) return false;
+
+        const surfR = R + jH * hs - 0.1;
+        this._v1.copy(bDir).multiplyScalar(surfR);
+        this._quat.setFromUnitVectors(this._up, bDir);
+        this._rotY.setFromAxisAngle(this._up, rand() * Math.PI * 2);
+        this._quat.multiply(this._rotY);
+
+        const bs = (0.72 + rand() * 0.62) * propScale * scaleBoost;
+        this._scale.set(
+          bs * (0.90 + rand() * 0.34),
+          bs * (0.78 + rand() * 0.34),
+          bs * (0.90 + rand() * 0.34)
+        );
+        this._mat4.compose(this._v1, this._quat, this._scale);
+        this.bushMesh.setMatrixAt(bushCount, this._mat4);
+
+        this._color.setHSL(
+          0.265 + (rand() - 0.5) * 0.055,
+          0.36 + rand() * 0.18,
+          0.72 + rand() * 0.24
+        );
+        this.bushMesh.setColorAt(bushCount, this._color);
+        bushCount++;
+        return true;
+      };
+
+      // Tuck natural shrub clusters right around pine tree bases & rocky outcrops
+      for (let i = 0; i < pineSpots.length && bushCount < Math.round(bushTarget * 0.42); i++) {
+        if (rand() > 0.68) continue;
+        const p = pineSpots[i];
+        const clusterN = 1 + (rand() > 0.55 ? 1 : 0);
+        for (let k = 0; k < clusterN; k++) {
+          dir
+            .set(
+              p.dir.x + (rand() - 0.5) * 0.022,
+              p.dir.y + (rand() - 0.5) * 0.022,
+              p.dir.z + (rand() - 0.5) * 0.022
+            )
+            .normalize();
+          placeBush(dir, 0.92 + rand() * 0.3);
+        }
+      }
+
+      for (let i = 0; i < rockSpots.length && bushCount < Math.round(bushTarget * 0.58); i++) {
+        if (rand() > 0.58) continue;
+        const rSpot = rockSpots[i];
+        dir
+          .set(
+            rSpot.dir.x + (rand() - 0.5) * 0.02,
+            rSpot.dir.y + (rand() - 0.5) * 0.02,
+            rSpot.dir.z + (rand() - 0.5) * 0.02
+          )
+          .normalize();
+        placeBush(dir, 0.85 + rand() * 0.28);
+      }
+
+      // Scatter remaining lush meadow bushes along hills & woodland fringes
+      for (let a = 0; a < 18000 && bushCount < bushTarget; a++) {
+        const f = Math.floor(rand() * 6);
+        const ix = Math.floor(rand() * FACE_N);
+        const iy = Math.floor(rand() * FACE_N);
+        const idx = iy * FACE_N + ix;
+        const h = this.faceHeights[f][idx];
+        if (h < 28 || h > 455) continue;
+        if (this.facePaths[f][idx] > 0.42) continue;
+
+        const dArr = this.faceDirs[f];
+        const nArr = this.faceNormals[f];
+        dir.set(dArr[idx * 3], dArr[idx * 3 + 1], dArr[idx * 3 + 2]);
+        nrm.set(nArr[idx * 3], nArr[idx * 3 + 1], nArr[idx * 3 + 2]);
+        if (dir.dot(nrm) < 0.78) continue;
+
+        const clump = fbm3D(dir.x * 7.2, dir.y * 7.2, dir.z * 7.2, this.genConfig.seed + 331, 2);
+        if (clump < -0.04) continue;
+
+        dir
+          .set(
+            dir.x + (rand() - 0.5) * 0.015,
+            dir.y + (rand() - 0.5) * 0.015,
+            dir.z + (rand() - 0.5) * 0.015
+          )
+          .normalize();
+        placeBush(dir, 1.0);
+      }
+
+      // 2. Meadow wildflower patches (daisies, golden buttercups, sky-blue & soft lilac blossoms)
+      const flowerCap = this.isSoftwareGl ? 1100 : MAX_FLOWERS;
+      const flowerTarget = Math.min(flowerCap, Math.round(3000 * densityScale));
+      const flowerPalette = [
+        new THREE.Color('#fafcf5'), // crisp white daisy
+        new THREE.Color('#f7f9ef'), // warm cream daisy
+        new THREE.Color('#f8d548'), // golden buttercup
+        new THREE.Color('#8ec8f8'), // meadow sky-blue blossom
+        new THREE.Color('#d6a8f4'), // soft wild lavender
+      ];
+
+      for (let a = 0; a < 22000 && flowerCount < flowerTarget; a++) {
+        const f = Math.floor(rand() * 6);
+        const ix = Math.floor(rand() * FACE_N);
+        const iy = Math.floor(rand() * FACE_N);
+        const idx = iy * FACE_N + ix;
+        const h = this.faceHeights[f][idx];
+        if (h < 26 || h > 440) continue;
+
+        const dArr = this.faceDirs[f];
+        const nArr = this.faceNormals[f];
+        dir.set(dArr[idx * 3], dArr[idx * 3 + 1], dArr[idx * 3 + 2]);
+        nrm.set(nArr[idx * 3], nArr[idx * 3 + 1], nArr[idx * 3 + 2]);
+        if (dir.dot(nrm) < 0.84) continue;
+
+        // Pick one harmonious meadow bloom hue per patch
+        const pick = rand();
+        const patchColor =
+          pick < 0.44
+            ? flowerPalette[0]
+            : pick < 0.62
+              ? flowerPalette[1]
+              : pick < 0.84
+                ? flowerPalette[2]
+                : pick < 0.94
+                  ? flowerPalette[3]
+                  : flowerPalette[4];
+
+        const patchCenter = dir.clone();
+        const clusterCount = 2 + Math.floor(rand() * 4);
+        for (let k = 0; k < clusterCount && flowerCount < flowerTarget; k++) {
+          const jitter = 0.014;
+          dir
+            .set(
+              patchCenter.x + (rand() - 0.5) * jitter,
+              patchCenter.y + (rand() - 0.5) * jitter,
+              patchCenter.z + (rand() - 0.5) * jitter
+            )
+            .normalize();
+          if (isBlocked(dir)) continue;
+
+          const lk = unitDirToFaceUV(dir.x, dir.y, dir.z);
+          const jH = this.sampleFaceBilinear(lk.face, lk.u01, lk.v01);
+          if (jH < 24 || jH > 445) continue;
+
+          const surfR = R + jH * hs - 0.04;
+          this._v1.copy(dir).multiplyScalar(surfR);
+          this._quat.setFromUnitVectors(this._up, dir);
+          this._rotY.setFromAxisAngle(this._up, rand() * Math.PI * 2);
+          this._quat.multiply(this._rotY);
+
+          const fs = (0.72 + rand() * 0.46) * propScale;
+          this._scale.set(fs, fs * (0.76 + rand() * 0.34), fs);
+          this._mat4.compose(this._v1, this._quat, this._scale);
+
+          this.flowerStemMesh.setMatrixAt(flowerCount, this._mat4);
+          this.flowerStemMesh.setColorAt(flowerCount, whiteTint);
+
+          this.flowerBloomMesh.setMatrixAt(flowerCount, this._mat4);
+          this._color.copy(patchColor);
+          this._color.offsetHSL((rand() - 0.5) * 0.015, 0, (rand() - 0.5) * 0.06);
+          this.flowerBloomMesh.setColorAt(flowerCount, this._color);
+          flowerCount++;
+        }
+      }
+    }
+
+    // 3. Low-lying translucent mist wisps nestled right around pine tree groves (~10% intermittent fog)
+    const mistCap = this.isSoftwareGl ? 65 : MAX_TREE_MIST;
+    const makeTangentBasis = (unitDir: THREE.Vector3): [THREE.Vector3, THREE.Vector3] => {
+      const ref = Math.abs(unitDir.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+      const u = new THREE.Vector3().crossVectors(ref, unitDir).normalize();
+      const v = new THREE.Vector3().crossVectors(unitDir, u).normalize();
+      return [u, v];
+    };
+
+    // Prioritize groves on the playable northern hemisphere when a Bastion level is loaded
+    const activePines =
+      this.activeBastionLevel && pineSpots.some((p) => p.dir.y > 0.35)
+        ? pineSpots.filter((p) => p.dir.y > 0.35)
+        : pineSpots;
+    const activeRocks =
+      this.activeBastionLevel && rockSpots.some((r) => r.dir.y > 0.35)
+        ? rockSpots.filter((r) => r.dir.y > 0.35)
+        : rockSpots;
+
+    if (activePines.length > 0) {
+      const step = Math.max(1, Math.floor(activePines.length / mistCap));
+      for (let i = 0; i < activePines.length && this.treeMistWisps.length < mistCap; i += step) {
+        const p = activePines[i];
+        const mDir = p.dir
+          .clone()
+          .add(
+            new THREE.Vector3(
+              (rand() - 0.5) * 0.012,
+              (rand() - 0.5) * 0.012,
+              (rand() - 0.5) * 0.012
+            )
+          )
+          .normalize();
+        const [tu, tv] = makeTangentBasis(mDir);
+        const lowHover = (0.95 + rand() * 1.45) * propScale;
+        const wispSize = (6.5 + rand() * 6.5) * propScale;
+        this.treeMistWisps.push({
+          dir: mDir,
+          tangentU: tu,
+          tangentV: tv,
+          baseRadius: p.surfR + lowHover,
+          scaleX: wispSize,
+          scaleZ: wispSize * (0.78 + rand() * 0.44),
+          yaw: rand() * Math.PI * 2,
+          driftSpeed: (rand() > 0.5 ? 1 : -1) * (0.04 + rand() * 0.06),
+          phase: rand() * Math.PI * 2,
+        });
+      }
+    }
+
+    // 4. Soaring & perched dark crows (flocks circling above pine groves & hills + perched scouts)
+    const flyingCount = this.isSoftwareGl ? 12 : 20;
+    const perchedCount = this.isSoftwareGl ? 4 : 6;
+
+    for (let i = 0; i < flyingCount && this.crows.length < MAX_CROWS; i++) {
+      let anchorDir: THREE.Vector3;
+      if (activePines.length > 0 && rand() < 0.78) {
+        anchorDir = activePines[Math.floor(rand() * activePines.length)].dir.clone();
+      } else if (this.activeBastionLevel) {
+        // Stay over the playable island cap when a level is active
+        const capAng = rand() * Math.PI * 2;
+        const capRad = Math.tan(0.18 + rand() * 0.52);
+        anchorDir = new THREE.Vector3(Math.cos(capAng) * capRad, 1, Math.sin(capAng) * capRad).normalize();
+      } else {
+        const f = Math.floor(rand() * 6);
+        const ix = Math.floor(rand() * FACE_N);
+        const iy = Math.floor(rand() * FACE_N);
+        const idx = iy * FACE_N + ix;
+        const dArr = this.faceDirs[f];
+        anchorDir = new THREE.Vector3(dArr[idx * 3], dArr[idx * 3 + 1], dArr[idx * 3 + 2]).normalize();
+      }
+      const [tu, tv] = makeTangentBasis(anchorDir);
+      const cw = rand() > 0.5 ? 1 : -1;
+      this.crows.push({
+        mode: 'flying',
+        centerDir: anchorDir,
+        tangentU: tu,
+        tangentV: tv,
+        orbitRadiusRad: 0.055 + rand() * 0.095,
+        angle: rand() * Math.PI * 2,
+        angSpeed: cw * (0.18 + rand() * 0.16),
+        altitude: (8.5 + rand() * 11.5) * propScale,
+        flapPhase: rand() * Math.PI * 2,
+        flapSpeed: 8.5 + rand() * 3.0,
+        glidePhase: rand() * Math.PI * 2,
+        scale: (0.85 + rand() * 0.42) * propScale,
+        perchDir: anchorDir.clone(),
+        perchSurfR: R,
+        perchYaw: 0,
+      });
+    }
+
+    for (let i = 0; i < perchedCount && this.crows.length < MAX_CROWS; i++) {
+      let pDir: THREE.Vector3 | null = null;
+      let pSurfR = R;
+      if (activePines.length > 0 && (i % 2 === 0 || activeRocks.length === 0)) {
+        const p = activePines[Math.floor(rand() * activePines.length)];
+        pDir = p.dir.clone();
+        pSurfR = p.surfR + p.topHeight * 0.96;
+      } else if (activeRocks.length > 0) {
+        const rSpot = activeRocks[Math.floor(rand() * activeRocks.length)];
+        pDir = rSpot.dir.clone();
+        pSurfR = rSpot.surfR;
+      }
+      if (!pDir) continue;
+      const [tu, tv] = makeTangentBasis(pDir);
+      this.crows.push({
+        mode: 'perched',
+        centerDir: pDir.clone(),
+        tangentU: tu,
+        tangentV: tv,
+        orbitRadiusRad: 0,
+        angle: 0,
+        angSpeed: 0,
+        altitude: 0,
+        flapPhase: rand() * Math.PI * 2,
+        flapSpeed: 6.0,
+        glidePhase: rand() * Math.PI * 2,
+        scale: (0.82 + rand() * 0.28) * propScale,
+        perchDir: pDir,
+        perchSurfR: pSurfR,
+        perchYaw: rand() * Math.PI * 2,
+      });
+    }
+
+    this.bushMesh.count = bushCount;
+    this.bushMesh.instanceMatrix.needsUpdate = true;
+    if (this.bushMesh.instanceColor) this.bushMesh.instanceColor.needsUpdate = true;
+
+    this.flowerStemMesh.count = flowerCount;
+    this.flowerStemMesh.instanceMatrix.needsUpdate = true;
+    if (this.flowerStemMesh.instanceColor) this.flowerStemMesh.instanceColor.needsUpdate = true;
+
+    this.flowerBloomMesh.count = flowerCount;
+    this.flowerBloomMesh.instanceMatrix.needsUpdate = true;
+    if (this.flowerBloomMesh.instanceColor) this.flowerBloomMesh.instanceColor.needsUpdate = true;
+
+    this.crowBodyMesh.count = this.crows.length;
+    this.crowLeftWingMesh.count = this.crows.length;
+    this.crowRightWingMesh.count = this.crows.length;
+    this.treeMistMesh.count = this.treeMistWisps.length;
+
+    // Seed initial crow & tree-mist transforms immediately so frame 0 is accurate
+    this.updateSphereCrows(0);
+    this.updateTreeMist(0);
+
+    // Populate reactive critters (deer/rabbits/foxes), water surface life (fish ripples,
+    // reeds + dragonflies/fireflies, shoreline waves & anchored canoes), and ancient landmarks
+    this.livingWorld.populate({
+      planetRadius: R,
+      heightScale: hs,
+      faceCount: 6,
+      faceN: FACE_N,
+      faceHeights: this.faceHeights,
+      faceDirs: this.faceDirs,
+      faceNormals: this.faceNormals,
+      facePaths: this.facePaths,
+      sampleHeightAtDir: (d) => {
+        const lk = unitDirToFaceUV(d.x, d.y, d.z);
+        return this.sampleFaceBilinear(lk.face, lk.u01, lk.v01);
+      },
+      isBlocked,
+      isSoftwareGl: this.isSoftwareGl,
+      propScale,
+      rand,
+    });
+  }
+
+  /**
+   * Organically wears terrain from grass to packed dirt wherever villagers walk
+   * repeatedly between huts, trees, and shrines. Marks only affected chunks' aPath
+   * attributes dirty for throttled GPU upload.
+   */
+  public wearPathAtDir(dir: THREE.Vector3, amount = 0.045, radiusCells = 1.6): void {
+    const lk = unitDirToFaceUV(dir.x, dir.y, dir.z);
+    const f = lk.face;
+    const pArr = this.facePaths[f];
+    const hArr = this.faceHeights[f];
+    if (!pArr || !hArr) return;
+
+    const cx = lk.u01 * (FACE_N - 1);
+    const cy = lk.v01 * (FACE_N - 1);
+    const rCeil = Math.ceil(radiusCells);
+    const minX = Math.max(0, Math.floor(cx) - rCeil);
+    const maxX = Math.min(FACE_N - 1, Math.ceil(cx) + rCeil);
+    const minY = Math.max(0, Math.floor(cy) - rCeil);
+    const maxY = Math.min(FACE_N - 1, Math.ceil(cy) + rCeil);
+
+    const stride = CHUNK_N - 1;
+    const chunksPerSide = (FACE_N - 1) / stride;
+    let touched = false;
+
+    for (let gy = minY; gy <= maxY; gy++) {
+      for (let gx = minX; gx <= maxX; gx++) {
+        const dist = Math.hypot(gx - cx, gy - cy);
+        if (dist > radiusCells) continue;
+        const idx = gy * FACE_N + gx;
+        // Only wear walkable land above shoreline
+        if (hArr[idx] < 10) continue;
+        const falloff = 1 - dist / (radiusCells + 0.001);
+        const cur = pArr[idx];
+        const next = Math.min(0.95, cur + amount * falloff * (1 - cur * 0.45));
+        if (next > cur + 0.001) {
+          pArr[idx] = next;
+          touched = true;
+        }
+      }
+    }
+
+    if (!touched) return;
+
+    const cMinX = Math.max(0, Math.floor(minX / stride));
+    const cMaxX = Math.min(chunksPerSide - 1, Math.floor(maxX / stride));
+    const cMinY = Math.max(0, Math.floor(minY / stride));
+    const cMaxY = Math.min(chunksPerSide - 1, Math.floor(maxY / stride));
+    for (let cY = cMinY; cY <= cMaxY; cY++) {
+      for (let cX = cMinX; cX <= cMaxX; cX++) {
+        const chunkId = (f * chunksPerSide + cY) * chunksPerSide + cX;
+        this.dirtyPathChunks.add(chunkId);
+      }
+    }
+  }
+
+  private flushDirtyPaths(dt: number): void {
+    if (this.dirtyPathChunks.size === 0) return;
+    this.pathFlushTimer += dt;
+    if (this.pathFlushTimer < 0.22) return;
+    this.pathFlushTimer = 0;
+
+    const stride = CHUNK_N - 1;
+    for (const chunkId of this.dirtyPathChunks) {
+      const chunk = this.chunks[chunkId];
+      if (!chunk) continue;
+      const pArr = this.facePaths[chunk.face];
+      const pathAttr = chunk.geometry.attributes.aPath as THREE.BufferAttribute;
+      const outPath = pathAttr.array as Float32Array;
+      const startX = chunk.cx * stride;
+      const startY = chunk.cy * stride;
+      let v = 0;
+      for (let ly = 0; ly < CHUNK_N; ly++) {
+        const gy = startY + ly;
+        for (let lx = 0; lx < CHUNK_N; lx++) {
+          outPath[v++] = pArr[gy * FACE_N + (startX + lx)];
+        }
+      }
+      pathAttr.needsUpdate = true;
+    }
+    this.dirtyPathChunks.clear();
+  }
+
+  public triggerCritterPanic(
+    dir: THREE.Vector3,
+    angularRadius = 0.22,
+    duration = 5.5,
+  ): void {
+    this.livingWorld.triggerCritterPanic(dir, angularRadius, duration);
+  }
+
+  /**
+   * Updates soaring & perched spherical-planet crows with zero per-frame heap allocations.
+   */
+  private updateSphereCrows(dt: number): void {
+    const count = this.crows.length;
+    if (count === 0) return;
+
+    const R = this.currentRadius;
+    const hs = this.currentHeightScale;
+    const t = this.elapsed;
+
+    for (let i = 0; i < count; i++) {
+      const crow = this.crows[i];
+      let flapAngle = -0.35;
+
+      if (crow.mode === 'flying') {
+        crow.angle += crow.angSpeed * dt;
+        const a = crow.angle;
+        const r = crow.orbitRadiusRad * (1 + Math.sin(a * 2 + crow.glidePhase) * 0.14);
+        const cosR = Math.cos(r);
+        const sinR = Math.sin(r);
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+
+        this._crowDir
+          .copy(crow.centerDir)
+          .multiplyScalar(cosR)
+          .addScaledVector(crow.tangentU, cosA * sinR)
+          .addScaledVector(crow.tangentV, sinA * sinR)
+          .normalize();
+
+        const dirSign = crow.angSpeed >= 0 ? 1 : -1;
+        this._crowFwd
+          .copy(crow.tangentU)
+          .multiplyScalar(-sinA * dirSign)
+          .addScaledVector(crow.tangentV, cosA * dirSign);
+        this._crowFwd.addScaledVector(this._crowDir, -this._crowFwd.dot(this._crowDir)).normalize();
+
+        const lk = unitDirToFaceUV(this._crowDir.x, this._crowDir.y, this._crowDir.z);
+        const terrainH = Math.max(0, this.sampleFaceBilinear(lk.face, lk.u01, lk.v01));
+        const bob = Math.sin(t * 1.35 + crow.glidePhase) * 0.75;
+        const flyRadius = R + terrainH * hs + crow.altitude + bob;
+        this._crowPos.copy(this._crowDir).multiplyScalar(flyRadius);
+
+        // Right-handed basis: X = right (up x fwd), Y = radial up, Z = forward
+        this._crowRight.crossVectors(this._crowDir, this._crowFwd).normalize();
+        this._crowBasis.makeBasis(this._crowRight, this._crowDir, this._crowFwd);
+        this._crowQuat.setFromRotationMatrix(this._crowBasis);
+
+        // Subtle aerodynamic banking into the turn
+        this._crowBankQuat.setFromAxisAngle(this._crowFwd, -dirSign * 0.24);
+        this._crowQuat.premultiply(this._crowBankQuat);
+
+        // Alternate lively wingbeats with outstretched soaring glides
+        const glideCycle = Math.sin(t * 0.52 + crow.glidePhase);
+        const flapWeight = smoothstep(-0.25, 0.35, glideCycle);
+        crow.flapPhase += crow.flapSpeed * dt * (0.45 + 0.55 * flapWeight);
+        flapAngle = lerp(0.10, Math.sin(crow.flapPhase) * 0.68, flapWeight);
+      } else {
+        this._crowDir.copy(crow.perchDir);
+        this._crowPos.copy(crow.perchDir).multiplyScalar(crow.perchSurfR);
+
+        const glance = crow.perchYaw + Math.sin(t * 0.85 + crow.glidePhase) * 0.42;
+        this._crowFwd
+          .copy(crow.tangentU)
+          .multiplyScalar(Math.cos(glance))
+          .addScaledVector(crow.tangentV, Math.sin(glance))
+          .normalize();
+        this._crowRight.crossVectors(this._crowDir, this._crowFwd).normalize();
+        this._crowBasis.makeBasis(this._crowRight, this._crowDir, this._crowFwd);
+        this._crowQuat.setFromRotationMatrix(this._crowBasis);
+
+        const ruffle = Math.max(0, Math.sin(t * 0.45 + crow.glidePhase) - 0.88) * 8.0;
+        flapAngle = -0.44 + Math.sin(t * 14.0 + crow.flapPhase) * 0.22 * ruffle;
+      }
+
+      this._crowScale.setScalar(crow.scale);
+      this._crowMat.compose(this._crowPos, this._crowQuat, this._crowScale);
+      this.crowBodyMesh.setMatrixAt(i, this._crowMat);
+
+      this._crowWingMat.makeRotationZ(-flapAngle);
+      this._crowWingMat.premultiply(this._crowMat);
+      this.crowLeftWingMesh.setMatrixAt(i, this._crowWingMat);
+
+      this._crowWingMat.makeRotationZ(flapAngle);
+      this._crowWingMat.premultiply(this._crowMat);
+      this.crowRightWingMesh.setMatrixAt(i, this._crowWingMat);
+    }
+
+    this.crowBodyMesh.instanceMatrix.needsUpdate = true;
+    this.crowLeftWingMesh.instanceMatrix.needsUpdate = true;
+    this.crowRightWingMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * Gently cycles occasional ~10% low-lying translucent mist drifting softly among pine trees.
+   */
+  private updateTreeMist(dt: number): void {
+    const count = this.treeMistWisps.length;
+    if (count === 0) {
+      this.treeMistMesh.visible = false;
+      return;
+    }
+
+    // Slow intermittent cycle (~78s period): clear roughly half the time, peaking at ~10% mist
+    const mistWave = Math.sin(this.elapsed * 0.08 + 0.55);
+    const rainBias = this.weatherConfig.rain ? 0.22 : 0.0;
+    const intermittent = smoothstep(0.06 - rainBias, 0.84, mistWave);
+    const targetOpacity = intermittent * (0.105 + (this.weatherConfig.rain ? 0.035 : 0));
+
+    this.treeMistMat.opacity = targetOpacity;
+    const shouldShow = targetOpacity > 0.003;
+    this.treeMistMesh.visible = shouldShow;
+    if (!shouldShow && dt > 0) return;
+
+    const t = this.elapsed;
+    for (let i = 0; i < count; i++) {
+      const w = this.treeMistWisps[i];
+      const driftAngle = w.yaw + t * w.driftSpeed;
+      const swayU = Math.sin(t * 0.16 + w.phase) * 0.0045;
+      const swayV = Math.cos(t * 0.13 + w.phase * 1.3) * 0.0045;
+
+      this._crowDir
+        .copy(w.dir)
+        .addScaledVector(w.tangentU, swayU)
+        .addScaledVector(w.tangentV, swayV)
+        .normalize();
+      this._crowPos
+        .copy(this._crowDir)
+        .multiplyScalar(w.baseRadius + Math.sin(t * 0.24 + w.phase) * 0.28);
+
+      this._quat.setFromUnitVectors(this._up, this._crowDir);
+      this._rotY.setFromAxisAngle(this._up, driftAngle);
+      this._quat.multiply(this._rotY);
+
+      const breathe = 0.94 + Math.sin(t * 0.22 + w.phase) * 0.08;
+      this._scale.set(w.scaleX * breathe, 1.0, w.scaleZ * breathe);
+      this._mat4.compose(this._crowPos, this._quat, this._scale);
+      this.treeMistMesh.setMatrixAt(i, this._mat4);
+    }
+    this.treeMistMesh.instanceMatrix.needsUpdate = true;
   }
 
   private rebuildOrbitingClouds(): void {
@@ -3171,14 +3993,97 @@ export class RoundWorldEngine {
     return this.sampleFaceBilinear(lk.face, lk.u01, lk.v01);
   }
 
+  public sampleRenderedElevationAtDir(dir: THREE.Vector3): number {
+    const lk = unitDirToFaceUV(dir.x, dir.y, dir.z);
+    const triElev = this.sampleFaceRenderedTriangle(lk.face, lk.u01, lk.v01);
+    const targetElev = this.sampleFaceBilinear(lk.face, lk.u01, lk.v01);
+    return Math.max(triElev, targetElev);
+  }
+
   public getSurfacePointAtDir(
     dir: THREE.Vector3,
     out = new THREE.Vector3(),
     lift = 0
   ): THREE.Vector3 {
-    const elev = this.sampleElevationAtDir(dir);
+    const elev = this.sampleRenderedElevationAtDir(dir);
     const r = Math.max(this.currentRadius, this.currentRadius + elev * this.currentHeightScale) + lift;
     return out.copy(dir).normalize().multiplyScalar(r);
+  }
+
+  /**
+   * Computes a surface point for standing units with a small cliff-shoulder footprint
+   * envelope so sprites approaching steep high edges above the ocean stay cleanly on
+   * top of the cliff rim instead of sinking through the steep slope geometry.
+   */
+  public getUnitSurfacePointAtDir(
+    dir: THREE.Vector3,
+    out = new THREE.Vector3(),
+    lift = 0,
+    footprintAngularRadius = 0.0055,
+  ): THREE.Vector3 {
+    const dx = dir.x;
+    const dy = dir.y;
+    const dz = dir.z;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const nx = dx / len;
+    const ny = dy / len;
+    const nz = dz / len;
+
+    const lkC = unitDirToFaceUV(nx, ny, nz);
+    let elev = Math.max(
+      this.sampleFaceRenderedTriangle(lkC.face, lkC.u01, lkC.v01),
+      this.sampleFaceBilinear(lkC.face, lkC.u01, lkC.v01),
+    );
+
+    if (footprintAngularRadius > 0) {
+      // Build an orthonormal tangent basis (t1, t2) on the unit sphere at (nx, ny, nz)
+      let ax = 0;
+      let ay = 1;
+      let az = 0;
+      if (Math.abs(ny) > 0.92) {
+        ax = 1;
+        ay = 0;
+      }
+      let t1x = ay * nz - az * ny;
+      let t1y = az * nx - ax * nz;
+      let t1z = ax * ny - ay * nx;
+      const t1Len = Math.hypot(t1x, t1y, t1z) || 1;
+      t1x /= t1Len;
+      t1y /= t1Len;
+      t1z /= t1Len;
+
+      const t2x = ny * t1z - nz * t1y;
+      const t2y = nz * t1x - nx * t1z;
+      const t2z = nx * t1y - ny * t1x;
+
+      const s = footprintAngularRadius;
+      let maxNb = elev;
+      let minNb = elev;
+      const sampleOffset = (ox: number, oy: number, oz: number) => {
+        const px = nx + ox * s;
+        const py = ny + oy * s;
+        const pz = nz + oz * s;
+        const pLen = Math.hypot(px, py, pz) || 1;
+        const lk = unitDirToFaceUV(px / pLen, py / pLen, pz / pLen);
+        const e = this.sampleFaceRenderedTriangle(lk.face, lk.u01, lk.v01);
+        if (e > maxNb) maxNb = e;
+        if (e < minNb) minNb = e;
+      };
+      sampleOffset(t1x, t1y, t1z);
+      sampleOffset(-t1x, -t1y, -t1z);
+      sampleOffset(t2x, t2y, t2z);
+      sampleOffset(-t2x, -t2y, -t2z);
+
+      const relief = maxNb - minNb;
+      if (relief > 4.5 && maxNb > elev + 0.8) {
+        elev += Math.min((maxNb - elev) * 0.78, 22);
+      }
+    }
+
+    const r =
+      Math.max(this.currentRadius, this.currentRadius + elev * this.currentHeightScale) +
+      lift;
+    return out.set(nx * r, ny * r, nz * r);
   }
 
   public unitDirToMapXZ(dir: THREE.Vector3): { x: number; z: number } {
@@ -3787,6 +4692,8 @@ export class RoundWorldEngine {
     // Pre-seed ground snow & rain wetness so snowy/rainy levels look authentic immediately on load
     this.terrainUniforms.uSnowCover.value = profile.initialSnowCover;
     this.grassSnowUniform.value = profile.initialSnowCover;
+    this.bushSnowUniform.value = profile.initialSnowCover;
+    this.flowerSnowUniform.value = profile.initialSnowCover;
     this.terrainUniforms.uRainWetness.value = profile.initialRainWetness;
     this.applyAtmospherePhaseImmediate(snap.phase);
   }
@@ -4246,6 +5153,8 @@ export class RoundWorldEngine {
     );
     this.lastLightningFlash = lightningFlash;
     this.grassSnowUniform.value = this.terrainUniforms.uSnowCover.value;
+    this.bushSnowUniform.value = this.terrainUniforms.uSnowCover.value;
+    this.flowerSnowUniform.value = this.terrainUniforms.uSnowCover.value;
     this.grassWindUniform.value = THREE.MathUtils.damp(
       this.grassWindUniform.value,
       1.0 + stormBoost * 0.85 + (this.weatherConfig.snow ? 0.25 : 0),
@@ -4253,6 +5162,8 @@ export class RoundWorldEngine {
       dt
     );
     this.pineWindUniform.value = this.grassWindUniform.value;
+    this.bushWindUniform.value = this.grassWindUniform.value;
+    this.flowerWindUniform.value = this.grassWindUniform.value;
     const rainWetLambda = this.dynamicAtmosphere
       ? this.weatherConfig.rain
         ? 0.45
@@ -5085,6 +5996,23 @@ export class RoundWorldEngine {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
       return;
     }
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      this.hdModeEnabled = !this.hdModeEnabled;
+      const hd = this.hdModeEnabled;
+      this.renderer.toneMappingExposure = hd ? 1.1 : 0.96;
+      this.renderer.shadowMap.enabled = hd && !this.isSoftwareGl;
+      this.sunLight.castShadow = hd && !this.isSoftwareGl;
+      this.sunLight.intensity = hd ? 2.85 : 1.95;
+      this.scene.environmentIntensity = hd ? 0.42 : 0.24;
+      if (this.bloomPass) {
+        this.bloomPass.enabled = hd;
+      }
+      if (this.oceanUniforms?.uWaveStrength) {
+        this.oceanUniforms.uWaveStrength.value = hd ? 1.0 : 0.15;
+      }
+      return;
+    }
     if (this.cameraMode === 'first-person' && e.code === 'Space') {
       e.preventDefault();
     }
@@ -5244,10 +6172,19 @@ export class RoundWorldEngine {
     this.updateAtmosphereAndWeather(dt);
     this.updateTerrainSettle(dt);
 
-    // Animate ocean, grass & pine wind, clouds, tribal banners, and glowing rune crystals
+    // Animate ocean, grass, bushes, wildflowers, pine wind, crows, intermittent tree mist & clouds
     this.oceanUniforms.uTime.value = this.elapsed;
     this.grassTimeUniform.value = this.elapsed;
     this.pineTimeUniform.value = this.elapsed;
+    this.bushTimeUniform.value = this.elapsed;
+    this.flowerTimeUniform.value = this.elapsed;
+    this.updateSphereCrows(dt);
+    this.updateTreeMist(dt);
+    const tod = this.getWeatherState().timeOfDay;
+    const duskFactor =
+      tod === 'night' ? 1.0 : tod === 'dusk' ? 0.78 : tod === 'dawn' ? 0.45 : 0.08;
+    this.livingWorld.update(dt, this.elapsed, duskFactor);
+    this.flushDirtyPaths(dt);
     const cloudDrift =
       0.014 * (1 + (this.weatherConfig.rain ? 0.55 : 0) + (this.weatherConfig.thunder ? 0.45 : 0));
     this.cloudPivot.rotation.y += dt * cloudDrift;
@@ -5431,6 +6368,26 @@ export class RoundWorldEngine {
     this.grassMesh.geometry.dispose();
     this.grass2Mesh.geometry.dispose();
     (this.grassMesh.material as THREE.Material).dispose();
+    this.bushMesh.dispose();
+    this.bushMesh.geometry.dispose();
+    (this.bushMesh.material as THREE.Material).dispose();
+    this.flowerStemMesh.dispose();
+    this.flowerBloomMesh.dispose();
+    this.flowerStemMesh.geometry.dispose();
+    this.flowerBloomMesh.geometry.dispose();
+    (this.flowerStemMesh.material as THREE.Material).dispose();
+    this.crowBodyMesh.dispose();
+    this.crowLeftWingMesh.dispose();
+    this.crowRightWingMesh.dispose();
+    this.crowBodyMesh.geometry.dispose();
+    this.crowLeftWingMesh.geometry.dispose();
+    this.crowRightWingMesh.geometry.dispose();
+    (this.crowBodyMesh.material as THREE.Material).dispose();
+    this.treeMistMesh.dispose();
+    this.treeMistMesh.geometry.dispose();
+    this.treeMistMat.dispose();
+    this.treeMistTex.dispose();
+    this.livingWorld.dispose();
     this.wildmanMesh.dispose();
     this.wildmanMesh.geometry.dispose();
     (this.wildmanMesh.material as THREE.Material).dispose();

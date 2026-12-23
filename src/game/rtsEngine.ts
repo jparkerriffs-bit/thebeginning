@@ -14,6 +14,10 @@ import {
   WARRIOR_CALL_TO_ARMS_RADIUS,
 } from './constants';
 import { AmbientPropsSystem, createAmbientPropsSystem } from './ambientProps';
+import {
+  createCoastalBoatProps,
+  createWeaponRackProp,
+} from './buildingDecor';
 import { createFireGiantSystem, FireGiantSystem } from './fireGiants';
 import { createFirestormSystem, FirestormSystem } from './firestorm';
 import { createJormungandSystem, JormungandSystem } from './jormungand';
@@ -37,6 +41,7 @@ import {
   BuildingKind,
   BuildingOrientation,
   createHutSystem,
+  createSuppliedModelBuildingVisual,
   ExtraTeamId,
   ExtraTeamSpawnsMap,
   GENERAL_GARRISON_ID,
@@ -555,7 +560,7 @@ export function createRtsEngine(
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1.12;
   const initDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
   renderer.setPixelRatio(initDpr);
   renderer.shadowMap.enabled = !isSoftwareGl;
@@ -585,7 +590,7 @@ export function createRtsEngine(
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envTarget.texture;
-  scene.environmentIntensity = 0.44;
+  scene.environmentIntensity = 0.56;
   pmremGenerator.dispose();
 
   // 3. Camera
@@ -593,31 +598,49 @@ export function createRtsEngine(
   const height = container.clientHeight || window.innerHeight;
   const camera = new THREE.PerspectiveCamera(48, width / height, 0.5, 1550);
 
-  // 4. High-Altitude Floating Sky-Island 3-Point Lighting Rig
-  const hemiLight = new THREE.HemisphereLight(0xaad2ff, 0x3b4d63, 1.08);
+  // 4. HD Lighting Rig (4096 soft sunlight shadows + sky/ground bounce, toggleable with Ctrl+Shift+O)
+  let hdModeEnabled = true;
+  const hemiLight = new THREE.HemisphereLight(0x9fd0ff, 0x4b5c3a, 1.12);
   hemiLight.position.set(0, 60, 0);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xeef6ff, 1.65);
+  const sunLight = new THREE.DirectionalLight(0xfff4e0, 1.95);
   sunLight.position.set(70, 96, 36);
   sunLight.target.position.set(0, 0, -WORLD_NORTH_SHIFT);
   scene.add(sunLight.target);
   sunLight.castShadow = !isSoftwareGl;
-  sunLight.shadow.mapSize.width = 2048;
-  sunLight.shadow.mapSize.height = 2048;
+  const shadowRes = isSoftwareGl ? 1024 : 4096;
+  sunLight.shadow.mapSize.width = shadowRes;
+  sunLight.shadow.mapSize.height = shadowRes;
+  sunLight.shadow.radius = 2.0;
   sunLight.shadow.camera.near = 4;
   sunLight.shadow.camera.far = 380;
   sunLight.shadow.camera.left = -178;
   sunLight.shadow.camera.right = 178;
   sunLight.shadow.camera.top = 152;
   sunLight.shadow.camera.bottom = -152;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.03;
+  sunLight.shadow.bias = -0.00038;
+  sunLight.shadow.normalBias = 0.032;
   scene.add(sunLight);
 
-  const rimLight = new THREE.DirectionalLight(0x5e86bf, 0.58);
+  const rimLight = new THREE.DirectionalLight(0x5c91d4, 0.68);
   rimLight.position.set(-28, 18, -26);
   scene.add(rimLight);
+
+  const applyHdMode = (enabled: boolean) => {
+    hdModeEnabled = enabled;
+    renderer.toneMappingExposure = enabled ? 1.12 : 0.98;
+    renderer.shadowMap.enabled = enabled && !isSoftwareGl;
+    sunLight.castShadow = enabled && !isSoftwareGl;
+    sunLight.color.setHex(enabled ? 0xfff4e0 : 0xeef6ff);
+    sunLight.intensity = enabled ? 1.95 : 1.55;
+    hemiLight.color.setHex(enabled ? 0x9fd0ff : 0xaad2ff);
+    hemiLight.groundColor.setHex(enabled ? 0x4b5c3a : 0x3b4d63);
+    hemiLight.intensity = enabled ? 1.12 : 1.0;
+    rimLight.intensity = enabled ? 0.68 : 0.38;
+    scene.environmentIntensity = enabled ? 0.56 : 0.3;
+    sceneFog.density = enabled ? 0.00125 : 0.0006;
+  };
 
   // 5. World Systems: Terrain, Trees/Wood, Huts/Fences/Gates, General + Spells, Multi-Knight Workforce
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -650,6 +673,32 @@ export function createRtsEngine(
       );
       root.rotation.y = placement.rotY;
       levelBuildingModelsGroup.add(root);
+
+      const id = placement.modelId;
+      if (id.startsWith('boat_hut')) {
+        root.add(createCoastalBoatProps());
+      } else if (id.startsWith('warrior_train') || id.startsWith('fw_train')) {
+        const rack = createWeaponRackProp(
+          id.includes('red') ? 2 : id.includes('yellow') ? 3 : id.includes('green') ? 4 : 1,
+          id.startsWith('fw_train'),
+        );
+        rack.position.set(2.05, 0, 0.85);
+        rack.rotation.y = -0.4;
+        root.add(rack);
+      } else if (id.startsWith('tower_')) {
+        const towerTeam = id.includes('red')
+          ? 2
+          : id.includes('yellow')
+            ? 3
+            : id.includes('green')
+              ? 4
+              : 1;
+        root.add(
+          createSuppliedModelBuildingVisual('guard_tower', 1, towerTeam).group,
+        );
+        continue;
+      }
+
       void loadLevelBuildingModel(placement.modelId)
         .then((model) => {
           if (root.parent !== levelBuildingModelsGroup) {
@@ -3787,6 +3836,28 @@ export function createRtsEngine(
         } else {
           sfx.playSpellCast(res.spellId);
         }
+        // Idle Braves look up at the sky when the Shaman casts a spell
+        knightManager.notifyShamanSpellCast(_hitPoint.x, _hitPoint.z);
+        // Critters sense impending Earthquakes, Volcanoes, or Firestorms and flee in panic!
+        if (
+          res.spellId === 'volcano' ||
+          res.spellId === 'earthquake' ||
+          res.spellId === 'firestorm'
+        ) {
+          const pb = (
+            window as unknown as {
+              __planetBridge?: {
+                triggerCritterPanicAtWorldXZ?: (
+                  x: number,
+                  z: number,
+                  radiusWorld?: number,
+                  duration?: number,
+                ) => void;
+              };
+            }
+          ).__planetBridge;
+          pb?.triggerCritterPanicAtWorldXZ?.(_hitPoint.x, _hitPoint.z, 54, 8.0);
+        }
         if (res.notice) callbacks.onNotice(res.notice);
       } else if (res.outOfRange) {
         sfx.playMoveOrder();
@@ -3865,6 +3936,13 @@ export function createRtsEngine(
         const pos = generalSystem.getPosition();
         camController.focusOn(pos.x, pos.z);
       }
+      return;
+    }
+
+    // Live HD / Classic visual toggle (matches poptb-hd's Ctrl+Shift+O shortcut)
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      applyHdMode(!hdModeEnabled);
       return;
     }
 
@@ -4331,6 +4409,8 @@ export function createRtsEngine(
         sfx.at(pos, () => sfx.playWaterSplash()),
       onPlayEnemyBlast: (pos) =>
         sfx.at(pos, () => sfx.playSpellCast('blast')),
+      onPlayFirewarriorBlast: (pos) =>
+        sfx.at(pos, () => sfx.playFirewarriorBlast()),
       onPlaySpellCast: (spellId, pos) =>
         sfx.at(pos, () => sfx.playSpellCast(spellId)),
       onPlayLightningCharge: (pos) =>
@@ -4645,7 +4725,11 @@ export function createRtsEngine(
             dummyNoDamage,
             inTower,
           );
-          sfx.at(origin, () => sfx.playFirewarriorBlast());
+          if (resolvedGeneralVariant === 'green_wizard') {
+            sfx.playArrowShot(origin.x, origin.z);
+          } else {
+            sfx.at(origin, () => sfx.playFirewarriorBlast());
+          }
         },
         onThreeBellAlarm: () => {
           const alarming = hutSystem.getAlarmingGuardTowers();
@@ -4921,17 +5005,26 @@ export function createRtsEngine(
     updateWeatherEffects(delta, elapsed);
     updateHighAltitudeClouds(elapsed);
 
-    // Layered spatial ambient audio (altitude wind + water/hut-roof rain) & spell charge cues
+    // Layered spatial ambient audio (camera-zoom village soundscape + altitude wind + rain)
+    // plus organic villager dirt path wear & reactive critter scattering
     ambientAudioTimer += delta;
     if (ambientAudioTimer >= 0.14) {
       ambientAudioTimer = 0;
-      const wState = (
+      const planetBridge = (
         window as unknown as {
           __planetBridge?: {
             getWeatherState?: () => { rainIntensity: number; windStrength: number; isRaining: boolean };
+            wearPathAtWorldXZ?: (x: number, z: number, amount?: number) => void;
+            triggerCritterPanicAtWorldXZ?: (
+              x: number,
+              z: number,
+              radiusWorld?: number,
+              duration?: number,
+            ) => void;
           };
         }
-      ).__planetBridge?.getWeatherState?.();
+      ).__planetBridge;
+      const wState = planetBridge?.getWeatherState?.();
 
       const rainIntensity = wState
         ? wState.rainIntensity
@@ -4955,14 +5048,40 @@ export function createRtsEngine(
       }
       const waterRatio = waterSamples / offsets.length;
 
-      // Distance from camera focus to nearest built hut roof for warm rain-on-roof patter
+      // Distance from camera focus to nearest built hut & village density for zoom-linked audio
       let minHutDist = 28;
+      let nearbyBuiltHuts = 0;
       for (const h of allHutsList) {
         if (h.stage === 0) continue;
         const d = Math.hypot(h.position.x - camFocus.x, h.position.z - camFocus.z);
         if (d < minHutDist) minHutDist = d;
+        if (d < 28) nearbyBuiltHuts++;
       }
       const hutProximity = Math.max(0, 1 - minHutDist / 24);
+      const villageDensity = Math.min(
+        1,
+        Math.max(hutProximity * 0.75, nearbyBuiltHuts / 4),
+      );
+
+      // Active wood-chopping Braves feed village soundscape & startle nearby ground critters
+      const choppingPositions = knightManager.getActiveChoppingPositions();
+      for (let cIdx = 0; cIdx < choppingPositions.length; cIdx++) {
+        const cp = choppingPositions[cIdx];
+        planetBridge?.triggerCritterPanicAtWorldXZ?.(cp.x, cp.z, 20, 4.2);
+      }
+
+      // Organic dirt path wear wherever villagers and the Shaman repeatedly walk
+      const movingUnits = knightManager.getMovingUnitPositions();
+      for (let mIdx = 0; mIdx < movingUnits.length; mIdx++) {
+        const mp = movingUnits[mIdx];
+        planetBridge?.wearPathAtWorldXZ?.(mp.x, mp.z, 0.036);
+      }
+
+      const gSnap = generalSystem.getSnapshot();
+      const gPos = generalSystem.getPosition();
+      if (gSnap.status === 'alive' && gSnap.moving) {
+        planetBridge?.wearPathAtWorldXZ?.(gPos.x, gPos.z, 0.042);
+      }
 
       sfx.updateAmbientAudio({
         cameraZoom: camController.getZoom(),
@@ -4970,11 +5089,12 @@ export function createRtsEngine(
         windStrength,
         waterRatio,
         hutProximity,
+        villageDensity,
+        activeChopping: choppingPositions.length,
+        dt: 0.14,
       });
 
       // Directional audio shimmer whenever a Shaman spell gains a newly charged shot
-      const gSnap = generalSystem.getSnapshot();
-      const gPos = generalSystem.getPosition();
       for (const [spId, charges] of Object.entries(gSnap.spellCharges) as [SpellId, number][]) {
         const prev = prevSpellCharges.get(spId);
         if (prev !== undefined && charges > prev) {
@@ -5228,7 +5348,6 @@ export function createRtsEngine(
         syncHudNow();
         return;
       }
-      const allied = generalSystem.toggleTeamAlliance(team);
       const labelMap: Record<RivalTeamId, string> = {
         2: 'Red Tribe',
         3: 'Yellow Tribe',
@@ -5239,6 +5358,15 @@ export function createRtsEngine(
         8: 'Jotunn God of Ice & Snow',
       };
       const label = labelMap[team];
+      if (generalSystem.isTeamAllianceLocked(team)) {
+        sfx.playSelect();
+        callbacks.onNotice(
+          `${label} started allied with your tribe — starting alliances cannot be broken.`,
+        );
+        syncHudNow();
+        return;
+      }
+      const allied = generalSystem.toggleTeamAlliance(team);
       sfx.playSelect();
       callbacks.onNotice(
         allied ? `${label} marked as Ally.` : `${label} marked as Enemy.`,

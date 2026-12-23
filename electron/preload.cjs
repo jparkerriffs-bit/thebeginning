@@ -1,6 +1,6 @@
 const { contextBridge } = require('electron');
 
 contextBridge.exposeInMainWorld('desktopApp', {
-  isElectron: true,
+  isDesktop: true,
   platform: process.platform,
 });

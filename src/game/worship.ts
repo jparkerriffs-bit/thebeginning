@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getSharedRetroTextures } from './buildingDecor';
 import { SPELL_DEFINITIONS, SpellId } from './constants';
 import type {
   LevelEntitiesData,
@@ -101,34 +102,34 @@ const MONUMENT_STYLES: Record<
   { label: string; color: number; glow: number; height: number }
 > = {
   stone_head: {
-    label: 'Stone Head',
-    color: 0x8f9a8d,
+    label: 'Carved Totem Pole',
+    color: 0x8f5b34,
     glow: 0x86efac,
-    height: 2.8,
+    height: 4.3,
   },
   totem_pole: {
-    label: 'Totem Pole',
+    label: 'Spirit Totem Pole',
     color: 0x9a6338,
     glow: 0xfbbf24,
-    height: 3.8,
+    height: 4.6,
   },
   vault: {
-    label: 'Ancient Vault',
-    color: 0x6d7280,
+    label: 'Ancestral Medicine Wheel',
+    color: 0x7a8086,
     glow: 0x93c5fd,
-    height: 1.7,
+    height: 2.1,
   },
   obelisk: {
-    label: 'Obelisk',
-    color: 0x7c6ca8,
+    label: 'Petroglyph Monolith',
+    color: 0x6c727a,
     glow: 0xc4b5fd,
     height: 4.8,
   },
   gargoyle: {
-    label: 'Gargoyle',
+    label: 'Raven Spirit Idol',
     color: 0x59606a,
     glow: 0xfca5a5,
-    height: 3.2,
+    height: 3.4,
   },
 };
 
@@ -171,10 +172,14 @@ function createMonumentVisual(
   const root = new THREE.Group();
   root.position.y = groundY;
 
+  const retroTex = getSharedRetroTextures();
+  const isWoodMonument = kind === 'stone_head' || kind === 'totem_pole';
+
   const material = new THREE.MeshStandardMaterial({
-    color: style.color,
-    roughness: 0.86,
-    metalness: 0.04,
+    color: isWoodMonument ? 0xd9c7b2 : 0xd6d9d5,
+    map: isWoodMonument ? retroTex.carvedCedar : retroTex.stone,
+    roughness: 0.94,
+    metalness: 0.03,
     flatShading: true,
   });
   const glowMat = new THREE.MeshBasicMaterial({
@@ -193,39 +198,232 @@ function createMonumentVisual(
     return mesh;
   };
 
-  if (kind === 'stone_head') {
-    const head = add(new THREE.DodecahedronGeometry(1.25, 0), material);
-    head.position.y = style.height * 0.55;
-    head.scale.set(1, 1.05, 0.82);
-    const brow = add(new THREE.BoxGeometry(1.7, 0.3, 0.45), material);
-    brow.position.set(0, style.height * 0.62, 1.0);
-    const base = add(new THREE.CylinderGeometry(1.15, 1.35, 0.55, 8), material);
-    base.position.y = 0.28;
-  } else if (kind === 'totem_pole') {
+  if (kind === 'stone_head' || kind === 'totem_pole') {
+    // Carved Pacific Northwest Cedar Totem Pole (retro pixelated weathered cedar & muted earth pigments)
+    const plinthMat = new THREE.MeshStandardMaterial({
+      color: 0xc8cbc7,
+      map: retroTex.darkStone,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    const crimsonMat = new THREE.MeshStandardMaterial({
+      color: 0x874035,
+      map: retroTex.carvedCedar,
+      roughness: 0.92,
+      flatShading: true,
+    });
+    const turquoiseMat = new THREE.MeshStandardMaterial({
+      color: 0x487670,
+      map: retroTex.carvedCedar,
+      roughness: 0.91,
+      flatShading: true,
+    });
+    const charcoalMat = new THREE.MeshStandardMaterial({
+      color: 0x3b3835,
+      map: retroTex.charred,
+      roughness: 0.96,
+      flatShading: true,
+    });
+    const ochreMat = new THREE.MeshStandardMaterial({
+      color: 0xb39058,
+      map: retroTex.carvedCedar,
+      roughness: 0.91,
+      flatShading: true,
+    });
+
+    const base = add(new THREE.CylinderGeometry(0.92, 1.16, 0.42, 8), plinthMat);
+    base.position.y = 0.21;
+
+    // 4 stacked carved spirit faces
+    const bandMats = [crimsonMat, turquoiseMat, ochreMat, charcoalMat];
     for (let i = 0; i < 4; i++) {
-      const segment = add(
-        new THREE.CylinderGeometry(0.52 - i * 0.04, 0.6 - i * 0.04, 0.92, 7),
-        material,
+      const segY = 0.82 + i * 0.94;
+      const rTop = 0.48 - i * 0.03;
+      const rBot = 0.56 - i * 0.03;
+      const trunk = add(new THREE.CylinderGeometry(rTop, rBot, 0.94, 8), material);
+      trunk.position.y = segY;
+
+      // Painted spirit collar & brow band
+      const band = add(
+        new THREE.CylinderGeometry(rTop + 0.03, rBot + 0.02, 0.22, 8),
+        bandMats[i % bandMats.length],
       );
-      segment.position.y = 0.5 + i * 0.92;
-      segment.rotation.y = i * 0.35;
+      band.position.y = segY + 0.24;
+
+      // Carved eyes + snout/nose relief on front face (+Z)
+      for (const ex of [-0.18, 0.18]) {
+        const eye = add(new THREE.BoxGeometry(0.14, 0.1, 0.1), charcoalMat);
+        eye.position.set(ex, segY + 0.1, rBot * 0.92);
+      }
+      const snout = add(
+        new THREE.BoxGeometry(0.24, 0.2, 0.24),
+        i === 3 ? ochreMat : material,
+      );
+      snout.position.set(0, segY - 0.12, rBot * 0.98);
     }
-    const wings = add(new THREE.BoxGeometry(2.2, 0.25, 0.35), material);
-    wings.position.y = style.height * 0.78;
+
+    // Crown Thunderbird / Raven curved beak & sweeping carved wings
+    const beak = add(new THREE.ConeGeometry(0.22, 0.72, 4), ochreMat);
+    beak.rotation.x = Math.PI / 2 + 0.15;
+    beak.position.set(0, 3.68, 0.68);
+
+    const wingL = add(new THREE.BoxGeometry(1.42, 0.44, 0.18), turquoiseMat);
+    wingL.position.set(-0.98, 3.68, -0.05);
+    wingL.rotation.z = 0.18;
+    wingL.rotation.y = 0.12;
+
+    const wingR = add(new THREE.BoxGeometry(1.42, 0.44, 0.18), turquoiseMat);
+    wingR.position.set(0.98, 3.68, -0.05);
+    wingR.rotation.z = -0.18;
+    wingR.rotation.y = -0.12;
+
+    // Crimson feather tips on wings
+    for (const side of [-1, 1]) {
+      const tip = add(new THREE.BoxGeometry(0.42, 0.26, 0.2), crimsonMat);
+      tip.position.set(side * 1.56, 3.82, -0.08);
+      tip.rotation.z = -side * 0.26;
+    }
   } else if (kind === 'vault') {
-    const chest = add(new THREE.BoxGeometry(2.4, 1.1, 1.5), material);
-    chest.position.y = 0.62;
-    const lid = add(new THREE.CylinderGeometry(0.78, 0.78, 2.4, 10, 1, false, 0, Math.PI), material);
-    lid.rotation.z = Math.PI / 2;
-    lid.position.y = 1.16;
+    // Ancestral Medicine Wheel:
+    // Sacred circle of weathered grey boulders, 4 cardinal stone spokes meeting
+    // a central cairn with glowing ancestral ember, and 4 cedar prayer poles.
+    const darkStoneMat = new THREE.MeshStandardMaterial({
+      color: 0xc2c6c7,
+      map: retroTex.darkStone,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    const cedarMat = new THREE.MeshStandardMaterial({
+      color: 0xd5c4ae,
+      map: retroTex.cedar,
+      roughness: 0.93,
+      flatShading: true,
+    });
+    const emberMat = new THREE.MeshStandardMaterial({
+      color: 0x853b1b,
+      emissive: style.glow,
+      emissiveIntensity: 0.72,
+      roughness: 0.78,
+    });
+    const cardinalColors = [0xd9d4c7, 0x9c3a32, 0xb8933d, 0x35393d];
+
+    // Outer circle of 16 standing/weathered granite stones
+    const outerRadius = 1.62;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const boulder = add(
+        new THREE.DodecahedronGeometry(0.24 + (i % 3) * 0.04, 0),
+        i % 2 === 0 ? material : darkStoneMat,
+      );
+      boulder.position.set(
+        Math.cos(a) * outerRadius,
+        0.16,
+        Math.sin(a) * outerRadius,
+      );
+      boulder.scale.set(1.1, 0.72, 0.95);
+      boulder.rotation.y = a;
+    }
+
+    // 4 cardinal stone spokes & cedar prayer poles with colored spirit flags
+    for (let c = 0; c < 4; c++) {
+      const a = (c * Math.PI) / 2;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      for (let s = 1; s <= 3; s++) {
+        const dist = 0.45 + s * 0.34;
+        const spokeStone = add(
+          new THREE.DodecahedronGeometry(0.14, 0),
+          darkStoneMat,
+        );
+        spokeStone.position.set(cosA * dist, 0.08, sinA * dist);
+        spokeStone.scale.set(1.2, 0.55, 0.9);
+      }
+
+      const pole = add(new THREE.CylinderGeometry(0.05, 0.065, 1.95, 6), cedarMat);
+      pole.position.set(cosA * (outerRadius + 0.16), 0.97, sinA * (outerRadius + 0.16));
+
+      const tieMat = new THREE.MeshStandardMaterial({
+        color: cardinalColors[c],
+        map: retroTex.cloth,
+        roughness: 0.9,
+        side: THREE.DoubleSide,
+      });
+      const cloth = add(new THREE.PlaneGeometry(0.42, 0.24), tieMat);
+      cloth.position.set(
+        cosA * (outerRadius + 0.32),
+        1.68,
+        sinA * (outerRadius + 0.32),
+      );
+      cloth.rotation.y = -a + Math.PI / 2;
+    }
+
+    // Central ancestral cairn + glowing spirit stone
+    const centerCairn = add(new THREE.CylinderGeometry(0.46, 0.62, 0.42, 8), material);
+    centerCairn.position.y = 0.21;
+    const spiritCore = add(new THREE.OctahedronGeometry(0.28, 0), emberMat);
+    spiritCore.position.y = 0.68;
   } else if (kind === 'obelisk') {
-    const shaft = add(new THREE.CylinderGeometry(0.34, 0.72, style.height * 0.86, 4), material);
-    shaft.position.y = style.height * 0.43;
-    shaft.rotation.y = Math.PI / 4;
-    const cap = add(new THREE.ConeGeometry(0.52, 0.75, 4), material);
-    cap.position.y = style.height * 0.92;
-    cap.rotation.y = Math.PI / 4;
+    // Petroglyph Monolith:
+    // Tapered weathered grey basalt standing slab with mossy base rocks and
+    // etched ochre/chalk ancestral petroglyph relief motifs.
+    const mossMat = new THREE.MeshStandardMaterial({
+      color: 0xc5cfb8,
+      map: retroTex.moss,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    const glyphMat = new THREE.MeshStandardMaterial({
+      color: 0xcfc1a5,
+      map: retroTex.cloth,
+      emissive: style.glow,
+      emissiveIntensity: 0.28,
+      roughness: 0.86,
+    });
+    const ochreGlyphMat = new THREE.MeshStandardMaterial({
+      color: 0xa45e3c,
+      map: retroTex.clay,
+      emissive: 0x5c2912,
+      emissiveIntensity: 0.18,
+      roughness: 0.88,
+    });
+
+    // Stepped mossy boulder collar at base
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const rock = add(new THREE.DodecahedronGeometry(0.36, 0), i % 2 === 0 ? material : mossMat);
+      rock.position.set(Math.cos(a) * 0.78, 0.2, Math.sin(a) * 0.78);
+      rock.scale.set(1.15, 0.68, 0.9);
+    }
+
+    // Broad weathered basalt monolith slab
+    const slab = add(
+      new THREE.CylinderGeometry(0.46, 0.82, style.height * 0.84, 6),
+      material,
+    );
+    slab.scale.set(1.18, 1, 0.62);
+    slab.position.y = style.height * 0.42;
+
+    const crown = add(new THREE.ConeGeometry(0.5, 0.82, 6), material);
+    crown.scale.set(1.12, 1, 0.62);
+    crown.position.y = style.height * 0.92;
+
+    // Carved spiral, sun, and ancestral hunter petroglyph reliefs on front & back
+    for (const side of [-1, 1]) {
+      const zOff = side * 0.46;
+      const sunRing = add(new THREE.TorusGeometry(0.24, 0.045, 5, 10), glyphMat);
+      sunRing.position.set(0, style.height * 0.66, zOff);
+
+      const sunCore = add(new THREE.SphereGeometry(0.08, 6, 5), ochreGlyphMat);
+      sunCore.position.set(0, style.height * 0.66, zOff + side * 0.02);
+
+      const spiralOuter = add(new THREE.TorusGeometry(0.21, 0.038, 5, 10), ochreGlyphMat);
+      spiralOuter.position.set(0, style.height * 0.44, zOff + side * 0.04);
+
+      const bar = add(new THREE.BoxGeometry(0.52, 0.07, 0.06), glyphMat);
+      bar.position.set(0, style.height * 0.26, zOff + side * 0.06);
+    }
   } else {
+    // Carved Raven Spirit Idol
     const body = add(new THREE.DodecahedronGeometry(0.95, 0), material);
     body.position.y = style.height * 0.52;
     const wingL = add(new THREE.ConeGeometry(0.5, 1.9, 4), material);
@@ -236,7 +434,7 @@ function createMonumentVisual(
     wingR.rotation.z = -Math.PI / 2.5;
   }
 
-  const glow = add(new THREE.RingGeometry(1.35, 1.8, 24), glowMat);
+  const glow = add(new THREE.RingGeometry(1.45, 1.92, 24), glowMat);
   glow.rotation.x = -Math.PI / 2;
   glow.position.y = 0.06;
 

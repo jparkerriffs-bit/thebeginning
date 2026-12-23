@@ -259,6 +259,7 @@ export interface GeneralSnapshot {
   team8FollowersCount: number;
   activeExtraTeams: ExtraRivalTeamId[];
   allyTeams: Record<RivalTeamId, boolean>;
+  lockedAllyTeams: Record<RivalTeamId, boolean>;
   parryActive: boolean;
   parryCooldown: number;
   parryCooldownDuration: number;
@@ -436,6 +437,7 @@ export interface GeneralUpdateContext {
   onPlayReincarnate: (pos?: { x: number; z: number }) => void;
   onPlayWaterSplash?: (pos?: { x: number; z: number }) => void;
   onPlayEnemyBlast?: (pos?: { x: number; z: number }) => void;
+  onPlayFirewarriorBlast?: (pos?: { x: number; z: number }) => void;
   onPlaySpellCast?: (
     spellId: SpellId | 'earthquake',
     pos?: { x: number; z: number },
@@ -637,6 +639,7 @@ export interface GeneralSystem {
   };
   getTeamDisplayLabel: (team: RivalTeamId) => string;
   toggleTeamAlliance: (team: RivalTeamId) => boolean;
+  isTeamAllianceLocked: (team: RivalTeamId) => boolean;
   isTeamAllied: (team: RivalTeamId) => boolean;
   areTeamsAllied: (teamA: AllTeamId, teamB: AllTeamId) => boolean;
   getTeamFocusPosition: (team: RivalTeamId) => THREE.Vector3;
@@ -690,6 +693,8 @@ interface AirborneState {
   pendingFallDamage: number;
   fallDamageCancelled: boolean;
   fromHostileBlast: boolean;
+  highFloat: boolean;
+  floatTime: number;
 }
 
 interface WildmanEntity {
@@ -912,6 +917,8 @@ interface ActiveFireball {
   inTower?: boolean;
   castDelay?: number;
   isWaterThemed?: boolean;
+  arrowGroup?: THREE.Group;
+  isArcherArrow?: boolean;
 }
 
 const BLAST_FIREBALL_SPEED = 18.0; // Shared fast direct projectile speed for Blast and all spells (world units/sec)
@@ -1349,6 +1356,10 @@ export function createGeneralSystem(
   generalSprite.renderOrder = 4;
   generalSprite.userData = { kind: 'general' };
   generalRoot.add(generalSprite);
+
+  const setPlayerGeneralVisualVisible = (visible: boolean) => {
+    generalSprite.visible = visible;
+  };
 
   const playerVisualTeam = getVisualTeamForGeneralVariant(playerGeneralVariant);
   const generalSelectGlowMat = new THREE.SpriteMaterial({
@@ -2229,6 +2240,8 @@ export function createGeneralSystem(
     pendingFallDamage: 0,
     fallDamageCancelled: false,
     fromHostileBlast: false,
+    highFloat: false,
+    floatTime: 0,
   });
 
   const generalAirborne: AirborneState = createIdleAirborne();
@@ -3680,16 +3693,19 @@ export function createGeneralSystem(
   // is four per spell slot, matching the classic maximum.
   const grantSpellCharge = (spellId: SpellId): boolean => {
     const def = SPELL_BY_ID[spellId];
-    if (!def || !lastGainManaCallback) return false;
-    // Classic model: a worship grant banks enough mana for one casting.
-    lastGainManaCallback(def.manaCost);
+    if (!def || spellCharges[spellId] >= def.maxCharges) return false;
+    spellCharges[spellId] = Math.min(def.maxCharges, spellCharges[spellId] + 1);
+    if (spellCharges[spellId] >= def.maxCharges) {
+      spellChargeMana[spellId] = 0;
+    }
     return true;
   };
 
   const revokeSpellCharge = (spellId: SpellId): boolean => {
     const def = SPELL_BY_ID[spellId];
-    if (!def) return false;
-    return lastSpendManaCallback?.(def.manaCost) ?? false;
+    if (!def || spellCharges[spellId] <= 0) return false;
+    spellCharges[spellId] = Math.max(0, spellCharges[spellId] - 1);
+    return true;
   };
 
   const unlockSpellCharging = (spellId: SpellId): void => {
@@ -3704,10 +3720,6 @@ export function createGeneralSystem(
       spellCooldowns[def.id] = 0;
     }
   };
-
-// Classic Populous model: one shared mana pool pays spell costs
-// directly at cast time, capped so idle tribes cannot hoard forever.
-const CLASSIC_MANA_POOL_CAP = 6000;
 
   /**
    * Computes population- and spell-cost-aware channeling efficiency for a spell:
@@ -3899,7 +3911,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       garrisonedBuildingKind = null;
       lastExitGuardTowerCallback?.(prevTower);
     }
-    generalSprite.visible = true;
+    setPlayerGeneralVisualVisible(true);
     generalShadow.visible = true;
     generalRoot.visible = true;
     status = 'alive';
@@ -4412,7 +4424,6 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     e.specialistCache.lastSlot = -1;
     e.specialistCache.lastFlip = false;
     atlas.applyFrameToGeometry(e.spriteGeo, e.specialistCache, 'stand', 0, false);
-
     e.role = role;
     const teamPrefix = RIVAL_TEAM_NAMES[e.team].prefix;
     e.label = `${teamPrefix} ${role === 'warrior' ? 'Warrior' : 'Firewarrior'}`;
@@ -4510,6 +4521,19 @@ const CLASSIC_MANA_POOL_CAP = 6000;
         8: teamAllianceGroups[1] > 0 && teamAllianceGroups[8] === teamAllianceGroups[1],
       };
 
+  const startingAllyTeams: Record<RivalTeamId, boolean> = {
+    2: Boolean(allyTeams[2]),
+    3: Boolean(allyTeams[3]),
+    4: Boolean(allyTeams[4]),
+    5: Boolean(allyTeams[5]),
+    6: Boolean(allyTeams[6]),
+    7: Boolean(allyTeams[7]),
+    8: Boolean(allyTeams[8]),
+  };
+
+  const isTeamAllianceLocked = (team: RivalTeamId): boolean =>
+    Boolean(startingAllyTeams[team]);
+
   const isTeamAllied = (team: RivalTeamId): boolean =>
     armageddonConfig ? team !== 2 : Boolean(allyTeams[team]);
 
@@ -4549,6 +4573,10 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     if (armageddonConfig) {
       allyTeams[team] = team !== 2;
       return allyTeams[team];
+    }
+    if (startingAllyTeams[team]) {
+      allyTeams[team] = true;
+      return true;
     }
     allyTeams[team] = !allyTeams[team];
     return allyTeams[team];
@@ -5740,6 +5768,10 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     const isLandbridge = spellKind === 'landbridge';
     const isEarthquake = spellKind === 'earthquake';
     const isFirewarriorBlast = spellKind === 'firewarrior_blast';
+    const isLokiArcherShot =
+      isFirewarriorBlast &&
+      (casterTeam === 4 ||
+        (casterTeam === 1 && playerGeneralVariant === 'green_wizard'));
     const isWaterSpell = !isFirewarriorBlast && isTeamWaterShaman(casterTeam);
     const isWaterBlast = spellKind === 'blast' && isWaterSpell;
     const isBlackFireball =
@@ -6017,6 +6049,55 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       groundGlow.visible = isWaterBlast;
     }
 
+    let arrowGroup: THREE.Group | undefined;
+    if (isLokiArcherShot) {
+      arrowGroup = new THREE.Group();
+      // Cedar arrow shaft aligned along +Z
+      const shaftGeo = new THREE.CylinderGeometry(0.036, 0.032, 1.48, 6);
+      shaftGeo.rotateX(Math.PI / 2);
+      const shaftMat = new THREE.MeshStandardMaterial({
+        color: 0x8b5a2b,
+        roughness: 0.82,
+        metalness: 0.05,
+      });
+      const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+      arrowGroup.add(shaft);
+
+      // Forged steel broadhead tip pointing along +Z
+      const headGeo = new THREE.ConeGeometry(0.095, 0.34, 4);
+      headGeo.rotateX(Math.PI / 2);
+      const headMat = new THREE.MeshStandardMaterial({
+        color: 0xdbe5ec,
+        emissive: 0x34d399,
+        emissiveIntensity: 0.42,
+        roughness: 0.28,
+        metalness: 0.72,
+      });
+      const head = new THREE.Mesh(headGeo, headMat);
+      head.position.z = 0.86;
+      arrowGroup.add(head);
+
+      // Crossed emerald-and-white tail fletching vanes at -Z
+      const vaneGeo = new THREE.BoxGeometry(0.24, 0.018, 0.32);
+      const vaneMatA = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+      const vaneMatB = new THREE.MeshBasicMaterial({ color: 0xf0fdf4 });
+      const vaneH = new THREE.Mesh(vaneGeo, vaneMatA);
+      vaneH.position.z = -0.62;
+      arrowGroup.add(vaneH);
+      const vaneV = new THREE.Mesh(vaneGeo, vaneMatB);
+      vaneV.rotation.z = Math.PI / 2;
+      vaneV.position.z = -0.62;
+      arrowGroup.add(vaneV);
+
+      arrowGroup.position.copy(startPos);
+      arrowGroup.lookAt(targetPos.x, targetPos.y + 0.9, targetPos.z);
+      g.add(arrowGroup);
+
+      core.visible = false;
+      outer.visible = false;
+      groundGlow.visible = false;
+    }
+
     const trail: THREE.Mesh[] = [];
     const trailHistory: THREE.Vector3[] = [];
     for (let i = 0; i < 6; i++) {
@@ -6024,7 +6105,11 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       const ember = new THREE.Mesh(
         new THREE.SphereGeometry(r, 8, 6),
         new THREE.MeshBasicMaterial({
-          color: isFirewarriorBlast
+          color: isLokiArcherShot
+            ? i < 2
+              ? 0xa7f3d0
+              : 0x34d399
+            : isFirewarriorBlast
             ? i < 2
               ? 0xffc64b
               : 0xe64a19
@@ -6070,10 +6155,13 @@ const CLASSIC_MANA_POOL_CAP = 6000;
                               ? 0x262230
                               : 0x473d34,
           transparent: true,
-          opacity: (isBlackFireball || isWaterSpell ? 0.82 : 0.74) - i * 0.11,
+          opacity: isLokiArcherShot
+            ? Math.max(0.08, 0.42 - i * 0.065)
+            : (isBlackFireball || isWaterSpell ? 0.82 : 0.74) - i * 0.11,
           depthWrite: false,
         }),
       );
+      if (isLokiArcherShot) ember.scale.setScalar(0.55);
       ember.position.copy(startPos);
       if (visual) ember.visible = false;
       if (isConvert && !isWaterSpell) ember.visible = false;
@@ -6136,6 +6224,8 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       inTower,
       castDelay: isEarthquake ? 0.34 : 0,
       isWaterThemed: isWaterSpell,
+      arrowGroup,
+      isArcherArrow: isLokiArcherShot,
     };
     activeFireballs.push(fireball);
     return fireball;
@@ -6242,10 +6332,14 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     return true;
   };
 
-  // Classic Populous: spells can be cast anywhere on the map â€” mana is
-  // the only limiter, never distance.
-  const getEffectiveSpellRange = (_spellId: SpellId): number =>
-    Number.POSITIVE_INFINITY;
+  const getEffectiveSpellRange = (spellId: SpellId): number => {
+    const baseRange = SPELL_BY_ID[spellId].range;
+    const towerBonus =
+      garrisonedTowerId !== null && garrisonedBuildingKind === 'guard_tower'
+        ? GENERAL_TOWER_SPELL_RANGE_BONUS
+        : 0;
+    return baseRange + towerBonus;
+  };
 
   const exitGuardTower = (
     doorPosOverride?: THREE.Vector3,
@@ -6257,7 +6351,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     garrisonedTowerId = null;
     garrisonedBuildingKind = null;
     pendingEnterTower = null;
-    generalSprite.visible = true;
+    setPlayerGeneralVisualVisible(true);
     generalShadow.visible = true;
     generalHitMesh.position.y = 1.25;
     const exitSpot = doorPosOverride ?? garrisonedTowerDoorPos;
@@ -6588,7 +6682,9 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     }
 
     parriesCount++;
-    lastGainManaCallback?.(SPELL_BY_ID.blast.manaCost);
+    if (allocateSpellMana(SPELL_BY_ID.blast.manaCost) <= 0) {
+      grantSpellCharge('blast');
+    }
     spawnSpellVfx('blast_trick', fb.currentPos);
     spawnIncantationLabel(
       fb.spellKind === 'earthquake' ? 'QUAKE PARRIED!' : 'SPELL PARRIED!',
@@ -6616,7 +6712,9 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     activeLightningStrikes.splice(idx, 1);
 
     parriesCount++;
-    lastGainManaCallback?.(SPELL_BY_ID.blast.manaCost);
+    if (allocateSpellMana(SPELL_BY_ID.blast.manaCost) <= 0) {
+      grantSpellCharge('blast');
+    }
     spawnSpellVfx('blast_trick', reflectFrom);
     spawnIncantationLabel('LIGHTNING PARRIED!', reflectFrom, '#7ef6ff', 2.6);
     lastPlaySpellParryCallback?.();
@@ -6781,10 +6879,9 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     const s = terrain.sampleHeight(castPos.x, castPos.z);
     if (s) castPos.y = s.y;
 
-    // Classic direct casting: pay the spell's mana cost from the pool.
-    lastSpendManaCallback?.(def.manaCost);
+    // Consume 1 ready spell charge and trigger the spell's short recast cooldown.
     spellCharges[spellId] = Math.max(0, spellCharges[spellId] - 1);
-    spellCooldowns[spellId] = 0;
+    spellCooldowns[spellId] = def.cooldown;
 
     // BLAST TRICK (Fall Damage Cancel): Casting ANY spell mid-air cancels incoming 700 fall damage!
     let blastTrickTriggered = false;
@@ -7121,12 +7218,25 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       }
     }
 
-    const poolManaNow = lastGetManaCallback?.() ?? 0;
-    if (poolManaNow < def.manaCost) {
+    if (spellCharges[activeSpell] <= 0) {
+      const pct = Math.round(
+        (spellChargeMana[activeSpell] / Math.max(1, def.manaCost)) * 100,
+      );
+      const isEnabled = Boolean(spellChargingEnabled[activeSpell]);
       return {
         casted: false,
         noCharges: true,
-        notice: `Not enough Mana for ${def.name} â€” needs ${def.displayManaCost.toLocaleString()}, you have ${Math.round(poolManaNow * MANA_DISPLAY_MULTIPLIER).toLocaleString()}.`,
+        notice: isEnabled
+          ? `${def.name} is still charging (${pct}%).`
+          : `${def.name} has no charges — right-click it in the Spell Panel to start charging.`,
+      };
+    }
+
+    if (spellCooldowns[activeSpell] > 0.05) {
+      return {
+        casted: false,
+        onCooldown: true,
+        notice: `${def.name} recharging (${spellCooldowns[activeSpell].toFixed(1)}s)...`,
       };
     }
 
@@ -7226,7 +7336,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
 
     if (killerTeam === 1) {
       if (status === 'alive') {
-        lastGainManaCallback?.(claimedMana);
+        allocateSpellMana(claimedMana, lastManaPerMinute);
       }
       spawnIncantationLabel(
         `+${displayClaimed.toLocaleString()} MANA!`,
@@ -7673,6 +7783,8 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     airborne.pendingFallDamage = fallDamage;
     airborne.fallDamageCancelled = false;
     airborne.fromHostileBlast = fromHostileBlast;
+    airborne.highFloat = verticalSpeed >= 8.2;
+    airborne.floatTime = 0;
   };
 
   const launchEnemyAirborne = (
@@ -8010,7 +8122,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
 
         if (bestTarget) {
           enemyTowerFireCooldowns.set(b.id, 2.45 + Math.random() * 0.45);
-          context.onPlayEnemyBlast?.(towerTop);
+          context.onPlayFirewarriorBlast?.(towerTop);
           launchFirewarriorBlast(b.team, towerTop, bestTarget);
         } else {
           enemyTowerFireCooldowns.set(b.id, 0.35);
@@ -8057,14 +8169,17 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     lastFollowerManaPerMinute = context.followerManaRatePerMinute;
     lastManaPerMinute = lastGeneralManaPerMinute + lastFollowerManaPerMinute;
 
-    // Classic Populous: generated mana banks into the tribe pool (capped);
-    // spells pay their cost from the pool at cast time. Training huts keep
-    // their flow share (50/50 while both are active, as before).
-    const hasSpellDemand = generalAlive;
+    // Two-Step Mana Allocation:
+    // Step 1: 50/50 split between actively charging Spells (only spells toggled ON and below max charges)
+    //         and active Training Huts (100% if only one is active; wasted if both are off).
+    // Step 2: Spell share divides evenly across all spells currently toggled ON to charge.
+    const chargingIds = generalAlive ? getChargingSpellIds() : [];
+    const hasSpellDemand = chargingIds.length > 0;
     const hasTrainingDemand = context.activeTrainingHutCount > 0;
 
     for (const def of SPELL_DEFINITIONS) {
       lastSpellChargeRatesPerMinute[def.id] = 0;
+      spellCooldowns[def.id] = Math.max(0, spellCooldowns[def.id] - dt);
     }
 
     if (hasSpellDemand || hasTrainingDemand) {
@@ -8088,27 +8203,38 @@ const CLASSIC_MANA_POOL_CAP = 6000;
         lastSpellManaSharePct = 0;
         lastTrainingManaSharePct = 100;
       }
-      let bankedPerMin = 0;
+
+      let spellConsumed = 0;
       if (spellManaShare > 0) {
-        const room = Math.max(0, CLASSIC_MANA_POOL_CAP - context.getMana());
-        const banked = Math.min(spellManaShare, room);
-        if (banked > 0) context.onGainMana?.(banked);
-        bankedPerMin = dt > 0 ? (banked * 60) / dt : 0;
+        spellConsumed = allocateSpellMana(spellManaShare, lastManaPerMinute);
+        const overflow = Math.max(0, spellManaShare - spellConsumed);
+        if (overflow > 1e-5 && hasTrainingDemand) {
+          trainingManaShare += overflow;
+        }
       }
       if (trainingManaShare > 0) {
         context.onAllocateTrainingMana(trainingManaShare);
       }
 
+      const spellPoolPerMin =
+        dt > 0 ? (spellConsumed * 60) / dt : 0;
+      if (chargingIds.length > 0 && spellPoolPerMin > 0) {
+        const perSpellRate = spellPoolPerMin / chargingIds.length;
+        for (const id of chargingIds) {
+          lastSpellChargeRatesPerMinute[id] = perSpellRate;
+        }
+      }
       const trainingPoolPerMin =
-        lastManaPerMinute * (lastTrainingManaSharePct / 100);
-      lastSpellManaUsedPerMinute = bankedPerMin;
-      lastTrainingManaUsedPerMinute = hasTrainingDemand ? trainingPoolPerMin : 0;
+        hasTrainingDemand && dt > 0 ? (trainingManaShare * 60) / dt : 0;
+      lastSpellManaUsedPerMinute = spellPoolPerMin;
+      lastTrainingManaUsedPerMinute = trainingPoolPerMin;
       lastManaUsedPerMinute =
         lastSpellManaUsedPerMinute + lastTrainingManaUsedPerMinute;
-      lastManaStrainRatio = 0;
+      lastManaStrainRatio =
+        chargingIds.length > 2 ? Math.min(1, (chargingIds.length - 2) * 0.25) : 0;
       lastManaWasted = false;
     } else {
-      // General dead and no training huts active -> generated mana is wasted
+      // All spells cut OFF (or General dead) and no training huts active -> generated mana is unused
       lastSpellManaSharePct = 0;
       lastTrainingManaSharePct = 0;
       lastSpellManaUsedPerMinute = 0;
@@ -8116,22 +8242,6 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       lastManaUsedPerMinute = 0;
       lastManaStrainRatio = 0;
       lastManaWasted = true;
-    }
-
-    // Classic charge mirror: HUD charges show how many castings of each
-    // spell the current mana pool affords (capped at maxCharges). No
-    // cooldowns â€” the pool itself is the limiter.
-    {
-      const poolManaNow = context.getMana();
-      for (const def of SPELL_DEFINITIONS) {
-        const affordable = Math.floor(poolManaNow / def.manaCost);
-        spellCharges[def.id] = Math.min(def.maxCharges, affordable);
-        spellChargeMana[def.id] =
-          spellCharges[def.id] >= def.maxCharges
-            ? def.manaCost
-            : poolManaNow % def.manaCost;
-        spellCooldowns[def.id] = 0;
-      }
     }
     castAnimTimer = Math.max(0, castAnimTimer - dt);
     blastArcaneCastTimer = Math.max(0, blastArcaneCastTimer - dt);
@@ -8180,6 +8290,14 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     // General movement, airborne Blast Trick physics, 8-way sprite animation, HP bar & mystical spell range aura
     if (status === 'alive') {
       if (generalAirborne.active) {
+        generalAirborne.floatTime += dt;
+        const isHighFloat = generalAirborne.highFloat;
+        if (isHighFloat) {
+          // Gentle aerodynamic drag while sailing high across the sky
+          const drag = Math.max(0.75, 1 - 0.16 * dt);
+          generalAirborne.vx *= drag;
+          generalAirborne.vz *= drag;
+        }
         const nx = THREE.MathUtils.clamp(
           generalRoot.position.x + generalAirborne.vx * dt,
           -(WORLD_HALF - 1.2),
@@ -8190,7 +8308,16 @@ const CLASSIC_MANA_POOL_CAP = 6000;
           WORLD_MIN_Z + 1.2,
           WORLD_MAX_Z - 1.2,
         );
-        generalAirborne.vy -= BLAST_GRAVITY * dt;
+        if (isHighFloat) {
+          // Buoyant Shaman blast physics: high soaring apex + slow-float glide until touching land or water
+          const gravMult = generalAirborne.vy > 2.0 ? 0.58 : 0.22;
+          generalAirborne.vy -= BLAST_GRAVITY * gravMult * dt;
+          if (generalAirborne.vy < -2.65) {
+            generalAirborne.vy = -2.65;
+          }
+        } else {
+          generalAirborne.vy -= BLAST_GRAVITY * dt;
+        }
         generalAirborne.worldY += generalAirborne.vy * dt;
 
         const sample = terrain.sampleHeight(nx, nz);
@@ -8297,7 +8424,18 @@ const CLASSIC_MANA_POOL_CAP = 6000;
             dist <= step
               ? target.z
               : generalRoot.position.z + (dz / dist) * step;
-          if (context.isBlockedByWall(nextX, nextZ)) {
+          const curWalkSample = terrain.sampleHeight(
+            generalRoot.position.x,
+            generalRoot.position.z,
+          );
+          const nextWalkSample = terrain.sampleHeight(nextX, nextZ);
+          const blockedByCliffDrop =
+            Boolean(curWalkSample?.walkable) &&
+            (!nextWalkSample ||
+              !nextWalkSample.walkable ||
+              Math.abs(nextWalkSample.y - (curWalkSample?.y ?? nextWalkSample.y)) >
+                0.85);
+          if (context.isBlockedByWall(nextX, nextZ) || blockedByCliffDrop) {
             waypoints = [];
           } else if (dist <= step) {
             generalRoot.position.x = target.x;
@@ -8308,6 +8446,29 @@ const CLASSIC_MANA_POOL_CAP = 6000;
             generalRoot.position.z = nextZ;
           }
           syncGeneralSample();
+        }
+
+        // Drown grounded Water Shaman immediately if terrain beneath her is submerged (e.g., Erode/Blast)
+        if (!garrisonedTowerId && status === 'alive') {
+          const groundSample = terrain.sampleHeight(
+            generalRoot.position.x,
+            generalRoot.position.z,
+          );
+          if (!groundSample || groundSample.word <= seaLevelWord + 8) {
+            spawnWaterSplash(
+              generalRoot.position.x,
+              waterY,
+              generalRoot.position.z,
+            );
+            context.onPlayWaterSplash?.({
+              x: generalRoot.position.x,
+              z: generalRoot.position.z,
+            });
+            handleGeneralKilled(
+              context,
+              'The Water Shaman sunk into the water and drowned!',
+            );
+          }
         }
 
         // Complete pending Guard Tower or Hut garrison entry when Water Shaman arrives at door
@@ -8347,7 +8508,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
                 pendingEnterTower = null;
                 waypoints = [];
                 generalRoot.position.copy(garrisonedTowerPos);
-                generalSprite.visible = false;
+                setPlayerGeneralVisualVisible(false);
                 generalShadow.visible = false;
                 generalHitMesh.position.y = enteredKind === 'hut' ? 2.6 : 4.35;
                 syncGeneralSample();
@@ -8393,7 +8554,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
               );
             } else {
               generalRoot.position.copy(garrisonedTowerPos);
-              generalSprite.visible = false;
+              setPlayerGeneralVisualVisible(false);
               generalShadow.visible = false;
             }
           } else {
@@ -8402,7 +8563,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
               garrisonedTowerPos.y + 3.66,
               garrisonedTowerPos.z,
             );
-            generalSprite.visible = true;
+            setPlayerGeneralVisualVisible(true);
             generalSprite.quaternion.copy(camera.quaternion);
             generalShadow.visible = false;
           }
@@ -10328,6 +10489,14 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       }
 
       if (e.airborne.active) {
+        e.airborne.floatTime += dt;
+        const isShamanHighFloat =
+          e.isGeneral && !isFireGiantBoss && e.airborne.highFloat;
+        if (isShamanHighFloat) {
+          const drag = Math.max(0.75, 1 - 0.16 * dt);
+          e.airborne.vx *= drag;
+          e.airborne.vz *= drag;
+        }
         const nx = THREE.MathUtils.clamp(
           e.root.position.x + e.airborne.vx * dt,
           -(WORLD_HALF - 1.2),
@@ -10338,10 +10507,18 @@ const CLASSIC_MANA_POOL_CAP = 6000;
           WORLD_MIN_Z + 1.2,
           WORLD_MAX_Z - 1.2,
         );
-        const enemyGravity = isFireGiantBoss
-          ? BLAST_GRAVITY * FIRE_GIANT_BOSS_GRAVITY_MULT
-          : BLAST_GRAVITY;
-        e.airborne.vy -= enemyGravity * dt;
+        if (isShamanHighFloat) {
+          const gravMult = e.airborne.vy > 2.0 ? 0.58 : 0.22;
+          e.airborne.vy -= BLAST_GRAVITY * gravMult * dt;
+          if (e.airborne.vy < -2.65) {
+            e.airborne.vy = -2.65;
+          }
+        } else {
+          const enemyGravity = isFireGiantBoss
+            ? BLAST_GRAVITY * FIRE_GIANT_BOSS_GRAVITY_MULT
+            : BLAST_GRAVITY;
+          e.airborne.vy -= enemyGravity * dt;
+        }
         e.airborne.worldY += e.airborne.vy * dt;
 
         const sample = terrain.sampleHeight(nx, nz);
@@ -10408,6 +10585,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
           if (e.airborne.worldY <= sample.y && e.airborne.vy <= 0) {
             e.airborne.active = false;
             e.sprite.position.y = baseSpriteY;
+            if (e.fireGiantModel) e.fireGiantModel.root.position.y = baseSpriteY;
             e.hitMesh.position.y = baseHitY;
             e.hpBg.position.y = baseHpY;
             e.shadowMesh.scale.setScalar(baseShadow);
@@ -10484,6 +10662,49 @@ const CLASSIC_MANA_POOL_CAP = 6000;
           }
         }
         continue;
+      }
+
+      // Grounded safety check: drown any enemy Shaman or Knight/Follower standing on submerged water
+      {
+        const groundSample = terrain.sampleHeight(
+          e.root.position.x,
+          e.root.position.z,
+        );
+        if (!groundSample || groundSample.word <= seaLevelWord + 8) {
+          spawnWaterSplash(e.root.position.x, waterY, e.root.position.z);
+          context.onPlayWaterSplash?.({
+            x: e.root.position.x,
+            z: e.root.position.z,
+          });
+          const wasGeneral = e.isGeneral;
+          const enemyTeam = e.team;
+          const killerTeam = e.lastAttackerTeam;
+          if (wasGeneral && killerTeam && killerTeam !== enemyTeam) {
+            awardEnemyGeneralManaToKiller(e, killerTeam);
+          } else {
+            context.onNotice(
+              e.isGeneral
+                ? `${getTeamLabel(e.team)} sunk into the water and drowned!`
+                : `${e.label} sunk into the water and drowned!`,
+              { involvesPlayer: killerTeam === 1 },
+            );
+          }
+          e.alive = false;
+          if (selectedEnemyId === e.id) selectedEnemyId = null;
+          if (hoveredEnemyId === e.id) hoveredEnemyId = null;
+          disposeEnemyEntity(e);
+          enemies.delete(e.id);
+          if (wasGeneral) {
+            if (enemyTeam === 4) {
+              triggerTeam4GeneralReincarnation();
+            } else if (enemyTeam === 3) {
+              triggerTeam3GeneralReincarnation();
+            } else {
+              triggerEnemyGeneralReincarnation();
+            }
+          }
+          continue;
+        }
       }
 
       // Scan ALL hostile targets (Team 1 Player, rival AI teams, and close-range Nature Wildmen!)
@@ -11072,7 +11293,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
             e.blastCooldown = FIREWARRIOR_BLAST_COOLDOWN;
             e.attackAnimTimer = 0.42;
             e.combatHpTimer = 2.4;
-            context.onPlayEnemyBlast?.(e.root.position);
+            context.onPlayFirewarriorBlast?.(e.root.position);
             launchFirewarriorBlast(e.team, e.root.position, targetPos);
           }
         } else if (targetPos && targetKind && bestDist <= (isWarrior ? 11.5 : 8.5)) {
@@ -13178,6 +13399,11 @@ const CLASSIC_MANA_POOL_CAP = 6000;
         }
       }
 
+      if (fb.arrowGroup) {
+        fb.arrowGroup.position.copy(fb.currentPos);
+        fb.arrowGroup.lookAt(fb.targetPos.x, aimY, fb.targetPos.z);
+      }
+
       fb.core.position.copy(fb.currentPos);
       fb.outer.position.copy(fb.currentPos);
       const pulse = 1 + Math.sin(elapsed * 28 + i) * 0.14;
@@ -14868,28 +15094,79 @@ const CLASSIC_MANA_POOL_CAP = 6000;
               enemy.root.position.z,
             );
             if (!s || s.word <= seaWord + 8) {
+              if (enemy.airborne.active && enemy.airborne.worldY > wY + 0.15) {
+                continue;
+              }
               spawnWaterSplash(enemy.root.position.x, wY, enemy.root.position.z);
+              context.onPlayWaterSplash?.({
+                x: enemy.root.position.x,
+                z: enemy.root.position.z,
+              });
               enemy.lastAttackerTeam = er.casterTeam;
-              if (!enemy.isGeneral) {
-                er.drownedTotal++;
-                enemy.alive = false;
-                if (selectedEnemyId === enemy.id) selectedEnemyId = null;
-                if (hoveredEnemyId === enemy.id) hoveredEnemyId = null;
-                disposeEnemyEntity(enemy);
-                enemies.delete(enemy.id);
-              } else if (!enemy.airborne.active) {
-                launchEnemyAirborne(
-                  enemy,
-                  (enemy.root.position.x - er.center.x) * 0.2,
-                  (enemy.root.position.z - er.center.z) * 0.2,
-                  1.2,
-                  2.6,
-                  0,
-                  true,
+              const wasGeneral = enemy.isGeneral;
+              const enemyTeam = enemy.team;
+              const killerTeam = er.casterTeam;
+              er.drownedTotal++;
+              if (wasGeneral && killerTeam && killerTeam !== enemyTeam) {
+                awardEnemyGeneralManaToKiller(enemy, killerTeam);
+              } else if (wasGeneral) {
+                context.onNotice(
+                  `${getTeamLabel(enemyTeam)} was sunk into the water by Erode and drowned!`,
+                  { involvesPlayer: killerTeam === 1 },
                 );
+              }
+              enemy.alive = false;
+              if (selectedEnemyId === enemy.id) selectedEnemyId = null;
+              if (hoveredEnemyId === enemy.id) hoveredEnemyId = null;
+              disposeEnemyEntity(enemy);
+              enemies.delete(enemy.id);
+              if (wasGeneral) {
+                if (enemyTeam === 4) {
+                  triggerTeam4GeneralReincarnation();
+                } else if (enemyTeam === 3) {
+                  triggerTeam3GeneralReincarnation();
+                } else {
+                  triggerEnemyGeneralReincarnation();
+                }
               }
             } else if (!enemy.airborne.active) {
               enemy.root.position.y = s.y;
+            }
+          }
+
+          // Drown player's Water Shaman if Erode sinks the ground beneath her into water
+          if (status === 'alive' && !garrisonedTowerId) {
+            const dGen = Math.hypot(
+              generalRoot.position.x - er.center.x,
+              generalRoot.position.z - er.center.z,
+            );
+            if (dGen <= er.radius + 1.0) {
+              const sGen = terrain.sampleHeight(
+                generalRoot.position.x,
+                generalRoot.position.z,
+              );
+              if (!sGen || sGen.word <= seaWord + 8) {
+                if (
+                  !generalAirborne.active ||
+                  generalAirborne.worldY <= wY + 0.15
+                ) {
+                  spawnWaterSplash(
+                    generalRoot.position.x,
+                    wY,
+                    generalRoot.position.z,
+                  );
+                  context.onPlayWaterSplash?.({
+                    x: generalRoot.position.x,
+                    z: generalRoot.position.z,
+                  });
+                  handleGeneralKilled(
+                    context,
+                    'The Water Shaman was sunk into the water by Erode and drowned!',
+                  );
+                }
+              } else if (!generalAirborne.active) {
+                generalRoot.position.y = sGen.y;
+              }
             }
           }
 
@@ -14899,11 +15176,15 @@ const CLASSIC_MANA_POOL_CAP = 6000;
               k.position.x - er.center.x,
               k.position.z - er.center.z,
             );
-            if (d > er.radius + 0.8) continue;
+            if (d > er.radius + 1.0) continue;
             const s = terrain.sampleHeight(k.position.x, k.position.z);
             if (!s || s.word <= seaWord + 8) {
               spawnWaterSplash(k.position.x, wY, k.position.z);
-              context.onDamageKnight(k.id, 999);
+              context.onPlayWaterSplash?.({
+                x: k.position.x,
+                z: k.position.z,
+              });
+              context.onDamageKnight(k.id, 99999);
             }
           }
 
@@ -14914,11 +15195,11 @@ const CLASSIC_MANA_POOL_CAP = 6000;
               w.root.position.x - er.center.x,
               w.root.position.z - er.center.z,
             );
-            if (d > er.radius + 0.8) continue;
+            if (d > er.radius + 1.0) continue;
             const s = terrain.sampleHeight(w.root.position.x, w.root.position.z);
             if (!s || s.word <= seaWord + 8) {
               spawnWaterSplash(w.root.position.x, wY, w.root.position.z);
-              damageWildman(w.id, 999);
+              damageWildman(w.id, 99999);
             } else if (!w.airborne.active) {
               w.root.position.y = s.y;
             }
@@ -15475,7 +15756,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     pendingEnterTower = null;
     garrisonedTowerId = null;
     garrisonedBuildingKind = null;
-    generalSprite.visible = true;
+    setPlayerGeneralVisualVisible(true);
     generalShadow.visible = true;
     pendingSpellRing.visible = false;
     setSpellAuraVisible(false);
@@ -15641,6 +15922,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
       ),
       activeExtraTeams,
       allyTeams: { ...allyTeams },
+      lockedAllyTeams: { ...startingAllyTeams },
       parryActive: parryActiveTimer > 0,
       parryCooldown: Math.max(0, parryCooldownTimer),
       parryCooldownDuration: PARRY_COOLDOWN_SECONDS,
@@ -15729,6 +16011,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
 
     generalAtlas.dispose();
     generalSpriteMat.dispose();
+    // cleanup complete
     for (const tid of ALL_RIVAL_TEAMS) {
       rivalGeneralAtlases[tid].dispose();
       rivalGeneralSpriteMats[tid].dispose();
@@ -15973,6 +16256,7 @@ const CLASSIC_MANA_POOL_CAP = 6000;
     handleFireGiantSmash,
     getTeamDisplayLabel: (team: RivalTeamId) => getTeamLabel(team),
     toggleTeamAlliance,
+    isTeamAllianceLocked,
     isTeamAllied,
     areTeamsAllied,
     getTeamFocusPosition,

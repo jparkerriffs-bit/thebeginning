@@ -61,6 +61,8 @@ const SPEC_BOTTOM_PAD = 2;
 
 const TEAM1_BODY_SHEET_URL = '/assets/aistudio/Knights_Sheet_ce6d8d14.png';
 const TEAM2_BODY_SHEET_URL = '/assets/aistudio/Knights_Sheet__1__8700c11c.png';
+const LOKI_ARCHER_SHEET_URL =
+  '/assets/aistudio/loki_forest_stalker_hd2x_spritesheet_6eb7b592.png';
 
 type SpriteRect = readonly [number, number, number, number];
 type RgbTriplet = readonly [number, number, number];
@@ -863,6 +865,8 @@ function buildSpecialistPortrait(
   atlasCanvas: HTMLCanvasElement,
   standSlot: number,
   kind: SpecialistKind,
+  cellSize = SPEC_CELL,
+  emeraldTint = false,
 ): string {
   const pCanvas = document.createElement('canvas');
   pCanvas.width = 64;
@@ -870,26 +874,33 @@ function buildSpecialistPortrait(
   const pCtx = pCanvas.getContext('2d');
   if (pCtx) {
     pCtx.imageSmoothingEnabled = false;
-    pCtx.fillStyle = kind === 'firewarrior' ? '#1c110c' : '#101724';
+    pCtx.fillStyle = emeraldTint
+      ? '#0c1c12'
+      : kind === 'firewarrior'
+        ? '#1c110c'
+        : '#101724';
     pCtx.fillRect(0, 0, 64, 64);
     const grad = pCtx.createRadialGradient(32, 32, 6, 32, 32, 34);
     grad.addColorStop(
       0,
-      kind === 'firewarrior'
-        ? 'rgba(255, 138, 36, 0.36)'
-        : 'rgba(116, 178, 224, 0.34)',
+      emeraldTint
+        ? 'rgba(56, 212, 114, 0.36)'
+        : kind === 'firewarrior'
+          ? 'rgba(255, 138, 36, 0.36)'
+          : 'rgba(116, 178, 224, 0.34)',
     );
     grad.addColorStop(1, 'rgba(6, 9, 14, 0.94)');
     pCtx.fillStyle = grad;
     pCtx.fillRect(0, 0, 64, 64);
 
-    // Crop tightly around the standing unit inside its 64x64 cell
+    // Crop tightly around the standing unit inside its cell
     const col = standSlot % SPEC_COLS;
     const row = Math.floor(standSlot / SPEC_COLS);
-    const cropX = col * SPEC_CELL + 17;
-    const cropY = row * SPEC_CELL + 31;
-    const cropW = 30;
-    const cropH = 31;
+    const scale = cellSize / SPEC_CELL;
+    const cropX = col * cellSize + Math.round(17 * scale);
+    const cropY = row * cellSize + Math.round(31 * scale);
+    const cropW = Math.round(30 * scale);
+    const cropH = Math.round(31 * scale);
     pCtx.drawImage(atlasCanvas, cropX, cropY, cropW, cropH, 4, 4, 56, 58);
   }
   return pCanvas.toDataURL('image/png');
@@ -912,10 +923,13 @@ interface SpecialistAtlasShell {
   isDisposed: () => boolean;
 }
 
-function createSpecialistAtlasShell(): SpecialistAtlasShell {
+function createSpecialistAtlasShell(
+  cellSize = SPEC_CELL,
+  bottomPad = SPEC_BOTTOM_PAD,
+): SpecialistAtlasShell {
   const canvas = document.createElement('canvas');
-  canvas.width = SPEC_COLS * SPEC_CELL; // 1024
-  canvas.height = SPEC_ROWS * SPEC_CELL; // 512
+  canvas.width = SPEC_COLS * cellSize; // 1024 (or 2048 for HD2x)
+  canvas.height = SPEC_ROWS * cellSize; // 512 (or 1024 for HD2x)
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.imageSmoothingEnabled = false;
@@ -1023,7 +1037,7 @@ function createSpecialistAtlasShell(): SpecialistAtlasShell {
     portraitUrl: '',
     // Matches Knight & General pixel density (25px standing height in 64px cell -> ~1.78 world units)
     spriteScale: 4.55,
-    spriteCenterY: SPEC_BOTTOM_PAD / SPEC_CELL,
+    spriteCenterY: bottomPad / cellSize,
     createSpriteGeometry,
     applyFrameToGeometry,
     dispose: () => {
@@ -1033,8 +1047,8 @@ function createSpecialistAtlasShell(): SpecialistAtlasShell {
   };
 
   const getCellOrigin = (slot: number): [number, number] => [
-    (slot % SPEC_COLS) * SPEC_CELL,
-    Math.floor(slot / SPEC_COLS) * SPEC_CELL,
+    (slot % SPEC_COLS) * cellSize,
+    Math.floor(slot / SPEC_COLS) * cellSize,
   ];
 
   return {
@@ -1209,12 +1223,202 @@ function createWarriorSpriteAtlas(
 }
 
 // ============================================================================
+// Loki Forest Stalker Archer Atlas (from loki_forest_stalker_hd2x_spritesheet)
+// Exact verified bounding-box slices across all 5 directions & 4 animation states.
+// Packed at native HD2x resolution in 128x128 cells so standing height (~52px)
+// matches standard 25px-in-64px Populous units with razor-sharp pixel art.
+// ============================================================================
+
+const LOKI_ARCHER_CELL = 128;
+const LOKI_ARCHER_BOTTOM_PAD = 4;
+
+// Row 2: Standing alert with bow (5 dirs: 0=S, 1=SE, 2=E, 3=NE, 4=N)
+const LOKI_ARCHER_STAND_RECTS: readonly SpriteRect[] = [
+  [10, 142, 26, 52],
+  [180, 144, 28, 50],
+  [372, 142, 38, 52],
+  [570, 144, 32, 50],
+  [762, 142, 32, 52],
+];
+
+// Row 0: Striding forest-stalker walk cycle (5 dirs x 4 frames)
+const LOKI_ARCHER_WALK_RECTS: readonly (readonly SpriteRect[])[] = [
+  [
+    [10, 14, 34, 50],
+    [52, 8, 38, 56],
+    [98, 14, 34, 50],
+    [140, 8, 38, 56],
+  ],
+  [
+    [228, 8, 32, 56],
+    [270, 14, 32, 50],
+    [310, 8, 30, 56],
+    [348, 10, 38, 54],
+  ],
+  [
+    [422, 10, 44, 54],
+    [474, 12, 22, 52],
+    [506, 8, 36, 56],
+    [548, 16, 24, 48],
+  ],
+  [
+    [624, 14, 30, 50],
+    [664, 8, 32, 56],
+    [704, 14, 30, 50],
+    [742, 8, 30, 56],
+  ],
+  [
+    [818, 12, 36, 52],
+    [862, 10, 32, 54],
+    [898, 10, 24, 54],
+    [926, 10, 30, 54],
+  ],
+];
+
+// Row 7: Recurve bow draw, aim, and arrow release (5 dirs x 4 frames)
+const LOKI_ARCHER_ATTACK_RECTS: readonly (readonly SpriteRect[])[] = [
+  [
+    [10, 474, 36, 54],
+    [54, 480, 34, 48],
+    [94, 484, 32, 44],
+    [132, 480, 38, 48],
+  ],
+  [
+    [220, 480, 38, 48],
+    [268, 476, 42, 52],
+    [316, 480, 58, 48],
+    [380, 482, 48, 46],
+  ],
+  [
+    [480, 476, 36, 52],
+    [524, 476, 40, 52],
+    [570, 480, 56, 48],
+    [632, 486, 50, 42],
+  ],
+  [
+    [726, 474, 32, 54],
+    [764, 472, 40, 56],
+    [810, 474, 52, 54],
+    [866, 476, 48, 52],
+  ],
+  [
+    [958, 478, 36, 50],
+    [1000, 474, 38, 54],
+    [1044, 474, 32, 54],
+    [1082, 478, 34, 50],
+  ],
+];
+
+// Row 13: Mid-air tumbling / flung airborne (5 dirs x 4 frames)
+const LOKI_ARCHER_AIRBORNE_RECTS: readonly (readonly SpriteRect[])[] = [
+  [
+    [10, 846, 40, 38],
+    [58, 852, 30, 32],
+    [98, 850, 26, 34],
+    [134, 840, 36, 44],
+  ],
+  [
+    [178, 850, 56, 34],
+    [244, 850, 30, 34],
+    [284, 854, 44, 30],
+    [338, 836, 44, 48],
+  ],
+  [
+    [390, 850, 58, 34],
+    [458, 854, 42, 30],
+    [510, 858, 46, 26],
+    [564, 840, 36, 44],
+  ],
+  [
+    [608, 842, 52, 42],
+    [668, 856, 34, 28],
+    [712, 860, 42, 24],
+    [760, 846, 38, 38],
+  ],
+  [
+    [808, 840, 40, 44],
+    [858, 848, 28, 36],
+    [896, 858, 38, 26],
+    [944, 838, 38, 46],
+  ],
+];
+
+function createLokiArcherSpriteAtlas(): SpecialistSpriteAtlas {
+  const shell = createSpecialistAtlasShell(
+    LOKI_ARCHER_CELL,
+    LOKI_ARCHER_BOTTOM_PAD,
+  );
+  const {
+    canvas,
+    ctx,
+    texture,
+    atlasObj,
+    standSlots,
+    walkSlots,
+    attackSlots,
+    airborneSlots,
+    getCellOrigin,
+    isDisposed,
+  } = shell;
+
+  loadImageCached(LOKI_ARCHER_SHEET_URL).then((sheetImg) => {
+    if (isDisposed() || !ctx || !sheetImg) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+
+    const blitFrame = (slot: number, rect: SpriteRect, liftY = 0) => {
+      const [cellX, cellY] = getCellOrigin(slot);
+      const [sx, sy, sw, sh] = rect;
+      const dx = cellX + Math.floor((LOKI_ARCHER_CELL - sw) / 2);
+      const dy =
+        cellY + LOKI_ARCHER_CELL - LOKI_ARCHER_BOTTOM_PAD - sh - liftY;
+      ctx.drawImage(sheetImg, sx, sy, sw, sh, dx, dy, sw, sh);
+    };
+
+    for (let d = 0; d < 5; d++) {
+      blitFrame(standSlots[d][0], LOKI_ARCHER_STAND_RECTS[d]);
+    }
+    for (let d = 0; d < 5; d++) {
+      for (let f = 0; f < 4; f++) {
+        blitFrame(walkSlots[d][f], LOKI_ARCHER_WALK_RECTS[d][f]);
+      }
+    }
+    for (let d = 0; d < 5; d++) {
+      for (let f = 0; f < 4; f++) {
+        blitFrame(attackSlots[d][f], LOKI_ARCHER_ATTACK_RECTS[d][f]);
+      }
+    }
+    for (let d = 0; d < 5; d++) {
+      for (let f = 0; f < 4; f++) {
+        blitFrame(airborneSlots[d][f], LOKI_ARCHER_AIRBORNE_RECTS[d][f], 10);
+      }
+    }
+
+    atlasObj.portraitUrl = buildSpecialistPortrait(
+      canvas,
+      standSlots[0][0],
+      'firewarrior',
+      LOKI_ARCHER_CELL,
+      true,
+    );
+    texture.needsUpdate = true;
+  });
+
+  return atlasObj;
+}
+
+// ============================================================================
 // Authentic Populous 5-Direction Firewarrior Sprite Atlas
 // ============================================================================
 
 function createFirewarriorSpriteAtlas(
   team: SpecialistTeam,
 ): SpecialistSpriteAtlas {
+  // Team 4 (Loki) uses the dedicated Forest Stalker Archer spritesheet
+  if (team === 4) {
+    return createLokiArcherSpriteAtlas();
+  }
+
   const shell = createSpecialistAtlasShell();
   const {
     canvas,

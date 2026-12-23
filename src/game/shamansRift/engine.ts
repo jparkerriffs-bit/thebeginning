@@ -78,7 +78,8 @@ import {
 const WAVE_INTERVAL_SEC = 30;
 const FIRST_WAVE_DELAY_SEC = 3.5;
 const RANGE_BONUS_PER_ELEVATION = 2.4;
-const DROWN_DEPTH_THRESHOLD = 1.5;
+const DROWN_DEPTH_THRESHOLD = 0.85;
+const WATER_SUBMERGE_THRESHOLD = 0.05;
 
 const _camRight = new THREE.Vector3();
 const _camForward = new THREE.Vector3();
@@ -3000,6 +3001,43 @@ export class ShamansRiftEngine {
           }
         }
 
+        // Immediately drown Shamans & Minions (Knights/Firewarriors) sunk into water by Erode
+        for (const shaman of [this.blueShaman, this.redShaman]) {
+          if (!shaman.alive) continue;
+          if (Math.hypot(shaman.x - h.x, shaman.z - h.z) > h.radius + 1.0) continue;
+          const groundY = this.terrain.getHeight(shaman.x, shaman.z);
+          if (
+            groundY <= this.terrain.waterY - WATER_SUBMERGE_THRESHOLD &&
+            (!shaman.airborne || shaman.y <= this.terrain.waterY + 0.15)
+          ) {
+            this.drownShaman(
+              shaman,
+              h.casterTeam,
+              `${shaman.team === 'blue' ? 'Blue' : 'Red'} Shaman was sunk into the water by Erode and drowned!`,
+            );
+          }
+        }
+        for (const m of this.minions) {
+          if (m.hp <= 0) continue;
+          if (Math.hypot(m.x - h.x, m.z - h.z) > h.radius + 1.0) continue;
+          const groundY = this.terrain.getHeight(m.x, m.z);
+          if (
+            groundY <= this.terrain.waterY - WATER_SUBMERGE_THRESHOLD &&
+            (!m.airborne || m.y <= this.terrain.waterY + 0.15)
+          ) {
+            this.sfx.playWaterSplash();
+            this.spawnBurst(m.x, this.terrain.waterY + 0.35, m.z, 0x38bdf8, 10, 7.2);
+            if (h.casterTeam === 'blue' && m.team === 'red') {
+              this.blueShaman.cs += 1;
+              this.grantXp(this.blueShaman, 22);
+            } else if (h.casterTeam === 'red' && m.team === 'blue') {
+              this.redShaman.cs += 1;
+              this.grantXp(this.redShaman, 22);
+            }
+            m.hp = 0;
+          }
+        }
+
         // Water Shaman Erode also briefly slows enemy units wading inside the flooded basin
         if (h.isWater) {
           const enemyTeam: RiftTeam = h.casterTeam === 'blue' ? 'red' : 'blue';
@@ -3237,19 +3275,25 @@ export class ShamansRiftEngine {
     }
   }
 
-  private drownShaman(target: ShamanEntity): void {
+  private drownShaman(
+    target: ShamanEntity,
+    explicitKillerTeam?: RiftTeam,
+    customBanner?: string,
+  ): void {
     if (!target.alive) return;
     this.sfx.playWaterSplash();
     this.spawnBurst(target.x, this.terrain.waterY + 0.5, target.z, 0x38bdf8, 26, 12);
     const killerTeam: RiftTeam | undefined =
-      target.team === 'red' && this.simTime - this.lastSinkCastByBlueTime < 6
-        ? 'blue'
-        : target.team === 'blue' && this.simTime - this.lastSinkCastByRedTime < 6
-          ? 'red'
-          : undefined;
+      explicitKillerTeam && explicitKillerTeam !== target.team
+        ? explicitKillerTeam
+        : target.team === 'red' && this.simTime - this.lastSinkCastByBlueTime < 6
+          ? 'blue'
+          : target.team === 'blue' && this.simTime - this.lastSinkCastByRedTime < 6
+            ? 'red'
+            : undefined;
     this.damageShaman(target, 99999, killerTeam);
     this.pushBanner(
-      `${target.team === 'blue' ? 'Blue' : 'Red'} Shaman drowned in deep water!`,
+      customBanner ?? `${target.team === 'blue' ? 'Blue' : 'Red'} Shaman drowned in the water!`,
       target.team === 'blue' ? 'red' : 'blue',
     );
   }
@@ -3438,13 +3482,14 @@ export class ShamansRiftEngine {
       s.y += s.vy * dt;
 
       const groundY = this.terrain.getHeight(s.x, s.z);
-      const landingFloor = Math.max(groundY, this.terrain.waterY - DROWN_DEPTH_THRESHOLD - 0.15);
+      const overWater = groundY <= this.terrain.waterY - WATER_SUBMERGE_THRESHOLD;
+      const landingFloor = overWater ? this.terrain.waterY : groundY;
       if (s.y <= landingFloor && s.vy <= 0) {
         s.airborne = false;
         s.vx = 0;
         s.vy = 0;
         s.vz = 0;
-        s.y = groundY;
+        s.y = overWater ? this.terrain.waterY : groundY;
         s.shadowMesh.position.y = 0.08;
         const fDmg = s.fallDamage;
         const byTeam = s.airborneByTeam;
@@ -3452,11 +3497,15 @@ export class ShamansRiftEngine {
         s.airborneByTeam = null;
         s.airborneHostile = false;
 
-        if (groundY < this.terrain.waterY - DROWN_DEPTH_THRESHOLD && s.earthBuffSec <= 0) {
-          s.group.position.set(s.x, groundY, s.z);
+        if (overWater) {
+          s.group.position.set(s.x, this.terrain.waterY, s.z);
           if (byTeam === 'blue') this.lastSinkCastByBlueTime = this.simTime;
           else if (byTeam === 'red') this.lastSinkCastByRedTime = this.simTime;
-          this.drownShaman(s);
+          this.drownShaman(
+            s,
+            byTeam ?? undefined,
+            `${s.team === 'blue' ? 'Blue' : 'Red'} Shaman was blasted into the water and drowned!`,
+          );
           return;
         }
         if (fDmg > 0) {
@@ -3507,7 +3556,7 @@ export class ShamansRiftEngine {
         const nz = s.z + (dz / dist) * step;
         const nextH = this.terrain.getHeight(nx, nz);
 
-        const blockedByWater = nextH < this.terrain.waterY - 1.35 && s.earthBuffSec <= 0;
+        const blockedByWater = nextH < this.terrain.waterY - (DROWN_DEPTH_THRESHOLD - 0.05) && s.earthBuffSec <= 0;
         const steepWall = nextH - s.y > 1.85;
         if (!blockedByWater && !steepWall) {
           s.x = Math.max(RIFT_MAP_BOUNDS.minX + 4, Math.min(RIFT_MAP_BOUNDS.maxX - 4, nx));
@@ -3518,7 +3567,7 @@ export class ShamansRiftEngine {
         } else {
           const alt1X = s.x + (-dz / dist) * step;
           const alt1Z = s.z + (dx / dist) * step;
-          if (this.terrain.getHeight(alt1X, alt1Z) >= this.terrain.waterY - 1.35) {
+          if (this.terrain.getHeight(alt1X, alt1Z) >= this.terrain.waterY - (DROWN_DEPTH_THRESHOLD - 0.05)) {
             s.x = alt1X;
             s.z = alt1Z;
             s.isMoving = true;
@@ -3617,21 +3666,22 @@ export class ShamansRiftEngine {
         m.vy -= BLAST_GRAVITY * dt;
         m.y += m.vy * dt;
         const groundY = this.terrain.getHeight(m.x, m.z);
-        const landingFloor = Math.max(groundY, this.terrain.waterY - DROWN_DEPTH_THRESHOLD - 0.15);
+        const overWater = groundY <= this.terrain.waterY - WATER_SUBMERGE_THRESHOLD;
+        const landingFloor = overWater ? this.terrain.waterY : groundY;
 
         if (m.y <= landingFloor && m.vy <= 0) {
           m.airborne = false;
           m.vx = 0;
           m.vy = 0;
           m.vz = 0;
-          m.y = groundY;
+          m.y = overWater ? this.terrain.waterY : groundY;
           m.shadowMesh.position.y = 0.08;
           const fDmg = m.fallDamage;
           const byTeam = m.airborneByTeam;
           m.fallDamage = 0;
           m.airborneByTeam = null;
 
-          if (groundY < this.terrain.waterY - DROWN_DEPTH_THRESHOLD) {
+          if (overWater) {
             this.sfx.playWaterSplash();
             this.spawnBurst(m.x, this.terrain.waterY + 0.35, m.z, 0x38bdf8, 10, 7.2);
             if (byTeam === 'blue' && m.team === 'red') {

@@ -278,6 +278,7 @@ export function SpellPanel({
   onLockedSpellClick,
 }: SpellPanelProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const isRedTribe = general.spriteVariant === 'red';
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [autoScale, setAutoScale] = useState<number>(computePanelScale);
   const [containerBox, setContainerBox] = useState<{ w: number; h: number } | null>(null);
@@ -416,6 +417,8 @@ export function SpellPanel({
               ? Math.max(0, Math.min(1, charges / chargeMax))
               : 0;
           const isLit = isUnlocked && chargeRatio > 0;
+          const isFullyCharged =
+            isUnlocked && chargeMax > 0 && charges >= chargeMax;
           const isChargingNow =
             isUnlocked && spellId !== undefined &&
             general.chargingSpellIds.includes(spellId);
@@ -448,17 +451,20 @@ export function SpellPanel({
             isUnlocked && def !== null && charges < def.maxCharges;
           const fillRatio = Math.max(0, Math.min(1, progress));
 
-          // Painted spell icon — dimmed while uncharged, ignites with a
-          // Tribe-Blue rune glow scaled by charge ratio
+          // Painted spell icon — dimmed while uncharged, brightens as charges build,
+          // and lights up ONLY the inner spell symbol in vivid sky-blue once fully charged
+          // while keeping the carved stone frame neutral.
           const iconFile = spellId ? SPELL_ICON_FILE[spellId] : undefined;
           const iconUrl = iconFile ? `/spellpanel/${iconFile}` : null;
-          const iconFilter = isLit
-            ? `saturate(${0.7 + 0.5 * chargeRatio}) brightness(${0.75 + 0.45 * chargeRatio}) drop-shadow(0 0 ${3 + 6 * chargeRatio}px rgba(82, 214, 255, ${0.35 + 0.45 * chargeRatio}))`
-            : 'saturate(0.4) brightness(0.62)';
-          const tileBoxShadow = isActive
-            ? '0 0 0 1.5px rgba(246, 201, 89, 0.9), 0 0 10px rgba(246, 201, 89, 0.45), inset 0 0 12px rgba(246, 201, 89, 0.18)'
+          const iconFilter = isFullyCharged
+            ? 'saturate(1.12) brightness(1.06) contrast(1.06)'
             : isLit
-              ? `0 0 0 1px rgba(140, 220, 255, ${0.3 + 0.4 * chargeRatio}), 0 0 ${4 + 8 * chargeRatio}px rgba(82, 214, 255, ${0.15 + 0.4 * chargeRatio}), inset 0 0 10px rgba(82, 214, 255, ${0.08 + 0.14 * chargeRatio})`
+              ? `saturate(${0.7 + 0.42 * chargeRatio}) brightness(${0.75 + 0.32 * chargeRatio})`
+              : 'saturate(0.4) brightness(0.62)';
+          const tileBoxShadow = isActive
+            ? '0 0 0 1.5px rgba(246, 201, 89, 0.92), 0 0 10px rgba(246, 201, 89, 0.45), inset 0 0 10px rgba(246, 201, 89, 0.18)'
+            : isLit
+              ? '0 0 0 1px rgba(20, 24, 32, 0.72), inset 0 1px 2px rgba(255, 255, 255, 0.08)'
               : '0 0 0 1px rgba(10, 14, 22, 0.55)';
 
           return (
@@ -507,8 +513,7 @@ export function SpellPanel({
                   : ''
               }`}
             >
-              {/* Painted spell icon — dimmed while uncharged, ignites with a
-                  Tribe-Blue rune glow scaled by live charge ratio */}
+              {/* Painted spell icon — inner symbol glows sky-blue when fully charged while outer stone bezel stays natural */}
               <div
                 className={
                   isChargingNow ? 'spell-charge-flicker absolute inset-0' : 'absolute inset-0'
@@ -528,20 +533,9 @@ export function SpellPanel({
                     }}
                   />
                 ) : null}
-                {isLit && (
-                  <div
-                    aria-hidden="true"
-                    className="spell-rune-glow pointer-events-none absolute inset-0"
-                    style={{
-                      background: `radial-gradient(circle at 50% 45%, rgba(82, 214, 255, ${0.1 + 0.16 * chargeRatio}) 0%, transparent 70%)`,
-                      opacity: 0.4 + 0.5 * chargeRatio,
-                    }}
-                  />
-                )}
               </div>
 
-              {/* Charge bubbles — one per charge; a glowing blue circle fills
-                  the bubble as each charge is earned */}
+              {/* Charge bubbles — one per charge; glows red for Red tribe, blue otherwise */}
               {isUnlocked && chargeMax > 0 && (
                 <div
                   aria-hidden="true"
@@ -562,10 +556,16 @@ export function SpellPanel({
                           height: `${bubbleSize}px`,
                           backgroundColor: 'rgba(8, 11, 17, 0.85)',
                           border: `1px solid ${
-                            filled ? 'rgba(156, 240, 255, 0.85)' : 'rgba(110, 130, 165, 0.4)'
+                            filled
+                              ? isRedTribe
+                                ? 'rgba(255, 132, 128, 0.92)'
+                                : 'rgba(156, 240, 255, 0.85)'
+                              : 'rgba(110, 130, 165, 0.4)'
                           }`,
                           boxShadow: filled
-                            ? '0 0 7px rgba(82, 214, 255, 0.75), inset 0 0 4px rgba(82, 214, 255, 0.35)'
+                            ? isRedTribe
+                              ? '0 0 7px rgba(255, 58, 52, 0.82), inset 0 0 4px rgba(255, 78, 72, 0.42)'
+                              : '0 0 7px rgba(82, 214, 255, 0.75), inset 0 0 4px rgba(82, 214, 255, 0.35)'
                             : 'inset 0 1px 3px rgba(0, 0, 0, 0.65)',
                         }}
                       >
@@ -575,9 +575,10 @@ export function SpellPanel({
                             style={{
                               width: `${bubbleInner}px`,
                               height: `${bubbleInner}px`,
-                              backgroundColor: '#3fa9ff',
-                              boxShadow:
-                                '0 0 6px rgba(82, 214, 255, 0.9), 0 0 2px rgba(220, 250, 255, 0.9)',
+                              backgroundColor: isRedTribe ? '#ef3b32' : '#3fa9ff',
+                              boxShadow: isRedTribe
+                                ? '0 0 6px rgba(255, 62, 54, 0.95), 0 0 2px rgba(255, 200, 194, 0.95)'
+                                : '0 0 6px rgba(82, 214, 255, 0.9), 0 0 2px rgba(220, 250, 255, 0.9)',
                             }}
                           />
                         )}
@@ -618,9 +619,13 @@ export function SpellPanel({
                           fill={
                             !chargingEnabled
                               ? '#5c5243'
-                              : charges > 0
-                                ? '#3489e6'
-                                : '#e3b243'
+                              : isRedTribe
+                                ? charges > 0
+                                  ? '#dc2626'
+                                  : '#ef5350'
+                                : charges > 0
+                                  ? '#3489e6'
+                                  : '#e3b243'
                           }
                         />
                         {chargingEnabled && fillRatio > 0.04 && (
@@ -629,7 +634,13 @@ export function SpellPanel({
                             y="1.5"
                             width="3.5"
                             height="7"
-                            fill={charges > 0 ? '#9cf0ff' : '#fff0a8'}
+                            fill={
+                              isRedTribe
+                                ? '#ffb4ab'
+                                : charges > 0
+                                  ? '#9cf0ff'
+                                  : '#fff0a8'
+                            }
                           />
                         )}
                       </>
@@ -640,8 +651,9 @@ export function SpellPanel({
                   <div
                     className="spell-charge-sweep pointer-events-none absolute inset-y-0 left-0 w-[34%]"
                     style={{
-                      background:
-                        'linear-gradient(90deg, transparent 0%, rgba(190, 240, 255, 0.55) 50%, transparent 100%)',
+                      background: isRedTribe
+                        ? 'linear-gradient(90deg, transparent 0%, rgba(255, 130, 120, 0.58) 50%, transparent 100%)'
+                        : 'linear-gradient(90deg, transparent 0%, rgba(190, 240, 255, 0.55) 50%, transparent 100%)',
                     }}
                   />
                 )}

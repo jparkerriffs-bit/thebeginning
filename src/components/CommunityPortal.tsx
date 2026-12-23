@@ -30,6 +30,8 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../firebase';
 import { LevelHeightmap, parseLevelFile } from '../game/levelData';
 import { extractLevelStats } from '../services/campaignStorage';
 import {
@@ -95,6 +97,7 @@ import {
   loadForumReplies,
   loadSiteNews,
   NewsTagId,
+  OFFICIAL_FALLBACK_NEWS,
   PlayerRankingEntry,
   rejectClanSubmission,
   setPlayerClanTagInLobby,
@@ -120,8 +123,6 @@ export type PortalTabId =
   | 'main'
   | 'news'
   | 'tutorial'
-  | 'downloads'
-  | 'links'
   | 'clans'
   | 'inbox';
 
@@ -142,8 +143,6 @@ const PORTAL_NAV: ReadonlyArray<{ id: PortalTabId; label: string }> = [
   { id: 'news', label: 'Welcome' },
   { id: 'main', label: 'Matchmaker' },
   { id: 'tutorial', label: 'Tutorial' },
-  { id: 'downloads', label: 'Downloads' },
-  { id: 'links', label: 'Links' },
   { id: 'clans', label: 'Clans' },
 ];
 
@@ -348,10 +347,19 @@ export function CommunityPortal({
     },
     [onTabChange],
   );
-  const [loading, setLoading] = useState(true);
+  const [authUid, setAuthUid] = useState<string | null>(
+    () => auth.currentUser?.uid ?? null,
+  );
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, (user) => {
+      setAuthUid(user?.uid ?? null);
+    });
+  }, []);
 
   // Live Firestore datasets
   const [rankings, setRankings] = useState<PlayerRankingEntry[]>([]);
@@ -432,8 +440,12 @@ export function CommunityPortal({
   const [streamTitleDraft, setStreamTitleDraft] = useState('');
 
   useEffect(() => {
+    if (!authUid) {
+      setLiveStreams([]);
+      return;
+    }
     return subscribeLiveStreams((list) => setLiveStreams(list));
-  }, []);
+  }, [authUid]);
 
   const myLiveStream = useMemo(
     () =>
@@ -487,7 +499,7 @@ export function CommunityPortal({
   }, [isMapStaff, isClanStaff, inboxSection]);
 
   useEffect(() => {
-    if (!isMapStaff) {
+    if (!authUid || !isMapStaff) {
       setStaffSubmissions([]);
       return;
     }
@@ -495,10 +507,10 @@ export function CommunityPortal({
       (list) => setStaffSubmissions(list),
       (err) => setErrorMessage(err.message),
     );
-  }, [isMapStaff]);
+  }, [authUid, isMapStaff]);
 
   useEffect(() => {
-    if (!isClanStaff) {
+    if (!authUid || !isClanStaff) {
       setStaffClans([]);
       return;
     }
@@ -506,10 +518,10 @@ export function CommunityPortal({
       (list) => setStaffClans(list),
       (err) => setErrorMessage(err.message),
     );
-  }, [isClanStaff]);
+  }, [authUid, isClanStaff]);
 
   useEffect(() => {
-    if (!profile?.uid) {
+    if (!authUid || !profile?.uid) {
       setMySubmissions([]);
       setMyClanSubmissions([]);
       return;
@@ -524,7 +536,7 @@ export function CommunityPortal({
       unsubMaps();
       unsubClans();
     };
-  }, [profile?.uid]);
+  }, [authUid, profile?.uid]);
 
   const pendingMapInboxCount = useMemo(
     () =>
@@ -572,30 +584,44 @@ export function CommunityPortal({
     }
   }, [staffSubmissions, inboxFilter]);
 
-  const loadAllPortalData = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const [rankList, clanList, newsList, postList] = await Promise.all([
-        loadAllPlayerRankings(),
-        loadClans(),
-        loadSiteNews(),
-        loadForumPosts(),
-      ]);
-      setRankings(rankList);
-      setClans(clanList);
-      setNews(newsList);
-      setForumPosts(postList);
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load Reincarnated The Ending portal data.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadAllPortalData = useCallback(
+    async (userTriggered = false) => {
+      if (!authUid) {
+        setRankings([]);
+        setClans([]);
+        setNews([...OFFICIAL_FALLBACK_NEWS]);
+        setForumPosts([]);
+        setLoading(false);
+        if (userTriggered) {
+          setErrorMessage('Sign in via MatchMaker to load live portal data.');
+        }
+        return;
+      }
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const [rankList, clanList, newsList, postList] = await Promise.all([
+          loadAllPlayerRankings(),
+          loadClans(),
+          loadSiteNews(),
+          loadForumPosts(),
+        ]);
+        setRankings(rankList);
+        setClans(clanList);
+        setNews(newsList);
+        setForumPosts(postList);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load Reincarnated The Ending portal data.',
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [authUid],
+  );
 
   useEffect(() => {
     void loadAllPortalData();
@@ -1225,7 +1251,7 @@ export function CommunityPortal({
             <>
               <button
                 type="button"
-                onClick={() => void loadAllPortalData()}
+                onClick={() => void loadAllPortalData(true)}
                 disabled={loading}
                 title="Refresh portal data"
                 className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#a1a1aa] hover:border-white/25 hover:text-white disabled:opacity-50"
@@ -1669,7 +1695,9 @@ export function CommunityPortal({
                   <div className="divide-y divide-white/[0.05]">
                     {clans.length === 0 ? (
                       <div className="px-4 py-6 text-xs text-[#a1a1aa]">
-                        No clans registered yet. Be the first to found a Clan.
+                        {authUid
+                          ? 'No clans registered yet. Be the first to found a Clan.'
+                          : 'Sign in via MatchMaker to view active clans.'}
                       </div>
                     ) : (
                       clans.slice(0, 6).map((clan) => (
@@ -1729,297 +1757,6 @@ export function CommunityPortal({
                 onOpenCampaign={onOpenCampaign}
               />
             </Suspense>
-          )}
-
-          {/* ======================= DOWNLOADS ======================= */}
-          {activeTab === 'downloads' && (
-            <div className="space-y-5">
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#f7f9fc]">
-                  Downloads
-                </h2>
-              </div>
-
-              <div className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md px-5 py-10 text-center text-xs text-[#a1a1aa]">
-                No downloads available right now.
-              </div>
-            </div>
-          )}
-
-          {/* ======================= LINKS ======================= */}
-          {activeTab === 'links' && (
-            <div className="space-y-5">
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#f7f9fc]">
-                  Links
-                </h2>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenMapSubmission('multiplayer')}
-                  className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border p-5 text-left shadow-[0_8px_24px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors ${
-                    mapSubmitKind === 'multiplayer'
-                      ? 'border-[#f6c959]/70 bg-[#f6c959]/10 backdrop-blur-md'
-                      : 'border-white/10 bg-white/[0.05] hover:border-[#f6c959]/60 hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="text-sm font-bold text-[#ffe8ad]">
-                      Submit Map Multiplayer
-                    </div>
-                    <p className="text-xs text-[#a1a1aa]">
-                      Submit a custom multiplayer arena map (.json or .dat) for
-                      MatchMaker review.
-                    </p>
-                  </div>
-                  <Upload className="h-4 w-4 shrink-0 text-[#c8a048]" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleOpenMapSubmission('campaign')}
-                  className={`flex cursor-pointer items-center justify-between gap-4 rounded-2xl border p-5 text-left shadow-[0_8px_24px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.05)] transition-colors ${
-                    mapSubmitKind === 'campaign'
-                      ? 'border-[#62a9e8]/60 bg-[#62a9e8]/10 backdrop-blur-md'
-                      : 'border-white/10 bg-white/[0.05] hover:border-[#62a9e8]/60 hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="text-sm font-bold text-[#dceaff]">
-                      Submit Map Singleplayer Campaign
-                    </div>
-                    <p className="text-xs text-[#a1a1aa]">
-                      Submit a custom Singleplayer Campaign world (.json or
-                      .dat) for community campaigns.
-                    </p>
-                  </div>
-                  <Upload className="h-4 w-4 shrink-0 text-[#62a9e8]" />
-                </button>
-              </div>
-
-              {mapSubmitKind && (
-                <form
-                  onSubmit={handleSubmitMapForm}
-                  className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0d1726]/60 backdrop-blur-md p-5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-sm font-bold text-[#f7f9fc]">
-                      {mapSubmitKind === 'multiplayer'
-                        ? 'Submit Map Multiplayer'
-                        : 'Submit Map Singleplayer Campaign'}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setMapSubmitKind(null)}
-                      className="cursor-pointer text-xs text-[#a1a1aa] hover:text-white"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  {!profile ? (
-                    <p className="text-xs text-[#f0a2a2]">
-                      Sign in with a verified account to submit a map.
-                    </p>
-                  ) : (
-                    <>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div className="sm:col-span-2">
-                          <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                            Map Name
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            maxLength={56}
-                            value={submitMapTitle}
-                            onChange={(e) => setSubmitMapTitle(e.target.value)}
-                            placeholder={
-                              mapSubmitKind === 'multiplayer'
-                                ? 'e.g. Shattered Caldera 8p'
-                                : 'e.g. World 12: Obsidian Coast'
-                            }
-                            className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                          />
-                        </div>
-                        <div>
-                          {mapSubmitKind === 'multiplayer' ? (
-                            <>
-                              <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                                Tribes
-                              </label>
-                              <select
-                                value={submitMapTribes}
-                                onChange={(e) =>
-                                  setSubmitMapTribes(Number(e.target.value))
-                                }
-                                className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                              >
-                                {[2, 3, 4, 5, 6, 7, 8].map((n) => (
-                                  <option key={n} value={n}>
-                                    {n} Tribes
-                                  </option>
-                                ))}
-                              </select>
-                            </>
-                          ) : (
-                            <>
-                              <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                                Difficulty
-                              </label>
-                              <select
-                                value={submitMapDifficulty}
-                                onChange={(e) =>
-                                  setSubmitMapDifficulty(
-                                    e.target.value as
-                                      | 'Standard'
-                                      | 'Hard'
-                                      | 'Master',
-                                  )
-                                }
-                                className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                              >
-                                <option value="Standard">Standard</option>
-                                <option value="Hard">Hard</option>
-                                <option value="Master">Master</option>
-                              </select>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                          Map File (.json / .dat)
-                        </label>
-                        <input
-                          type="file"
-                          accept=".json,.dat"
-                          onChange={(e) =>
-                            void handleSelectSubmissionFile(
-                              e.target.files?.[0] ?? null,
-                            )
-                          }
-                          className="block w-full cursor-pointer rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs text-[#c3d2e4] file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-white/10 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-[#ffe8ad]"
-                        />
-                        {submitMapFileSummary && (
-                          <div className="mt-1 text-[11px] text-emerald-300">
-                            Validated: {submitMapFileSummary}
-                          </div>
-                        )}
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
-                          Map Description & Notes
-                        </label>
-                        <textarea
-                          required
-                          rows={3}
-                          maxLength={1000}
-                          value={submitMapNotes}
-                          onChange={(e) => setSubmitMapNotes(e.target.value)}
-                          placeholder={
-                            submitMapFileName
-                              ? `Describe ${submitMapFileName} — terrain layout, spawn balance, or objectives...`
-                              : 'Describe the terrain, spawn layout, or campaign objectives...'
-                          }
-                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
-                        />
-                      </div>
-
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setMapSubmitKind(null)}
-                          className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#a1a1aa]"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={busy || !submitMapParsedLevel}
-                          className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
-                        >
-                          {busy
-                            ? 'Sending to Staff Inbox...'
-                            : mapSubmitKind === 'multiplayer'
-                              ? 'Send Multiplayer Map for Review'
-                              : 'Send Campaign Map for Review'}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </form>
-              )}
-
-              {profile && mySubmissions.length > 0 && (
-                <div className="space-y-2.5 pt-2">
-                  <div className="text-xs font-bold uppercase tracking-wider text-[#8ba0b8]">
-                    Your Submitted Maps ({mySubmissions.length})
-                  </div>
-                  <div className="divide-y divide-white/[0.05] rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
-                    {mySubmissions.map((sub) => (
-                      <div
-                        key={sub.id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-[#eef4fa]">
-                              {sub.title}
-                            </span>
-                            <span className="rounded-lg border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-[#a1a1aa]">
-                              {sub.mode === 'multiplayer'
-                                ? `Multiplayer · ${sub.tribeCount}p`
-                                : `Campaign · ${sub.difficulty}`}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[#8ba0b8]">
-                            {sub.fileName} · Submitted {formatDate(sub.createdAt)}
-                            {sub.reviewNote ? ` · Note: ${sub.reviewNote}` : ''}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                              sub.publishedToMatchmaker
-                                ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
-                                : sub.status === 'approved'
-                                  ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
-                                  : sub.status === 'rejected'
-                                    ? 'border-rose-400/60 bg-rose-500/15 text-rose-300'
-                                    : 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe8ad]'
-                            }`}
-                          >
-                            {sub.publishedToMatchmaker
-                              ? 'Live in MatchMaker'
-                              : sub.status === 'approved'
-                                ? 'Approved'
-                                : sub.status === 'rejected'
-                                  ? 'Rejected'
-                                  : 'Pending Review'}
-                          </span>
-                          {sub.status === 'pending' && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleDeleteSubmission(sub)}
-                              title="Withdraw pending submission"
-                              className="cursor-pointer rounded-lg border border-rose-500/40 bg-rose-950/30 p-1 text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
           )}
 
           {/* ======================= STAFF INBOX (ADMIN / MAP PACK ADMIN / TRIBAL ADMIN / CREATOR) ======================= */}
@@ -2556,11 +2293,12 @@ export function CommunityPortal({
                       </span>
                       <div>
                         <div className="font-display text-base font-bold tracking-[-0.01em] text-[#e8eef6]">
-                          No Clans Forged Yet
+                          {authUid ? 'No Clans Forged Yet' : 'Sign In to View Clans'}
                         </div>
                         <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#a1a1aa]">
-                          Be the first to found a clan — name it, tag it, and
-                          wear your [TAG] in MatchMaker.
+                          {authUid
+                            ? 'Be the first to found a clan — name it, tag it, and wear your [TAG] in MatchMaker.'
+                            : 'Sign in via MatchMaker to browse registered clans, join rosters, and equip your [TAG].'}
                         </p>
                       </div>
                       <button

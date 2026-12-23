@@ -26,10 +26,10 @@ export const WARRIOR_ACTIVE_MANA_RATE = WARRIOR_ACTIVE_MANA_PER_MINUTE / 60;
 export const FIREWARRIOR_ACTIVE_MANA_RATE = FIREWARRIOR_ACTIVE_MANA_PER_MINUTE / 60;
 
 export const HUT_WOOD_COST = 3;
-export const FENCE_WOOD_COST = 3;
-export const GATE_WOOD_COST = 4;
-export const GUARD_TOWER_WOOD_COST = 4;
-export const WARRIOR_HUT_WOOD_COST = 4;
+export const FENCE_WOOD_COST = 2;
+export const GATE_WOOD_COST = 3;
+export const GUARD_TOWER_WOOD_COST = 5;
+export const WARRIOR_HUT_WOOD_COST = 8;
 export const FIREWARRIOR_HUT_WOOD_COST = 8;
 export const WARRIOR_TRAIN_MANA_COST = 140; // 14,000 Populous display mana
 export const FIREWARRIOR_TRAIN_MANA_COST = 180; // 18,000 Populous display mana
