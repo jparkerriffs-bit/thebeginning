@@ -1,0 +1,6 @@
+{
+  "name": "Populous: Reincarnated",
+  "description": "A 2.5D real-time strategy prototype combining terraced 3D terrain planes, a clickable animated 2D sprite unit, and arrow-key plus screen-edge camera controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

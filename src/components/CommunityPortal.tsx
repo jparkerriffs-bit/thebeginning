@@ -1,0 +1,2642 @@
+import { FormEvent, lazy, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Bot,
+  Check,
+  ChevronRight,
+  CloudRain,
+  Coins,
+  Crown,
+  Download,
+  ExternalLink,
+  Eye,
+  Flag,
+  Globe,
+  Inbox,
+  Map,
+  MessageSquare,
+  Newspaper,
+  Plus,
+  Radio,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  Swords,
+  Trash2,
+  Trophy,
+  Tv,
+  Upload,
+  Users,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../firebase';
+import { LevelHeightmap, parseLevelFile } from '../game/levelData';
+import { extractLevelStats } from '../services/campaignStorage';
+import {
+  canModerateMatchMaker,
+  canReviewClanSubmissions,
+  canReviewMapSubmissions,
+  DEFAULT_SLOT_COLORS,
+  hasStaffInboxAccess,
+  HUT_MAP_PACKS,
+  HutMapPack,
+  LobbyPlayer,
+  STAFF_ROLE_LABEL,
+} from '../services/lobbyService';
+import {
+  buildStreamEmbedUrl,
+  goLiveStream,
+  LiveStreamRecord,
+  stopLiveStream,
+  STREAM_PLATFORM_META,
+  StreamPlatform,
+  subscribeLiveStreams,
+} from '../services/streamService';
+import {
+  approveMapSubmission,
+  deleteMapSubmission,
+  downloadMapSubmissionFile,
+  MapSubmissionRecord,
+  parseSubmissionLevelHeightmap,
+  rejectMapSubmission,
+  submitMapForReview,
+  subscribeMapSubmissionsForStaff,
+  subscribeMyMapSubmissions,
+  unpublishMapFromMatchmaker,
+} from '../services/mapSubmissionService';
+const Level3DPreviewModal = lazy(() =>
+  import('./Level3DPreviewModal').then((m) => ({
+    default: m.Level3DPreviewModal,
+  })),
+);
+import {
+  approveClanSubmission,
+  ClanMemberRecord,
+  ClanRecord,
+  computeClassicRating,
+  computeRankedTopPercentiles,
+  computeWinLossRatio,
+  computeWinPct,
+  createClan,
+  createForumPost,
+  createForumReply,
+  createSiteNews,
+  deleteClanSubmission,
+  deleteForumPost,
+  deleteForumReply,
+  ForumCategoryId,
+  ForumPostRecord,
+  ForumReplyRecord,
+  joinClan,
+  leaveClan,
+  loadAllPlayerRankings,
+  loadClanMembers,
+  loadClans,
+  loadForumPosts,
+  loadForumReplies,
+  loadSiteNews,
+  NewsTagId,
+  OFFICIAL_FALLBACK_NEWS,
+  PlayerRankingEntry,
+  rejectClanSubmission,
+  setPlayerClanTagInLobby,
+  SiteNewsRecord,
+  subscribeClansForStaff,
+  subscribeMyClanSubmissions,
+} from '../services/communityService';
+import { MiniMatchMakerChat } from './MiniMatchMakerChat';
+import {
+  computeLadderProgress,
+  RANK_BAR_COLOR,
+  RankIcon,
+} from './RankIcon';
+import { AnimatedBoxSprite } from './AnimatedBoxSprite';
+import { GeneralPortraitSprite } from './GeneralPortraitSprite';
+import { GeneralAnimState, GeneralSpriteVariant } from '../game/generalSprites';
+import { MatchmakerWelcome } from './MatchmakerWelcome';
+import { ForumPage } from './ForumPage';
+const TutorialPage = lazy(() =>
+  import('./TutorialPage').then((m) => ({ default: m.TutorialPage })),
+);
+
+export type PortalTabId =
+  | 'main'
+  | 'forum'
+  | 'news'
+  | 'tutorial'
+  | 'clans'
+  | 'inbox';
+
+interface CommunityPortalProps {
+  profile: LobbyPlayer | null;
+  isCreator: boolean;
+  initialTab?: PortalTabId;
+  activeTab?: PortalTabId;
+  onTabChange?: (tab: PortalTabId) => void;
+  renderMatchMaker?: () => ReactNode;
+  onReturnToMatchMaker: () => void;
+  onReturnToMainMenu?: () => void;
+  onOpenCampaign: () => void;
+  onOpenLevelEditor: () => void;
+  onProfileClanUpdated?: (clanId: string | null, clanTag: string) => void;
+}
+
+const PORTAL_NAV: ReadonlyArray<{ id: PortalTabId; label: string }> = [
+  { id: 'main', label: 'Matchmaker' },
+  { id: 'news', label: 'Welcome' },
+  { id: 'forum', label: 'Forum' },
+  { id: 'tutorial', label: 'Training Education' },
+  { id: 'clans', label: 'Clans' },
+];
+
+type FeatureSpriteVisual =
+  | {
+      kind: 'shaman';
+      variant: GeneralSpriteVariant;
+      animState: GeneralAnimState;
+      fallbackUrl: string;
+    }
+  | {
+      kind: 'unit';
+      unit: 'brave' | 'brave_yellow' | 'brave_loki' | 'wildman';
+    };
+
+const LANDING_FEATURES: ReadonlyArray<{
+  icon: typeof Globe;
+  iconImg: string;
+  accentClass: string;
+  sprite: FeatureSpriteVisual;
+  title: string;
+  body: string;
+}> = [
+  {
+    icon: Globe,
+    iconImg: '/spellpanel/world.png',
+    accentClass: 'from-sky-500/20 to-cyan-500/5 border-sky-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'blue',
+      animState: 'walk',
+      fallbackUrl: '/assets/aistudio/gen_blue_shaman_hd2x_portrait.png',
+    },
+    title: 'A World Reforged',
+    body: 'Battles play out across a living spherical planet — rolling terrain, GPU-driven weather, and a shaman’s-eye view of the realm below.',
+  },
+  {
+    icon: Users,
+    iconImg: '/spellpanel/people/knight.png',
+    accentClass: 'from-amber-500/20 to-yellow-500/5 border-amber-400/30',
+    sprite: { kind: 'unit', unit: 'brave' },
+    title: 'The MatchMaker Village',
+    body: 'A persistent 3D village hub where every hut is a lobby. Create or join games for up to 8 players, set alliances or free-for-all, rotate spawns, and pick your mods.',
+  },
+  {
+    icon: Crown,
+    iconImg: '/spellpanel/ShamanTeamsSelect.png',
+    accentClass: 'from-yellow-500/20 to-orange-500/5 border-yellow-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'sunlight_wizard',
+      animState: 'cast',
+      fallbackUrl: '/assets/aistudio/gen_yellow_shaman_hd2x_portrait.png',
+    },
+    title: 'Twelve Legendary Shamans',
+    body: 'Black Wizard, Crimson Shaman, Sunlight Wizard, Green Wizard, Solar Warlord, Jade Oracle, Iron Dreadlord, Jotunn God of Ice & Snow, Arcane Sage, Thor God of Thunder, Azure Shaman, and Void Sovereign — each in crisp HD2X on the field.',
+  },
+  {
+    icon: Wand2,
+    iconImg: '/spellpanel/lightning.png',
+    accentClass: 'from-violet-500/20 to-purple-500/5 border-violet-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'arcane_sage',
+      animState: 'cast',
+      fallbackUrl: '/assets/aistudio/gen_arcane_sage_hd2x_portrait.png',
+    },
+    title: 'The Full Spellbook',
+    body: 'All 12 classic spells — Convert, Blast, Ghost Army, Swarm, Landbridge, Lightning, Tornado, Flatten, Earthquake, Erode, Firestorm, and Volcano — with a rebindable hotkey editor and Guard Tower range bonuses.',
+  },
+  {
+    icon: Coins,
+    iconImg: '/spellpanel/people/warrior.png',
+    accentClass: 'from-emerald-500/20 to-teal-500/5 border-emerald-400/30',
+    sprite: { kind: 'unit', unit: 'brave_yellow' },
+    title: 'Authentic Populous Economy',
+    body: 'Grow tribes to the 199 population cap for maximum mana, train Braves, Warriors, and Firewarriors, and queue up to 6 gather-and-drop orders per Brave.',
+  },
+  {
+    icon: Shield,
+    iconImg: '/spellpanel/people/firewarrior.png',
+    accentClass: 'from-rose-500/20 to-red-500/5 border-rose-400/30',
+    sprite: { kind: 'unit', unit: 'brave_loki' },
+    title: 'Tribes & Alliances',
+    body: 'Eight tribe colors, free-for-all skirmishes, and four customizable alliance groups for intense team warfare.',
+  },
+  {
+    icon: Trophy,
+    iconImg: '/spellpanel/firestorm.png',
+    accentClass: 'from-orange-500/20 to-amber-500/5 border-orange-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'red',
+      animState: 'attack',
+      fallbackUrl: '/assets/aistudio/gen_crimson_hd2x_portrait.png',
+    },
+    title: 'Clans & Clan Wars',
+    body: 'Forge a clan, wear your [TAG] in the MatchMaker, and team up with fellow tagged players inside any village hut.',
+  },
+  {
+    icon: Bot,
+    iconImg: '/spellpanel/convert.png',
+    accentClass: 'from-lime-500/20 to-emerald-500/5 border-lime-400/30',
+    sprite: { kind: 'unit', unit: 'wildman' },
+    title: 'Singleplayer Campaign',
+    body: 'Face AI tribes across custom campaign worlds in Standard, Hard, or Master difficulty — with a peaceful 3-minute opening and fair expansion up to the pop cap.',
+  },
+  {
+    icon: Map,
+    iconImg: '/spellpanel/tornado.png',
+    accentClass: 'from-indigo-500/20 to-sky-500/5 border-indigo-400/30',
+    sprite: {
+      kind: 'shaman',
+      variant: 'thor',
+      animState: 'cast',
+      fallbackUrl: '/assets/aistudio/gen_thor_hd2x_portrait.png',
+    },
+    title: 'Level Editor & Living Atmosphere',
+    body: 'Build worlds in the Level Editor, submit custom maps, and battle beneath dynamic spherical weather and an orchestrated soundtrack.',
+  },
+];
+
+const SHOWCASE_SPELLS: ReadonlyArray<{
+  name: string;
+  img: string;
+  tag: string;
+}> = [
+  { name: 'Convert', img: '/spellpanel/convert.png', tag: 'Recruit Wildmen' },
+  { name: 'Blast', img: '/spellpanel/blast.png', tag: 'Knockback Bolt' },
+  { name: 'Ghost Army', img: '/spellpanel/ghostarmy.png', tag: 'Spectral Copies' },
+  { name: 'Swarm', img: '/spellpanel/swarm.png', tag: 'Scatter Foes' },
+  { name: 'Landbridge', img: '/spellpanel/landbridge.png', tag: 'Shape Terrain' },
+  { name: 'Lightning', img: '/spellpanel/lightning.png', tag: 'Sky Strike' },
+  { name: 'Tornado', img: '/spellpanel/tornado.png', tag: 'Cyclone Fury' },
+  { name: 'Flatten', img: '/spellpanel/flatten.png', tag: 'Level Ground' },
+  { name: 'Earthquake', img: '/spellpanel/earthquake.png', tag: 'Shatter Huts' },
+  { name: 'Erode', img: '/spellpanel/erode.png', tag: 'Sink Land' },
+  { name: 'Firestorm', img: '/spellpanel/firestorm.png', tag: 'Meteor Rain' },
+  { name: 'Volcano', img: '/spellpanel/volcano.png', tag: 'Lava Eruption' },
+];
+
+const SHOWCASE_HIGHLIGHTS: ReadonlyArray<{
+  title: string;
+  body: string;
+  img: string;
+  accent: string;
+}> = [
+  {
+    title: 'Dynamic 3D Spherical Battles',
+    body: 'Terraced heightmaps, coastal cliffs, living weather, and smooth camera control bring every skirmish to life across the globe.',
+    img: '/spellpanel/world.png',
+    accent: 'border-sky-400/30 from-sky-500/15 to-transparent',
+  },
+  {
+    title: 'Guard Towers & High Ground',
+    body: 'Garrison your Shaman in elevated Guard Towers to expand casting range and command your Braves, Warriors, and Firewarriors.',
+    img: '/spellpanel/build.png',
+    accent: 'border-amber-400/30 from-amber-500/15 to-transparent',
+  },
+  {
+    title: 'Live 8-Player Village Huts',
+    body: 'Walk the drifting-mist MatchMaker island as a Brave, join up to 8-player huts, team up with clans, and drop straight into battle.',
+    img: '/spellpanel/pop.png',
+    accent: 'border-emerald-400/30 from-emerald-500/15 to-transparent',
+  },
+];
+
+function formatDate(ts: { toDate: () => Date } | null): string {
+  if (!ts) return 'Official';
+  try {
+    return ts.toDate().toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  } catch {
+    return 'Recent';
+  }
+}
+
+export function CommunityPortal({
+  profile,
+  isCreator,
+  initialTab = 'news',
+  activeTab: controlledTab,
+  onTabChange,
+  renderMatchMaker,
+  onReturnToMatchMaker,
+  onReturnToMainMenu,
+  onOpenCampaign,
+  onOpenLevelEditor,
+  onProfileClanUpdated,
+}: CommunityPortalProps) {
+  const portalNav = PORTAL_NAV;
+  const [internalTab, setInternalTab] = useState<PortalTabId>(initialTab);
+  const activeTab: PortalTabId = controlledTab ?? internalTab;
+  const setActiveTab = useCallback(
+    (next: PortalTabId) => {
+      if (onTabChange) {
+        onTabChange(next);
+      } else {
+        setInternalTab(next);
+      }
+    },
+    [onTabChange],
+  );
+  const [authUid, setAuthUid] = useState<string | null>(
+    () => auth.currentUser?.uid ?? null,
+  );
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, (user) => {
+      setAuthUid(user?.uid ?? null);
+    });
+  }, []);
+
+  // Live Firestore datasets
+  const [rankings, setRankings] = useState<PlayerRankingEntry[]>([]);
+  const [clans, setClans] = useState<ClanRecord[]>([]);
+  const [news, setNews] = useState<SiteNewsRecord[]>([]);
+  const [forumPosts, setForumPosts] = useState<ForumPostRecord[]>([]);
+
+  // Forum thread view state
+  const [selectedPost, setSelectedPost] = useState<ForumPostRecord | null>(null);
+  const [postReplies, setPostReplies] = useState<ForumReplyRecord[]>([]);
+  const [loadingReplies, setLoadingReplies] = useState(false);
+
+  // Clans state
+  const clanNameInputRef = useRef<HTMLInputElement | null>(null);
+  const [clanNameDraft, setClanNameDraft] = useState('');
+  const [clanTagDraft, setClanTagDraft] = useState('');
+  const [clanDescDraft, setClanDescDraft] = useState('');
+  const [selectedClanId, setSelectedClanId] = useState<string | null>(null);
+  const [selectedClanMembers, setSelectedClanMembers] = useState<
+    ClanMemberRecord[]
+  >([]);
+  const [loadingClanMembers, setLoadingClanMembers] = useState(false);
+
+  // Links tab map submission state
+  const [mapSubmitKind, setMapSubmitKind] = useState<
+    'multiplayer' | 'campaign' | null
+  >(null);
+  const [submitMapTitle, setSubmitMapTitle] = useState('');
+  const [submitMapTribes, setSubmitMapTribes] = useState<number>(8);
+  const [submitMapDifficulty, setSubmitMapDifficulty] = useState<
+    'Standard' | 'Hard' | 'Master'
+  >('Standard');
+  const [submitMapNotes, setSubmitMapNotes] = useState('');
+  const [submitMapFileSummary, setSubmitMapFileSummary] = useState<
+    string | null
+  >(null);
+  const [submitMapFileName, setSubmitMapFileName] = useState<string | null>(
+    null,
+  );
+  const [submitMapParsedLevel, setSubmitMapParsedLevel] =
+    useState<LevelHeightmap | null>(null);
+  const [submitMapStats, setSubmitMapStats] = useState<{
+    tribeCount: number;
+    treeCount: number;
+    wildmenCount: number;
+  } | null>(null);
+
+  // Staff Inbox + My Submissions state
+  const isMapStaff = canReviewMapSubmissions(profile, isCreator);
+  const isClanStaff = canReviewClanSubmissions(profile, isCreator);
+  const hasInboxAccess = hasStaffInboxAccess(profile, isCreator);
+  const canModerateStreams = canModerateMatchMaker(profile, isCreator);
+
+  // Live Streams showcase state
+  const [liveStreams, setLiveStreams] = useState<LiveStreamRecord[]>([]);
+  const [selectedStreamerUid, setSelectedStreamerUid] = useState<string | null>(
+    null,
+  );
+  const [streamComposerOpen, setStreamComposerOpen] = useState(false);
+  const [streamPlatform, setStreamPlatform] =
+    useState<StreamPlatform>('twitch');
+  const [streamUrlDraft, setStreamUrlDraft] = useState('');
+  const [streamTitleDraft, setStreamTitleDraft] = useState('');
+
+  useEffect(() => {
+    if (!authUid) {
+      setLiveStreams([]);
+      return;
+    }
+    return subscribeLiveStreams((list) => setLiveStreams(list));
+  }, [authUid]);
+
+  const myLiveStream = useMemo(
+    () =>
+      profile
+        ? (liveStreams.find((s) => s.uid === profile.uid) ?? null)
+        : null,
+    [liveStreams, profile],
+  );
+
+  const featuredStream = useMemo(() => {
+    if (liveStreams.length === 0) return null;
+    if (selectedStreamerUid) {
+      const match = liveStreams.find((s) => s.uid === selectedStreamerUid);
+      if (match) return match;
+    }
+    return liveStreams[0];
+  }, [liveStreams, selectedStreamerUid]);
+  const [inboxSection, setInboxSection] = useState<'maps' | 'clans'>(
+    isMapStaff ? 'maps' : 'clans',
+  );
+  const [staffSubmissions, setStaffSubmissions] = useState<
+    MapSubmissionRecord[]
+  >([]);
+  const [staffClans, setStaffClans] = useState<ClanRecord[]>([]);
+  const [mySubmissions, setMySubmissions] = useState<MapSubmissionRecord[]>([]);
+  const [myClanSubmissions, setMyClanSubmissions] = useState<ClanRecord[]>([]);
+  const [inboxFilter, setInboxFilter] = useState<
+    'pending' | 'live' | 'approved' | 'rejected' | 'all'
+  >('pending');
+  const [clanInboxFilter, setClanInboxFilter] = useState<
+    'pending' | 'approved' | 'rejected' | 'all'
+  >('pending');
+  const [publishPackById, setPublishPackById] = useState<
+    Record<string, HutMapPack>
+  >({});
+  const [reviewNoteById, setReviewNoteById] = useState<Record<string, string>>(
+    {},
+  );
+  const [clanReviewNoteById, setClanReviewNoteById] = useState<
+    Record<string, string>
+  >({});
+  const [previewSubmission, setPreviewSubmission] =
+    useState<MapSubmissionRecord | null>(null);
+
+  useEffect(() => {
+    if (!isMapStaff && isClanStaff && inboxSection === 'maps') {
+      setInboxSection('clans');
+    } else if (isMapStaff && !isClanStaff && inboxSection === 'clans') {
+      setInboxSection('maps');
+    }
+  }, [isMapStaff, isClanStaff, inboxSection]);
+
+  useEffect(() => {
+    if (!authUid || !isMapStaff) {
+      setStaffSubmissions([]);
+      return;
+    }
+    return subscribeMapSubmissionsForStaff(
+      (list) => setStaffSubmissions(list),
+      (err) => setErrorMessage(err.message),
+    );
+  }, [authUid, isMapStaff]);
+
+  useEffect(() => {
+    if (!authUid || !isClanStaff) {
+      setStaffClans([]);
+      return;
+    }
+    return subscribeClansForStaff(
+      (list) => setStaffClans(list),
+      (err) => setErrorMessage(err.message),
+    );
+  }, [authUid, isClanStaff]);
+
+  useEffect(() => {
+    if (!authUid || !profile?.uid) {
+      setMySubmissions([]);
+      setMyClanSubmissions([]);
+      return;
+    }
+    const unsubMaps = subscribeMyMapSubmissions(profile.uid, (list) =>
+      setMySubmissions(list),
+    );
+    const unsubClans = subscribeMyClanSubmissions(profile.uid, (list) =>
+      setMyClanSubmissions(list),
+    );
+    return () => {
+      unsubMaps();
+      unsubClans();
+    };
+  }, [authUid, profile?.uid]);
+
+  const pendingMapInboxCount = useMemo(
+    () =>
+      isMapStaff
+        ? staffSubmissions.filter((s) => s.status === 'pending').length
+        : 0,
+    [isMapStaff, staffSubmissions],
+  );
+
+  const pendingClanInboxCount = useMemo(
+    () =>
+      isClanStaff
+        ? staffClans.filter((c) => c.approvalStatus === 'pending').length
+        : 0,
+    [isClanStaff, staffClans],
+  );
+
+  const pendingInboxCount = pendingMapInboxCount + pendingClanInboxCount;
+
+  const filteredClanInbox = useMemo(() => {
+    switch (clanInboxFilter) {
+      case 'pending':
+        return staffClans.filter((c) => c.approvalStatus === 'pending');
+      case 'approved':
+        return staffClans.filter((c) => c.approvalStatus === 'approved');
+      case 'rejected':
+        return staffClans.filter((c) => c.approvalStatus === 'rejected');
+      default:
+        return staffClans;
+    }
+  }, [staffClans, clanInboxFilter]);
+
+  const filteredInboxSubmissions = useMemo(() => {
+    switch (inboxFilter) {
+      case 'pending':
+        return staffSubmissions.filter((s) => s.status === 'pending');
+      case 'live':
+        return staffSubmissions.filter((s) => s.publishedToMatchmaker);
+      case 'approved':
+        return staffSubmissions.filter((s) => s.status === 'approved');
+      case 'rejected':
+        return staffSubmissions.filter((s) => s.status === 'rejected');
+      default:
+        return staffSubmissions;
+    }
+  }, [staffSubmissions, inboxFilter]);
+
+  const loadAllPortalData = useCallback(
+    async (userTriggered = false) => {
+      if (!authUid) {
+        setRankings([]);
+        setClans([]);
+        setNews([...OFFICIAL_FALLBACK_NEWS]);
+        setForumPosts([]);
+        setLoading(false);
+        if (userTriggered) {
+          setErrorMessage('Sign in via MatchMaker to load live portal data.');
+        }
+        return;
+      }
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const [rankList, clanList, newsList, postList] = await Promise.all([
+          loadAllPlayerRankings(),
+          loadClans(),
+          loadSiteNews(),
+          loadForumPosts(),
+        ]);
+        setRankings(rankList);
+        setClans(clanList);
+        setNews(newsList);
+        setForumPosts(postList);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load Populous: The Gods Are Watching portal data.',
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [authUid],
+  );
+
+  useEffect(() => {
+    void loadAllPortalData();
+  }, [loadAllPortalData]);
+
+  const myClan = useMemo(
+    () =>
+      profile?.clanId
+        ? clans.find((c) => c.id === profile.clanId) ?? null
+        : null,
+    [clans, profile?.clanId],
+  );
+
+  const handleSelectForumPost = async (post: ForumPostRecord | null) => {
+    setSelectedPost(post);
+    if (!post) {
+      setPostReplies([]);
+      return;
+    }
+    setLoadingReplies(true);
+    try {
+      const replies = await loadForumReplies(post.id);
+      setPostReplies(replies);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to load replies.',
+      );
+    } finally {
+      setLoadingReplies(false);
+    }
+  };
+
+  const handleCreateForumTopic = async (params: {
+    category: ForumCategoryId;
+    title: string;
+    body: string;
+  }): Promise<boolean> => {
+    if (!profile) {
+      setErrorMessage('Sign in via MatchMaker to post on the Forum.');
+      return false;
+    }
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const created = await createForumPost({
+        profile,
+        category: params.category,
+        title: params.title,
+        body: params.body,
+      });
+      setForumPosts((prev) => [created, ...prev]);
+      setStatusMessage('Forum topic published.');
+      return true;
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to publish topic.',
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePostForumReply = async (body: string): Promise<boolean> => {
+    if (!profile || !selectedPost) return false;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const reply = await createForumReply({
+        postId: selectedPost.id,
+        profile,
+        body,
+      });
+      setPostReplies((prev) => [...prev, reply]);
+      setForumPosts((prev) =>
+        prev.map((p) =>
+          p.id === selectedPost.id ? { ...p, replyCount: p.replyCount + 1 } : p,
+        ),
+      );
+      setSelectedPost((prev) =>
+        prev ? { ...prev, replyCount: prev.replyCount + 1 } : null,
+      );
+      return true;
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to send reply.',
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteForumPost = async (post: ForumPostRecord) => {
+    if (!profile) return;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      await deleteForumPost(post.id);
+      setForumPosts((prev) => prev.filter((item) => item.id !== post.id));
+      if (selectedPost?.id === post.id) {
+        setSelectedPost(null);
+        setPostReplies([]);
+      }
+      setStatusMessage('Forum topic removed.');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to delete topic.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteForumReply = async (
+    postId: string,
+    reply: ForumReplyRecord,
+  ) => {
+    if (!profile) return;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      await deleteForumReply(postId, reply.id);
+      setPostReplies((prev) => prev.filter((item) => item.id !== reply.id));
+      setStatusMessage('Reply removed.');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to delete reply.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishDispatch = async (params: {
+    tag: NewsTagId;
+    title: string;
+    summary: string;
+    body: string;
+  }): Promise<boolean> => {
+    if (!profile || !isCreator) return false;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const created = await createSiteNews({
+        profile,
+        tag: params.tag,
+        title: params.title,
+        summary: params.summary,
+        body: params.body,
+      });
+      setNews((prev) => [created, ...prev]);
+      setStatusMessage('Official dispatch posted.');
+      return true;
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to publish dispatch.',
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateClan = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!profile) {
+      setErrorMessage('Sign in via MatchMaker to submit a Clan.');
+      return;
+    }
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const created = await createClan({
+        profile,
+        name: clanNameDraft,
+        tag: clanTagDraft,
+        description: clanDescDraft,
+      });
+      setClanNameDraft('');
+      setClanTagDraft('');
+      setClanDescDraft('');
+      setStatusMessage(
+        `Clan "${created.name}" [${created.tag}] submitted to the Admin, Tribal Admin, and Creator Inbox for approval! Your [${created.tag}] tag will unlock for MatchMaker once accepted.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to submit clan.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApproveClan = async (clan: ClanRecord) => {
+    if (!profile || !isClanStaff) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await approveClanSubmission({
+        clan,
+        reviewer: profile,
+        reviewNote: clanReviewNoteById[clan.id] ?? '',
+      });
+      if (clan.leaderUid === profile.uid) {
+        onProfileClanUpdated?.(clan.id, clan.tag);
+      }
+      setStatusMessage(
+        `Accepted Clan [${clan.tag}] ${clan.name}! Members can now log into MatchMaker wearing [${clan.tag}].`,
+      );
+      await loadAllPortalData();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to accept clan.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRejectClan = async (clan: ClanRecord) => {
+    if (!profile || !isClanStaff) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await rejectClanSubmission({
+        clan,
+        reviewer: profile,
+        reviewNote: clanReviewNoteById[clan.id] ?? '',
+      });
+      setStatusMessage(`Denied Clan [${clan.tag}] ${clan.name}.`);
+      await loadAllPortalData();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to deny clan.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteClanSubmission = async (clan: ClanRecord) => {
+    if (!profile) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await deleteClanSubmission(clan.id);
+      setStatusMessage(`Removed Clan request [${clan.tag}] ${clan.name}.`);
+      await loadAllPortalData();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to delete clan request.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleJoinClan = async (clan: ClanRecord) => {
+    if (!profile) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await joinClan(profile, clan);
+      onProfileClanUpdated?.(clan.id, clan.tag);
+      setStatusMessage(
+        `Joined ${clan.name} — wearing [${clan.tag}] tag in MatchMaker.`,
+      );
+      await loadAllPortalData();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to join clan.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLeaveClan = async (clan: ClanRecord) => {
+    if (!profile) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await leaveClan(profile, clan.id);
+      onProfileClanUpdated?.(null, '');
+      setStatusMessage(`Left ${clan.name} and removed clan tag.`);
+      await loadAllPortalData();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to leave clan.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleWearTag = async () => {
+    if (!profile || !myClan) return;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const nextTag = profile.clanTag ? '' : myClan.tag;
+      await setPlayerClanTagInLobby(profile, myClan.id, nextTag);
+      onProfileClanUpdated?.(myClan.id, nextTag);
+      setStatusMessage(
+        nextTag
+          ? `Now wearing [${nextTag}] in MatchMaker.`
+          : 'Clan tag hidden in MatchMaker (still a clan member).',
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to toggle clan tag.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInspectClan = async (clanId: string) => {
+    if (selectedClanId === clanId) {
+      setSelectedClanId(null);
+      setSelectedClanMembers([]);
+      return;
+    }
+    setSelectedClanId(clanId);
+    setLoadingClanMembers(true);
+    try {
+      const members = await loadClanMembers(clanId);
+      setSelectedClanMembers(members);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to load clan roster.',
+      );
+    } finally {
+      setLoadingClanMembers(false);
+    }
+  };
+
+  const handleOpenMapSubmission = (kind: 'multiplayer' | 'campaign') => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setMapSubmitKind((prev) => (prev === kind ? null : kind));
+    setSubmitMapTitle('');
+    setSubmitMapNotes('');
+    setSubmitMapFileSummary(null);
+    setSubmitMapFileName(null);
+    setSubmitMapParsedLevel(null);
+    setSubmitMapStats(null);
+  };
+
+  const handleSelectSubmissionFile = async (file: File | null) => {
+    if (!file) {
+      setSubmitMapFileName(null);
+      setSubmitMapFileSummary(null);
+      setSubmitMapParsedLevel(null);
+      setSubmitMapStats(null);
+      return;
+    }
+    setErrorMessage(null);
+    try {
+      const parsed = await parseLevelFile(file);
+      const stats = extractLevelStats(parsed);
+      setSubmitMapParsedLevel(parsed);
+      setSubmitMapStats(stats);
+      setSubmitMapFileName(file.name);
+      setSubmitMapFileSummary(
+        `${file.name} · ${stats.tribeCount} spawns · ${stats.treeCount} trees · ${stats.wildmenCount} wildmen`,
+      );
+      if (!submitMapTitle.trim()) {
+        setSubmitMapTitle(file.name.replace(/\.(json|dat)$/i, '').slice(0, 48));
+      }
+      if (stats.tribeCount >= 2 && stats.tribeCount <= 8) {
+        setSubmitMapTribes(stats.tribeCount);
+      }
+    } catch (err) {
+      setSubmitMapFileName(null);
+      setSubmitMapFileSummary(null);
+      setSubmitMapParsedLevel(null);
+      setSubmitMapStats(null);
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to parse map file. Please choose a valid .json or .dat level.',
+      );
+    }
+  };
+
+  const handleSubmitMapForm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!profile || !mapSubmitKind) return;
+    if (!submitMapParsedLevel || !submitMapFileName) {
+      setErrorMessage(
+        'Please attach a valid .json or .dat map file before submitting.',
+      );
+      return;
+    }
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const kindLabel =
+        mapSubmitKind === 'multiplayer'
+          ? 'Multiplayer'
+          : 'Singleplayer Campaign';
+      await submitMapForReview({
+        profile,
+        mode: mapSubmitKind,
+        title: submitMapTitle.trim(),
+        difficulty: submitMapDifficulty,
+        tribeCount:
+          mapSubmitKind === 'multiplayer'
+            ? submitMapTribes
+            : (submitMapStats?.tribeCount ?? 4),
+        treeCount: submitMapStats?.treeCount ?? 0,
+        wildmenCount: submitMapStats?.wildmenCount ?? 0,
+        fileName: submitMapFileName,
+        notes: submitMapNotes.trim(),
+        level: submitMapParsedLevel,
+      });
+      setMapSubmitKind(null);
+      setSubmitMapTitle('');
+      setSubmitMapNotes('');
+      setSubmitMapFileName(null);
+      setSubmitMapFileSummary(null);
+      setSubmitMapParsedLevel(null);
+      setSubmitMapStats(null);
+      setStatusMessage(
+        `${kindLabel} map sent to the Admin, Map Pack Admin, and Creator Inbox for review!`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to submit map.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApproveSubmission = async (
+    sub: MapSubmissionRecord,
+    publishToMatchmaker: boolean,
+  ) => {
+    if (!profile || !isMapStaff) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const chosenPack = publishPackById[sub.id] ?? sub.mapPack;
+      await approveMapSubmission({
+        submissionId: sub.id,
+        reviewer: profile,
+        publishToMatchmaker,
+        mapPack: chosenPack,
+        reviewNote: reviewNoteById[sub.id] ?? '',
+      });
+      setStatusMessage(
+        publishToMatchmaker
+          ? `"${sub.title}" accepted and published to MatchMaker (${chosenPack})!`
+          : `"${sub.title}" accepted.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to approve submission.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUnpublishSubmission = async (sub: MapSubmissionRecord) => {
+    if (!profile || !isMapStaff) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await unpublishMapFromMatchmaker(sub.id, profile);
+      setStatusMessage(`Removed "${sub.title}" from MatchMaker.`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to unpublish map.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRejectSubmission = async (sub: MapSubmissionRecord) => {
+    if (!profile || !isMapStaff) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await rejectMapSubmission(
+        sub.id,
+        profile,
+        reviewNoteById[sub.id] ?? '',
+      );
+      setStatusMessage(`Rejected "${sub.title}".`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to reject submission.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartOrUpdateStream = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!profile) {
+      setErrorMessage('Sign in via MatchMaker to share a live stream.');
+      return;
+    }
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const saved = await goLiveStream({
+        profile,
+        rawUrl: streamUrlDraft,
+        title: streamTitleDraft,
+        fallbackPlatform: streamPlatform,
+      });
+      setSelectedStreamerUid(saved.uid);
+      setStreamComposerOpen(false);
+      setStatusMessage(
+        `Your ${STREAM_PLATFORM_META[saved.platform].label} stream is now featured live!`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to start live stream.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStopStream = async (targetUid: string, targetName: string) => {
+    if (!profile) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await stopLiveStream(targetUid);
+      if (selectedStreamerUid === targetUid) {
+        setSelectedStreamerUid(null);
+      }
+      setStatusMessage(
+        targetUid === profile.uid
+          ? 'Ended your live stream listing.'
+          : `Removed ${targetName}'s live stream.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to end live stream.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteSubmission = async (sub: MapSubmissionRecord) => {
+    if (!profile) return;
+    setBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await deleteMapSubmission(sub.id);
+      setStatusMessage(`Deleted submission "${sub.title}".`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to delete submission.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="flex h-screen w-screen flex-col overflow-hidden bg-[#080d14] bg-cover bg-center text-[#e6edf5] select-text"
+      style={{
+        backgroundImage:
+          "linear-gradient(rgba(5, 10, 18, 0.72), rgba(5, 10, 18, 0.8)), url('/assets/reincarnated-bg.jpg')",
+      }}
+    >
+      {/* Crisp 3-Zone Top Bar */}
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-4 border-b border-[#d6ae55]/25 bg-[#0b1320]/82 px-5 py-3 backdrop-blur-sm lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#d6ae55]/70 bg-[#1a150a] shadow-[0_0_16px_rgba(246,201,89,0.22)]">
+            <img
+              src="/assets/aistudio/image_b817c343.png"
+              alt="Populous: The Gods Are Watching Logo"
+              className="h-full w-full object-contain bg-black"
+            />
+          </div>
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-sm font-bold tracking-[0.06em] uppercase text-[#f6d98a]">
+              Populous: The Gods Are Watching
+            </h1>
+            <p className="truncate text-[11px] text-[#8ba0b8]">
+              Browser Matchmaker · Forum · 3D Engine
+            </p>
+          </div>
+        </div>
+
+        <nav aria-label="Portal Navigation" className="flex items-center gap-1 overflow-x-auto">
+          {portalNav.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setSelectedPost(null);
+                  setErrorMessage(null);
+                }}
+                className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all ${
+                  active
+                    ? 'bg-[#f6c959]/15 text-[#ffe8ad] shadow-[inset_0_0_0_1px_rgba(246,201,89,0.35),0_0_14px_rgba(246,201,89,0.18)]'
+                    : 'text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#e6edf5]'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+          {hasInboxAccess && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('inbox');
+                if (pendingClanInboxCount > 0 && pendingMapInboxCount === 0 && isClanStaff) {
+                  setInboxSection('clans');
+                } else if (pendingMapInboxCount > 0 && isMapStaff) {
+                  setInboxSection('maps');
+                }
+                setSelectedPost(null);
+                setErrorMessage(null);
+              }}
+              className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all ${
+                activeTab === 'inbox'
+                  ? 'bg-[#f6c959]/15 text-[#ffe8ad] shadow-[inset_0_0_0_1px_rgba(246,201,89,0.35),0_0_14px_rgba(246,201,89,0.18)]'
+                  : 'text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#e6edf5]'
+              }`}
+            >
+              <Inbox className="h-3.5 w-3.5" />
+              <span>Inbox</span>
+              {pendingInboxCount > 0 && (
+                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#f6c959] px-1 font-mono text-[10px] font-extrabold text-[#11161f]">
+                  {pendingInboxCount}
+                </span>
+              )}
+            </button>
+          )}
+        </nav>
+
+        <div className="flex shrink-0 items-center justify-end gap-2">
+          {activeTab !== 'main' && (
+            <>
+              <button
+                type="button"
+                onClick={() => void loadAllPortalData(true)}
+                disabled={loading}
+                title="Refresh portal data"
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#a1a1aa] hover:border-white/25 hover:text-white disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Refresh</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  renderMatchMaker ? setActiveTab('main') : onReturnToMatchMaker()
+                }
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/70 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>MatchMaker</span>
+              </button>
+            </>
+          )}
+          {onReturnToMainMenu && (
+            <button
+              type="button"
+              onClick={onReturnToMainMenu}
+              className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-[#e6edf5] transition-colors hover:border-[#f6c959]/60 hover:text-[#ffe8ad]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Main Menu</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* MatchMaker login & 3D village lobby directly beneath the persistent header */}
+      {activeTab === 'main' && renderMatchMaker ? (
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          {renderMatchMaker()}
+        </div>
+      ) : (
+        /* Main Scrollable Content */
+        <main className="flex-1 overflow-y-auto px-5 py-6">
+          <div className="mx-auto max-w-6xl space-y-6">
+          {/* Floating Status / Error Toasts */}
+          {errorMessage && (
+            <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-red-400/25 border-l-4 border-l-red-400/70 bg-[#1a0f14]/90 py-2.5 pl-4 pr-3 text-xs text-red-100 shadow-2xl backdrop-blur-md">
+              <span className="flex-1">{errorMessage}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMessage(null)}
+                className="cursor-pointer rounded-full p-1 text-red-300/80 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label="Dismiss error"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          {statusMessage && (
+            <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-emerald-400/25 border-l-4 border-l-emerald-400/70 bg-[#0d1a14]/90 py-2.5 pl-4 pr-3 text-xs text-emerald-100 shadow-2xl backdrop-blur-md">
+              <span className="flex-1">{statusMessage}</span>
+              <button
+                type="button"
+                onClick={() => setStatusMessage(null)}
+                className="cursor-pointer rounded-full p-1 text-emerald-300/80 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label="Dismiss message"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* ======================= COMMUNITY FORUM ======================= */}
+          {activeTab === 'forum' && (
+            <ForumPage
+              profile={profile}
+              isCreator={isCreator}
+              posts={forumPosts}
+              selectedPost={selectedPost}
+              replies={postReplies}
+              loading={loading}
+              loadingReplies={loadingReplies}
+              busy={busy}
+              onSelectPost={(post) => void handleSelectForumPost(post)}
+              onCreateTopic={handleCreateForumTopic}
+              onPostReply={handlePostForumReply}
+              onDeletePost={handleDeleteForumPost}
+              onDeleteReply={handleDeleteForumReply}
+              onGoToMatchmaker={() =>
+                renderMatchMaker
+                  ? setActiveTab('main')
+                  : onReturnToMatchMaker()
+              }
+            />
+          )}
+
+          {/* ======================= MAIN PAGE FALLBACK ======================= */}
+          {activeTab === 'main' && (
+            <div className="space-y-6">
+              {/* BIG FEATURED LIVE STREAMS STAGE (Twitch / YouTube Live / Kick) */}
+              <section
+                aria-label="Live Streams"
+                className="overflow-hidden rounded-md border border-[#d6ae55]/40 bg-[#0b1320]/84 shadow-xl backdrop-blur-[3px]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#0d1726]/85 px-5 py-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                      {liveStreams.length > 0 && (
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
+                      )}
+                      <span
+                        className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
+                          liveStreams.length > 0
+                            ? 'bg-rose-500'
+                            : 'bg-[#5c728a]'
+                        }`}
+                      />
+                    </span>
+                    <Tv className="h-4 w-4 shrink-0 text-[#f6c959]" />
+                    <h2 className="font-display text-base font-bold tracking-wide text-[#f7f9fc]">
+                      Live Streams
+                    </h2>
+                    <span className="rounded-lg border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#c3d2e4]">
+                      {liveStreams.length}{' '}
+                      {liveStreams.length === 1 ? 'live' : 'live'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {profile && myLiveStream && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void handleStopStream(
+                            myLiveStream.uid,
+                            myLiveStream.displayName,
+                          )
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-500/60 bg-rose-950/50 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/50 disabled:opacity-50"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>End My Stream</span>
+                      </button>
+                    )}
+                    {profile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (myLiveStream && !streamComposerOpen) {
+                            setStreamPlatform(myLiveStream.platform);
+                            setStreamUrlDraft(myLiveStream.streamUrl);
+                            setStreamTitleDraft(myLiveStream.title);
+                          }
+                          setStreamComposerOpen((v) => !v);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-3 py-1.5 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
+                      >
+                        <Radio className="h-3.5 w-3.5 text-rose-400" />
+                        <span>
+                          {myLiveStream ? 'Edit My Stream' : 'Go Live / Share Stream'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {streamComposerOpen && profile && (
+                  <form
+                    onSubmit={handleStartOrUpdateStream}
+                    className="space-y-3 border-b border-white/10 bg-[#08101c]/95 px-5 py-4"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[11px] font-semibold text-[#a1a1aa]">
+                        Platform:
+                      </span>
+                      {(['twitch', 'youtube', 'kick'] as const).map((plat) => (
+                        <button
+                          key={plat}
+                          type="button"
+                          onClick={() => setStreamPlatform(plat)}
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            streamPlatform === plat
+                              ? STREAM_PLATFORM_META[plat].badgeClass
+                              : 'border-white/15 bg-white/[0.06] text-[#a1a1aa] hover:text-white'
+                          }`}
+                        >
+                          {STREAM_PLATFORM_META[plat].label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
+                          Stream Link or Channel Name
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={200}
+                          value={streamUrlDraft}
+                          onChange={(e) => setStreamUrlDraft(e.target.value)}
+                          placeholder={
+                            STREAM_PLATFORM_META[streamPlatform].placeholder
+                          }
+                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-[#a1a1aa]">
+                          Stream Title
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={streamTitleDraft}
+                          onChange={(e) => setStreamTitleDraft(e.target.value)}
+                          placeholder="8p Pressured Point Ranked — Come Join MatchMaker!"
+                          className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setStreamComposerOpen(false)}
+                        className="cursor-pointer rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#a1a1aa]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="cursor-pointer rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/20 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] disabled:opacity-50"
+                      >
+                        {busy
+                          ? 'Going Live...'
+                          : myLiveStream
+                            ? 'Update Live Stream'
+                            : 'Show My Stream'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {featuredStream ? (
+                  <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-3">
+                    {/* Big 16:9 Featured Live Stream Player */}
+                    <div className="lg:col-span-2 flex flex-col gap-3">
+                      <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-[#d6ae55]/35 bg-[#050a12] shadow-2xl">
+                        {(() => {
+                          const embedUrl = buildStreamEmbedUrl(featuredStream);
+                          if (!embedUrl) {
+                            return (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
+                                <Tv className="h-10 w-10 text-[#f6c959]" />
+                                <div className="text-sm font-bold text-[#eef4fa]">
+                                  {featuredStream.displayName} is live on{' '}
+                                  {
+                                    STREAM_PLATFORM_META[
+                                      featuredStream.platform
+                                    ].label
+                                  }
+                                </div>
+                                {featuredStream.streamUrl && (
+                                  <a
+                                    href={featuredStream.streamUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-4 py-2 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    <span>Watch Live Stream</span>
+                                  </a>
+                                )}
+                              </div>
+                            );
+                          }
+                          return (
+                            <iframe
+                              key={`${featuredStream.uid}-${embedUrl}`}
+                              src={embedUrl}
+                              title={`${featuredStream.displayName} — ${featuredStream.title}`}
+                              allow="autoplay; fullscreen; picture-in-picture"
+                              referrerPolicy="strict-origin-when-cross-origin"
+                              allowFullScreen
+                              className="h-full w-full border-0"
+                            />
+                          );
+                        })()}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#08101c]/80 px-4 py-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <RankIcon iconId={featuredStream.iconId} size={24} />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="truncate text-sm font-bold text-[#f7f9fc]">
+                                {featuredStream.title}
+                              </span>
+                              <span
+                                className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                  STREAM_PLATFORM_META[featuredStream.platform]
+                                    .badgeClass
+                                }`}
+                              >
+                                {
+                                  STREAM_PLATFORM_META[featuredStream.platform]
+                                    .label
+                                }
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#a1a1aa]">
+                              Streaming by{' '}
+                              <span className="font-semibold text-[#ffe8ad]">
+                                {featuredStream.clanTag
+                                  ? `[${featuredStream.clanTag}] `
+                                  : ''}
+                                {featuredStream.displayName}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {featuredStream.streamUrl && (
+                            <a
+                              href={featuredStream.streamUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-[#dce8f5] hover:border-[#f6c959]/70"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              <span>
+                                Open on{' '}
+                                {
+                                  STREAM_PLATFORM_META[featuredStream.platform]
+                                    .label
+                                }
+                              </span>
+                            </a>
+                          )}
+                          {(profile?.uid === featuredStream.uid ||
+                            canModerateStreams) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleStopStream(
+                                  featuredStream.uid,
+                                  featuredStream.displayName,
+                                )
+                              }
+                              title="Remove live stream"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-950/40 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Column: Live Streamers Switcher List */}
+                    <div className="flex flex-col rounded-lg border border-white/10 bg-[#08101c]/75">
+                      <div className="border-b border-white/10 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#d9b25a]">
+                        Live Now ({liveStreams.length})
+                      </div>
+                      <div className="max-h-[340px] flex-1 divide-y divide-white/5 overflow-y-auto">
+                        {liveStreams.map((stream) => {
+                          const isSelected = featuredStream.uid === stream.uid;
+                          return (
+                            <button
+                              key={stream.uid}
+                              type="button"
+                              onClick={() => setSelectedStreamerUid(stream.uid)}
+                              className={`flex w-full cursor-pointer items-start gap-2.5 px-3.5 py-3 text-left transition-colors ${
+                                isSelected
+                                  ? 'bg-[#1a273b]/90'
+                                  : 'hover:bg-white/[0.04]'
+                              }`}
+                            >
+                              <RankIcon
+                                iconId={stream.iconId}
+                                size={20}
+                                className="mt-0.5"
+                              />
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-xs font-bold text-[#eef4fa]">
+                                    {stream.clanTag
+                                      ? `[${stream.clanTag}] `
+                                      : ''}
+                                    {stream.displayName}
+                                  </span>
+                                  <span className="shrink-0 rounded bg-rose-600/90 px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase text-white">
+                                    LIVE
+                                  </span>
+                                </div>
+                                <div className="truncate text-[11px] text-[#a1a1aa]">
+                                  {stream.title}
+                                </div>
+                                <div className="text-[10px] text-[#8ba0b8]">
+                                  {STREAM_PLATFORM_META[stream.platform].label} ·{' '}
+                                  {stream.channelHandle}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#d6ae55]/45 bg-[#1a150a]/80 text-[#f6c959]">
+                      <Tv className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="font-display text-base font-bold text-[#f7f9fc]">
+                        MatchMaker Live Stream Showcase
+                      </h3>
+                      <p className="max-w-md text-xs text-[#a1a1aa]">
+                        No commanders are streaming right now. Streaming a
+                        MatchMaker game on Twitch, YouTube Live, or Kick? Share
+                        your channel here so everyone can watch live!
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {(['twitch', 'youtube', 'kick'] as const).map((plat) => (
+                        <span
+                          key={plat}
+                          className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold ${STREAM_PLATFORM_META[plat].badgeClass}`}
+                        >
+                          {STREAM_PLATFORM_META[plat].label}
+                        </span>
+                      ))}
+                    </div>
+                    {profile && (
+                      <button
+                        type="button"
+                        onClick={() => setStreamComposerOpen(true)}
+                        className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-4 py-2 text-xs font-semibold text-[#ffe8ad] hover:bg-[#f6c959]/25"
+                      >
+                        <Radio className="h-3.5 w-3.5 text-rose-400" />
+                        <span>Share Your Live Stream</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Live MatchMaker Chat directly below the Stream Showcase */}
+              <MiniMatchMakerChat
+                profile={profile}
+                isCreator={isCreator}
+                variant="embedded"
+              />
+
+              {/* Main Content Below Streams: Top Clans */}
+              <div className="grid grid-cols-1 gap-6">
+                <section className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
+                  <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <Flag className="h-4 w-4 text-[#f6c959]" />
+                      <h3 className="text-sm font-bold text-[#f2f6fb]">
+                        Active Clans
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('clans')}
+                      className="cursor-pointer text-[11px] font-semibold text-[#f6c959] hover:underline"
+                    >
+                      View All
+                    </button>
+                  </div>
+                  <div className="divide-y divide-white/[0.05]">
+                    {clans.length === 0 ? (
+                      <div className="px-4 py-6 text-xs text-[#a1a1aa]">
+                        {authUid
+                          ? 'No clans registered yet. Be the first to found a Clan.'
+                          : 'Sign in via MatchMaker to view active clans.'}
+                      </div>
+                    ) : (
+                      clans.slice(0, 6).map((clan) => (
+                        <div
+                          key={clan.id}
+                          className="flex items-center justify-between px-4 py-2.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-[#edf3fa]">
+                              <span className="mr-1.5 font-mono text-[#f6c959]">
+                                [{clan.tag}]
+                              </span>
+                              {clan.name}
+                            </div>
+                            <div className="text-[11px] text-[#a1a1aa] tabular-nums">
+                              {clan.memberCount}{' '}
+                              {clan.memberCount === 1 ? 'member' : 'members'}
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#c3d2e4]">
+                            Clan
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* ======================= WELCOME ======================= */}
+          {activeTab === 'news' && (
+            <MatchmakerWelcome
+              profile={profile}
+              isCreator={isCreator}
+              news={news}
+              forumCount={forumPosts.length}
+              clanCount={clans.length}
+              busy={busy}
+              onEnterMatchmaker={() =>
+                renderMatchMaker
+                  ? setActiveTab('main')
+                  : onReturnToMatchMaker()
+              }
+              onOpenForum={() => setActiveTab('forum')}
+              onOpenClans={() => setActiveTab('clans')}
+              onOpenTraining={() => setActiveTab('tutorial')}
+              onPublishNews={handlePublishDispatch}
+            />
+          )}
+
+          {/* ======================= TRAINING EDUCATION ======================= */}
+          {activeTab === 'tutorial' && (
+            <Suspense
+              fallback={
+                <div className="flex min-h-[40vh] items-center justify-center text-sm text-[#c6d4e4]">
+                  Loading Training Education...
+                </div>
+              }
+            >
+              <TutorialPage
+                onEnterMatchmaker={() =>
+                  renderMatchMaker
+                    ? setActiveTab('main')
+                    : onReturnToMatchMaker()
+                }
+                primaryCtaLabel="Enter Matchmaker"
+                onOpenCampaign={onOpenCampaign}
+              />
+            </Suspense>
+          )}
+
+          {/* ======================= STAFF INBOX (ADMIN / MAP PACK ADMIN / TRIBAL ADMIN / CREATOR) ======================= */}
+          {activeTab === 'inbox' && hasInboxAccess && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-[#f7f9fc]">
+                    Staff Approval Inbox
+                  </h2>
+                  <p className="text-xs text-[#8ba0b8]">
+                    Signed in as{' '}
+                    <span className="font-semibold text-[#ffe8ad]">
+                      {isCreator
+                        ? 'Creator'
+                        : STAFF_ROLE_LABEL[profile?.staffRole ?? 'none'] ||
+                          'Staff'}
+                    </span>
+                    . Review pending submissions before they unlock in MatchMaker.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {isMapStaff && (
+                    <button
+                      type="button"
+                      onClick={() => setInboxSection('maps')}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        inboxSection === 'maps'
+                          ? 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe8ad]'
+                          : 'border-white/10 bg-white/[0.05] text-[#a1a1aa] hover:border-white/20 hover:text-white'
+                      }`}
+                    >
+                      <span>Map Submissions</span>
+                      {pendingMapInboxCount > 0 && (
+                        <span className="rounded-full bg-[#f6c959] px-1.5 font-mono text-[10px] font-extrabold text-[#101620]">
+                          {pendingMapInboxCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  {isClanStaff && (
+                    <button
+                      type="button"
+                      onClick={() => setInboxSection('clans')}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        inboxSection === 'clans'
+                          ? 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe8ad]'
+                          : 'border-white/10 bg-white/[0.05] text-[#a1a1aa] hover:border-white/20 hover:text-white'
+                      }`}
+                    >
+                      <Shield className="h-3.5 w-3.5" />
+                      <span>Clan Approvals</span>
+                      {pendingClanInboxCount > 0 && (
+                        <span className="rounded-full bg-[#f6c959] px-1.5 font-mono text-[10px] font-extrabold text-[#101620]">
+                          {pendingClanInboxCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {inboxSection === 'maps' && isMapStaff && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-[#8ba0b8]">
+                      Approved Multiplayer maps publish directly into the
+                      MatchMaker Level dropdown.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          {
+                            id: 'pending',
+                            label: `Pending (${staffSubmissions.filter((s) => s.status === 'pending').length})`,
+                          },
+                          {
+                            id: 'live',
+                            label: `In MatchMaker (${staffSubmissions.filter((s) => s.publishedToMatchmaker).length})`,
+                          },
+                          {
+                            id: 'approved',
+                            label: `Approved (${staffSubmissions.filter((s) => s.status === 'approved').length})`,
+                          },
+                          {
+                            id: 'rejected',
+                            label: `Rejected (${staffSubmissions.filter((s) => s.status === 'rejected').length})`,
+                          },
+                          { id: 'all', label: `All (${staffSubmissions.length})` },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setInboxFilter(f.id)}
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            inboxFilter === f.id
+                              ? 'border-[#f6c959]/70 bg-[#f6c959]/15 text-[#ffe8ad]'
+                              : 'border-white/10 bg-white/[0.05] text-[#a1a1aa] hover:border-white/20 hover:text-white'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+              {filteredInboxSubmissions.length === 0 ? (
+                <div className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md px-5 py-10 text-center text-xs text-[#a1a1aa]">
+                  No map submissions in this view.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredInboxSubmissions.map((sub) => {
+                    const selectedPack = publishPackById[sub.id] ?? sub.mapPack;
+                    return (
+                      <div
+                        key={sub.id}
+                        className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-4 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                  sub.mode === 'multiplayer'
+                                    ? 'border-[#f6c959]/60 bg-[#f6c959]/15 text-[#ffe8ad]'
+                                    : 'border-[#62a9e8]/60 bg-[#62a9e8]/15 text-[#bfe0ff]'
+                                }`}
+                              >
+                                {sub.mode === 'multiplayer'
+                                  ? 'Multiplayer'
+                                  : 'Singleplayer Campaign'}
+                              </span>
+                              <span
+                                className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                  sub.publishedToMatchmaker
+                                    ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
+                                    : sub.status === 'approved'
+                                      ? 'border-sky-400/60 bg-sky-500/15 text-sky-300'
+                                      : sub.status === 'rejected'
+                                        ? 'border-rose-400/60 bg-rose-500/15 text-rose-300'
+                                        : 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                                }`}
+                              >
+                                {sub.publishedToMatchmaker
+                                  ? `Live in MatchMaker · ${sub.mapPack}`
+                                  : sub.status}
+                              </span>
+                              <h3 className="font-display text-sm font-bold text-[#f7f9fc]">
+                                {sub.title}
+                              </h3>
+                            </div>
+                            <div className="text-[11px] text-[#a1a1aa]">
+                              Submitted by{' '}
+                              <span className="font-semibold text-[#eef4fa]">
+                                {sub.submitterClanTag
+                                  ? `[${sub.submitterClanTag}] `
+                                  : ''}
+                                {sub.submitterName}
+                              </span>{' '}
+                              · {formatDate(sub.createdAt)} · File:{' '}
+                              <span className="font-mono text-[#c3d2e4]">
+                                {sub.fileName}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#8ba0b8]">
+                              {sub.tribeCount} spawns · {sub.treeCount} trees ·{' '}
+                              {sub.wildmenCount} wildmen
+                              {sub.mode === 'campaign'
+                                ? ` · ${sub.difficulty} difficulty`
+                                : ''}
+                              {sub.reviewedByName
+                                ? ` · Reviewed by ${sub.reviewedByName}`
+                                : ''}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewSubmission(sub)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#dce8f5] hover:border-[#f6c959]/70"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              <span>3D Preview</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadMapSubmissionFile(sub)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#dce8f5] hover:border-[#62a9e8]/70"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span>Download File</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleDeleteSubmission(sub)}
+                              title="Delete submission"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/30 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {sub.notes && (
+                          <p className="whitespace-pre-wrap rounded-xl border border-white/[0.07] bg-white/[0.04] px-3 py-2 text-xs text-[#c3d2e4]">
+                            {sub.notes}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-3">
+                          {sub.mode === 'multiplayer' && (
+                            <select
+                              value={selectedPack}
+                              onChange={(e) =>
+                                setPublishPackById((prev) => ({
+                                  ...prev,
+                                  [sub.id]: e.target.value as HutMapPack,
+                                }))
+                              }
+                              aria-label="Target MatchMaker MapPack"
+                              className="h-7 rounded-xl border border-white/10 bg-white/[0.05] px-2 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
+                            >
+                              {HUT_MAP_PACKS.map((pack) => (
+                                <option key={pack} value={pack}>
+                                  {pack}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
+                          <input
+                            type="text"
+                            maxLength={240}
+                            value={reviewNoteById[sub.id] ?? sub.reviewNote}
+                            onChange={(e) =>
+                              setReviewNoteById((prev) => ({
+                                ...prev,
+                                [sub.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Optional staff note..."
+                            className="h-7 min-w-[160px] flex-1 rounded-xl border border-white/10 bg-white/[0.05] px-2.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
+                          />
+
+                          {sub.mode === 'multiplayer' ? (
+                            sub.publishedToMatchmaker ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleUnpublishSubmission(sub)
+                                }
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-950/40 px-3 text-xs font-semibold text-amber-200 hover:bg-amber-900/40 disabled:opacity-50"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                <span>Remove from MatchMaker</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleApproveSubmission(sub, true)
+                                }
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Accept &amp; Submit to MatchMaker</span>
+                              </button>
+                            )
+                          ) : (
+                            sub.status !== 'approved' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleApproveSubmission(sub, false)
+                                }
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Accept Campaign Map</span>
+                              </button>
+                            )
+                          )}
+
+                          {sub.status !== 'rejected' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleRejectSubmission(sub)}
+                              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-950/40 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>Reject</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+                </div>
+              )}
+
+              {inboxSection === 'clans' && isClanStaff && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-[#8ba0b8]">
+                      Accept or deny Clan creation requests (Admin, Tribal
+                      Admin, Creator). Accepted Clans unlock their [TAG] for
+                      MatchMaker login and Ranked Clan Games.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          {
+                            id: 'pending',
+                            label: `Pending (${staffClans.filter((c) => c.approvalStatus === 'pending').length})`,
+                          },
+                          {
+                            id: 'approved',
+                            label: `Approved (${staffClans.filter((c) => c.approvalStatus === 'approved').length})`,
+                          },
+                          {
+                            id: 'rejected',
+                            label: `Denied (${staffClans.filter((c) => c.approvalStatus === 'rejected').length})`,
+                          },
+                          { id: 'all', label: `All (${staffClans.length})` },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setClanInboxFilter(f.id)}
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            clanInboxFilter === f.id
+                              ? 'border-[#f6c959]/70 bg-[#f6c959]/15 text-[#ffe8ad]'
+                              : 'border-white/10 bg-white/[0.05] text-[#a1a1aa] hover:border-white/20 hover:text-white'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {filteredClanInbox.length === 0 ? (
+                    <div className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md px-5 py-10 text-center text-xs text-[#a1a1aa]">
+                      No clan submissions in this view.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {filteredClanInbox.map((clan) => (
+                        <div
+                          key={clan.id}
+                          className="rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md p-4 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded-lg border border-[#f6c959]/60 bg-[#f6c959]/15 px-2 py-0.5 font-mono text-xs font-bold text-[#ffe8ad]">
+                                  [{clan.tag}]
+                                </span>
+                                <h3 className="font-display text-sm font-bold text-[#f7f9fc]">
+                                  {clan.name}
+                                </h3>
+                                <span
+                                  className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                    clan.approvalStatus === 'approved'
+                                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
+                                      : clan.approvalStatus === 'rejected'
+                                        ? 'border-rose-400/60 bg-rose-500/15 text-rose-300'
+                                        : 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                                  }`}
+                                >
+                                  {clan.approvalStatus === 'rejected'
+                                    ? 'Denied'
+                                    : clan.approvalStatus}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#a1a1aa]">
+                                Founder:{' '}
+                                <span className="font-semibold text-[#eef4fa]">
+                                  {clan.leaderName}
+                                </span>{' '}
+                                · {formatDate(clan.createdAt)} ·{' '}
+                                {clan.memberCount}{' '}
+                                {clan.memberCount === 1 ? 'member' : 'members'}
+                                {clan.reviewedByName
+                                  ? ` · Reviewed by ${clan.reviewedByName}`
+                                  : ''}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleDeleteClanSubmission(clan)}
+                              title="Delete clan"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-950/30 px-2 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-900/40 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {clan.description && (
+                            <p className="whitespace-pre-wrap rounded-xl border border-white/[0.07] bg-white/[0.04] px-3 py-2 text-xs text-[#c3d2e4]">
+                              {clan.description}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-3">
+                            <input
+                              type="text"
+                              maxLength={240}
+                              value={
+                                clanReviewNoteById[clan.id] ??
+                                clan.reviewNote ??
+                                ''
+                              }
+                              onChange={(e) =>
+                                setClanReviewNoteById((prev) => ({
+                                  ...prev,
+                                  [clan.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Optional staff note..."
+                              className="h-7 min-w-[160px] flex-1 rounded-xl border border-white/10 bg-white/[0.05] px-2.5 text-xs text-white focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
+                            />
+
+                            {clan.approvalStatus !== 'approved' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleApproveClan(clan)}
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-950/50 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Accept Clan &amp; Unlock [{clan.tag}]</span>
+                              </button>
+                            )}
+
+                            {clan.approvalStatus !== 'rejected' && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleRejectClan(clan)}
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-950/40 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                <span>Deny</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ======================= CLANS ======================= */}
+          {activeTab === 'clans' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#f7f9fc]">
+                    Clans & MatchMaker Clan Tags
+                  </h2>
+                  <p className="text-xs text-[#a1a1aa]">
+                    Create a clan, equip your [TAG] in MatchMaker, and unlock
+                    Ranked Clan Games whenever teammates share a tag in a Hut.
+                  </p>
+                </div>
+                {myClan && profile && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#f6c959]/25 bg-[#f6c959]/[0.07] px-4 py-2.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md">
+                    <Shield className="h-4 w-4 text-[#f6c959]" />
+                    <span className="font-semibold text-[#ffe8ad]">
+                      [{myClan.tag}] {myClan.name}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleToggleWearTag()}
+                      className="cursor-pointer rounded-lg border border-[#f6c959]/40 bg-[#f6c959]/10 px-3 py-1 text-[11px] font-semibold text-[#ffe8ad] transition-colors hover:bg-[#f6c959]/20 disabled:opacity-50"
+                    >
+                      {profile.clanTag ? 'Hide Tag in MatchMaker' : 'Wear Tag in MatchMaker'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleLeaveClan(myClan)}
+                      className="cursor-pointer rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-1 text-[11px] font-semibold text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
+                    >
+                      Leave Clan
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                {/* Left 2 cols: Clan Leaderboard & Roster */}
+                <section className="lg:col-span-2 rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f6c959]/10 text-[#f6c959]">
+                        <Users className="h-4 w-4" />
+                      </span>
+                      <h3 className="font-display text-sm font-bold tracking-[-0.01em] text-[#f2f6fb]">
+                        Clan Standings
+                      </h3>
+                      <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-[#a1a1aa]">
+                        Win/Loss Ratio
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-[#a1a1aa] tabular-nums">
+                      {clans.length} {clans.length === 1 ? 'clan' : 'clans'}
+                    </span>
+                  </div>
+
+                  {clans.length === 0 ? (
+                    <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+                      <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] text-[#5b7191]">
+                        <Shield className="h-7 w-7" />
+                      </span>
+                      <div>
+                        <div className="font-display text-base font-bold tracking-[-0.01em] text-[#e8eef6]">
+                          {authUid ? 'No Clans Forged Yet' : 'Sign In to View Clans'}
+                        </div>
+                        <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#a1a1aa]">
+                          {authUid
+                            ? 'Be the first to found a clan — name it, tag it, and wear your [TAG] in MatchMaker.'
+                            : 'Sign in via MatchMaker to browse registered clans, join rosters, and equip your [TAG].'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clanNameInputRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'center',
+                          });
+                          clanNameInputRef.current?.focus();
+                        }}
+                        className="cursor-pointer rounded-lg border border-[#f6c959]/40 bg-[#f6c959]/10 px-4 py-1.5 text-xs font-semibold text-[#ffe8ad] transition-colors hover:bg-[#f6c959]/20"
+                      >
+                        Forge Your Clan
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.05] px-2 py-1">
+                      {clans.map((clan, idx) => {
+                        const isMember = profile?.clanId === clan.id;
+                        const isExpanded = selectedClanId === clan.id;
+                        const ratio = computeWinLossRatio(clan.wins, clan.losses);
+                        return (
+                          <div key={clan.id} className="rounded-xl px-3 py-3.5 transition-colors hover:bg-white/[0.03]">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-xs font-bold text-[#c7a959] tabular-nums">
+                                    #{idx + 1}
+                                  </span>
+                                  <span className="font-mono text-xs font-bold text-[#f6c959]">
+                                    [{clan.tag}]
+                                  </span>
+                                  <span className="truncate text-sm font-bold text-[#f2f6fb]">
+                                    {clan.name}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-[#a1a1aa] tabular-nums">
+                                  Leader: {clan.leaderName} · {clan.memberCount}{' '}
+                                  {clan.memberCount === 1 ? 'member' : 'members'}{' '}
+                                  · {clan.wins}W-{clan.losses}L · Ratio{' '}
+                                  <span className="font-mono font-semibold text-[#f7e3a8]">
+                                    {ratio.toFixed(2)}
+                                  </span>
+                                </div>
+                                {clan.description && (
+                                  <p className="pt-1 text-xs text-[#a1a1aa]">
+                                    {clan.description}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleInspectClan(clan.id)}
+                                  className="cursor-pointer rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1 text-[11px] font-semibold text-[#c3d2e4] transition-colors hover:border-white/20 hover:bg-white/[0.09]"
+                                >
+                                  {isExpanded ? 'Hide Roster' : 'Roster'}
+                                </button>
+                                {profile && !isMember && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleJoinClan(clan)}
+                                    className="cursor-pointer rounded-lg border border-[#f6c959]/50 bg-[#f6c959]/15 px-3.5 py-1 text-[11px] font-semibold text-[#ffe8ad] transition-colors hover:bg-[#f6c959]/25 disabled:opacity-50"
+                                  >
+                                    Join & Wear [{clan.tag}]
+                                  </button>
+                                )}
+                                {isMember && (
+                                  <span className="text-[11px] font-semibold text-emerald-400">
+                                    Your Clan
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {isExpanded && (
+                              <div className="mt-3 rounded-xl border border-white/[0.07] bg-black/30 p-3.5 backdrop-blur-sm">
+                                <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#8ba0b8]">
+                                  Clan Roster
+                                </div>
+                                {loadingClanMembers ? (
+                                  <div className="text-xs text-[#a1a1aa]">
+                                    Loading members...
+                                  </div>
+                                ) : selectedClanMembers.length === 0 ? (
+                                  <div className="text-xs text-[#a1a1aa]">
+                                    No member records found.
+                                  </div>
+                                ) : (
+                                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                    {selectedClanMembers.map((m) => (
+                                      <div
+                                        key={m.uid}
+                                        className="flex items-center justify-between rounded-lg bg-white/[0.05] px-3 py-1.5 text-xs"
+                                      >
+                                        <span className="font-semibold text-[#e6eff8]">
+                                          {m.displayName}
+                                        </span>
+                                        <span className="text-[10px] uppercase tracking-wider text-[#c7a959]">
+                                          {m.role}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {/* Right Col: Submit a New Clan for Staff Approval */}
+                <section className="h-fit space-y-4 rounded-2xl border border-white/[0.08] bg-[#0d1726]/70 p-6 shadow-[0_10px_30px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-md">
+                  <div>
+                    <h3 className="font-display text-sm font-bold tracking-[-0.01em] text-[#f2f6fb]">
+                      Submit a New Clan
+                    </h3>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#a1a1aa]">
+                      New clans are sent to the Admin, Tribal Admin, and Creator
+                      Inbox for approval before your [TAG] unlocks in MatchMaker.
+                    </p>
+                  </div>
+                  <form
+                    onSubmit={handleCreateClan}
+                    className="space-y-3.5"
+                  >
+                    <div>
+                      <label className="mb-1.5 block text-[11px] font-semibold text-[#a1a1aa]">
+                        Clan Name
+                      </label>
+                      <input
+                        ref={clanNameInputRef}
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={32}
+                        value={clanNameDraft}
+                        onChange={(e) => setClanNameDraft(e.target.value)}
+                        placeholder="Obsidian Covenant"
+                        className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white transition-shadow placeholder:text-[#64748b] focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-[11px] font-semibold text-[#a1a1aa]">
+                        Clan Tag (2–5 uppercase letters/numbers)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={5}
+                        value={clanTagDraft}
+                        onChange={(e) =>
+                          setClanTagDraft(
+                            e.target.value
+                              .toUpperCase()
+                              .replace(/[^A-Z0-9]/g, '')
+                              .slice(0, 5),
+                          )
+                        }
+                        placeholder="OBS"
+                        className="w-full rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 font-mono text-xs uppercase text-[#ffe8ad] transition-shadow placeholder:text-[#64748b] focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-[11px] font-semibold text-[#a1a1aa]">
+                        Motto / Description
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={240}
+                        value={clanDescDraft}
+                        onChange={(e) => setClanDescDraft(e.target.value)}
+                        placeholder="Competitive Pressured Point players..."
+                        className="w-full resize-none rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-2 text-xs text-white transition-shadow placeholder:text-[#64748b] focus:border-[#f6c959]/50 focus:outline-none focus:ring-2 focus:ring-[#f6c959]/25"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={busy || !profile}
+                      className="w-full cursor-pointer rounded-xl border border-[#f6c959]/60 bg-gradient-to-b from-[#f3cb60] to-[#c7952d] px-4 py-2.5 text-xs font-bold tracking-wide text-[#10141c] shadow-[0_6px_18px_rgba(246,201,89,0.25)] transition-[filter,box-shadow] hover:brightness-110 hover:shadow-[0_6px_22px_rgba(246,201,89,0.4)] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {busy
+                        ? 'Submitting Clan...'
+                        : 'Submit Clan for Approval'}
+                    </button>
+                  </form>
+
+                  {profile &&
+                    myClanSubmissions.some(
+                      (c) => c.approvalStatus !== 'approved',
+                    ) && (
+                      <div className="space-y-2 border-t border-white/[0.07] pt-4">
+                        <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#8ba0b8]">
+                          Your Pending / Reviewed Clan Requests
+                        </div>
+                        {myClanSubmissions
+                          .filter((c) => c.approvalStatus !== 'approved')
+                          .map((c) => (
+                            <div
+                              key={c.id}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.04] px-3 py-2.5 text-[11px]"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-semibold text-[#eef4fa]">
+                                  <span className="font-mono text-[#ffe8ad]">
+                                    [{c.tag}]
+                                  </span>{' '}
+                                  {c.name}
+                                </div>
+                                <div className="text-[10px] text-[#a1a1aa]">
+                                  {c.approvalStatus === 'pending'
+                                    ? 'Pending Admin / Tribal Admin / Creator review'
+                                    : `Denied${c.reviewNote ? ` · ${c.reviewNote}` : ''}`}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleDeleteClanSubmission(c)
+                                }
+                                title="Withdraw clan request"
+                                className="cursor-pointer rounded-lg border border-rose-400/30 bg-rose-500/10 p-1.5 text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                </section>
+              </div>
+            </div>
+          )}
+          </div>
+        </main>
+      )}
+
+      {previewSubmission && (
+        <Suspense fallback={null}>
+          <Level3DPreviewModal
+            mapName={previewSubmission.title}
+            slotColors={[...DEFAULT_SLOT_COLORS]}
+            slotEnabled={Array.from(
+              { length: 8 },
+              (_, i) => i < previewSubmission.tribeCount,
+            )}
+            slotOccupied={Array.from({ length: 8 }, () => false)}
+            customLevel={parseSubmissionLevelHeightmap(previewSubmission)}
+            onClose={() => setPreviewSubmission(null)}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
